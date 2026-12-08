@@ -1,8 +1,8 @@
 //! Horizon's own mod library (playhorizon.dev/mods) for "Rust" instances. It is the only mod source
 //! Rust instances use: Java mods from Modrinth do not run in Horizon.
 //!
-//! The library is one file, `index.json`, built by github.com/horizon-rust/horizon-mods. Every download
-//! is checked against it before it reaches the game folder: HTTPS from GitHub's release servers, the
+//! The library is one file, `index.json`, built by gitlab.com/horizon-rust/horizon-mods. Every download
+//! is checked against it before it reaches the game folder: HTTPS from GitHub's or GitLab's release servers, the
 //! size and SHA-256 the index lists, a plain file name, and the index's list of files taken down.
 //!
 //! What can be installed here: content mods (`.hmod`, no code: the game reads them from `horizon-mods/` when it
@@ -19,7 +19,9 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{collections::{HashMap, HashSet}, path::PathBuf, sync::{Arc, Mutex}, time::{Duration, Instant, SystemTime, UNIX_EPOCH}};
 
-const INDEX_URL: &str = "https://horizon-rust.github.io/horizon-mods/index.json";
+/// Horizon moved to GitLab (gitlab.com/horizon-rust/horizon-mods) in December 2026: its Pages copy first, the
+/// old GitHub Pages one while the move is unfinished.
+const INDEX_URLS: [&str; 2] = ["https://horizon-rust.gitlab.io/horizon-mods/index.json", "https://horizon-rust.github.io/horizon-mods/index.json"];
 const SITE: &str = "https://playhorizon.dev/mods";
 const MAX_INDEX: usize = 16 << 20;
 const MAX_FILE: u64 = 64 << 20;
@@ -177,7 +179,18 @@ fn track_new(projects: &[Project]) -> HashSet<String> {
 }
 
 async fn fetch_text() -> Result<String> {
-    let r = client().get(INDEX_URL).send().await.context("Could not reach the Horizon mod library")?;
+    let mut last = anyhow!("Could not reach the Horizon mod library");
+    for url in INDEX_URLS {
+        match fetch_text_from(url).await {
+            Ok(t) => return Ok(t),
+            Err(e) => last = e,
+        }
+    }
+    Err(last)
+}
+
+async fn fetch_text_from(url: &str) -> Result<String> {
+    let r = client().get(url).send().await.context("Could not reach the Horizon mod library")?;
     let r = r.error_for_status().context("The Horizon mod library did not answer")?;
     let b = r.bytes().await?;
     if b.len() > MAX_INDEX {
@@ -420,11 +433,13 @@ fn set_native(inst: &str, id: &str, on: bool) -> Result<()> {
 
 // ---------- installing ----------
 
-/// Files come from GitHub's release servers, as the index promises (docs/api/mod-index.md).
+/// Files come from GitHub's or GitLab's release servers, as the index promises (docs/api/mod-index.md).
 fn check_url(url: &str) -> Result<()> {
-    let ok = url.starts_with("https://github.com/") && url.contains("/releases/download/") && !url.contains("..") && !url.contains('?') && !url.contains('#');
+    let release = (url.starts_with("https://github.com/") && url.contains("/releases/download/"))
+        || (url.starts_with("https://gitlab.com/") && url.contains("/-/releases/") && url.contains("/downloads/"));
+    let ok = release && !url.contains("..") && !url.contains('?') && !url.contains('#');
     if !ok {
-        bail!("The library lists a download that is not on GitHub's release servers, so it was not installed.");
+        bail!("The library lists a download that is not on GitHub's or GitLab's release servers, so it was not installed.");
     }
     Ok(())
 }
