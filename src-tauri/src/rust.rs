@@ -1,5 +1,5 @@
 //! "Rust" instances: Minecraft rewritten in Rust (the open-source Horizon project, MIT license,
-//! github.com/horizon-rust/horizon), run instead of Java.
+//! gitlab.com/horizon-rust/horizon), run instead of Java.
 //!
 //! Vesper does not bundle Horizon or any Minecraft file. On first Play it:
 //!  1. downloads Vesper's rebranded build (or, until one exists, Horizon's official `nightly`) and checks its Ed25519-signed SHA-256,
@@ -26,11 +26,14 @@ const VESPER_ARCHIVE: &str = "vesper-rust-windows-x64.zip";
 /// Raw Ed25519 public key, BASE64 (32 bytes -> 44 characters ending in `=`), one line, no colons or spaces.
 /// while it is empty, Vesper only uses the official Horizon build below.
 const VESPER_KEY: &str = "3Hjopxi2FoT1ipLAAfNoN91ZGKY3uRrpicNU3YEUwPs=";
-/// The official Horizon build, used until a Vesper build exists.
-const HORIZON_BASE: &str = "https://github.com/horizon-rust/horizon/releases/download/nightly";
-const API_RELEASE: &str = "https://api.github.com/repos/horizon-rust/horizon/releases/tags/nightly";
-/// Horizon's release-signing key (crates/horizon-release-sign/release-keys.txt in its repository).
-const HORIZON_KEY: &str = "MU4oiIQcCxkZvbwSjjXs7SySCuM6ywRQ3nGaJYZG0gw=";
+/// The official Horizon build, used until a Vesper build exists. Horizon moved from GitHub to GitLab in
+/// December 2026; its Nightly is the GitLab release tagged `nightly`. `HORIZON_BASE` is that release's asset
+/// permalink, used for any file the release's API answer does not list.
+const HORIZON_BASE: &str = "https://gitlab.com/horizon-rust/horizon/-/releases/nightly/downloads";
+const API_RELEASE: &str = "https://gitlab.com/api/v4/projects/horizon-rust%2Fhorizon/releases/nightly";
+/// Horizon's release-signing keys (crates/horizon-release-sign/release-keys.txt in its repository): the one
+/// GitHub's release job held, and the one made for GitLab's release job on 2026-12-06.
+const HORIZON_KEYS: [&str; 2] = ["MU4oiIQcCxkZvbwSjjXs7SySCuM6ywRQ3nGaJYZG0gw=", "m++JJAsVOqwwVfOArWR4yvwctB7mxJbeapvFs2ZcUfw="];
 /// How often Play looks for a newer Vesper build (two tiny files; the zip is only downloaded when it changed).
 const RECHECK_SECS: u64 = 10 * 60;
 
@@ -228,16 +231,21 @@ fn verify_vesper(sums: &[u8], sig: Option<&str>) -> Result<()> {
 }
 
 fn verify_horizon(sums: &[u8], v1: Option<&str>, v2: Option<&str>, title: Option<&str>) -> Result<()> {
-    let key = key_from(HORIZON_KEY)?;
-    if let (Some(sig), Some(version)) = (v2, title.and_then(title_version)) {
-        if signed(&key, &format!("horizon release {version}\n"), sums, sig) {
-            return Ok(());
+    let version = title.and_then(title_version);
+    for key in HORIZON_KEYS.iter().map(|k| key_from(k)).collect::<Result<Vec<_>>>()? {
+        // Per-build signature (`horizon release nightly-<date>-<commit>`), in SHA256SUMS.v2.sig or, on
+        // GitLab, in SHA256SUMS.sig itself.
+        if let Some(version) = &version {
+            let msg = format!("horizon release {version}\n");
+            if [v2, v1].into_iter().flatten().any(|sig| signed(&key, &msg, sums, sig)) {
+                return Ok(());
+            }
         }
-    }
-    // Older channel signature, which Horizon still publishes beside the per-build one.
-    if let Some(sig) = v1 {
-        if signed(&key, "horizon release nightly\n", sums, sig) {
-            return Ok(());
+        // Older channel signature, which Horizon still publishes beside the per-build one.
+        if let Some(sig) = v1 {
+            if signed(&key, "horizon release nightly\n", sums, sig) {
+                return Ok(());
+            }
         }
     }
     bail!("The Rust build's signature did not match Horizon's release key, so it was not installed. Try again later.")
@@ -299,15 +307,33 @@ fn extract(zip_path: &Path, dest: &Path) -> Result<()> {
     Ok(())
 }
 
+/// A GitLab release's files: name -> download address, from its API answer's `assets.links`.
+fn gitlab_links(release: &Value) -> std::collections::HashMap<String, String> {
+    release["assets"]["links"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|l| {
+            let name = l["name"].as_str()?;
+            let url = l["direct_asset_url"].as_str().or_else(|| l["url"].as_str())?;
+            url.starts_with("https://").then(|| (name.to_string(), url.to_string()))
+        })
+        .collect()
+}
+
 async fn fetch_from(app: &AppHandle, src: &Source) -> Result<(String, bool)> {
-    let (base, name) = (src.base, src.archive);
-    let sums = http_bytes(&format!("{base}/SHA256SUMS")).await.context("Could not reach the Rust build's releases")?;
-    let sig = http_bytes(&format!("{base}/SHA256SUMS.sig")).await.ok().and_then(|b| String::from_utf8(b).ok());
+    let name = src.archive;
+    // Horizon's GitLab release says where each of its files is; Vesper's build is at fixed addresses.
+    let release = if src.vesper { None } else { get_json::<Value>(API_RELEASE).await.ok() };
+    let links = release.as_ref().map(gitlab_links).unwrap_or_default();
+    let url = |file: &str| links.get(file).cloned().unwrap_or_else(|| format!("{}/{file}", src.base));
+    let sums = http_bytes(&url("SHA256SUMS")).await.context("Could not reach the Rust build's releases")?;
+    let sig = http_bytes(&url("SHA256SUMS.sig")).await.ok().and_then(|b| String::from_utf8(b).ok());
     if src.vesper {
         verify_vesper(&sums, sig.as_deref())?;
     } else {
-        let v2 = http_bytes(&format!("{base}/SHA256SUMS.v2.sig")).await.ok().and_then(|b| String::from_utf8(b).ok());
-        let title = get_json::<Value>(API_RELEASE).await.ok().and_then(|v| v["name"].as_str().map(String::from));
+        let v2 = http_bytes(&url("SHA256SUMS.v2.sig")).await.ok().and_then(|b| String::from_utf8(b).ok());
+        let title = release.as_ref().and_then(|v| v["name"].as_str().map(String::from));
         verify_horizon(&sums, sig.as_deref(), v2.as_deref(), title.as_deref())?;
     }
 
@@ -320,7 +346,7 @@ async fn fetch_from(app: &AppHandle, src: &Source) -> Result<(String, bool)> {
     let zip = paths::rust().join("tmp").join(name);
     let _ = tokio::fs::remove_file(&zip).await;
     let _ = tokio::fs::remove_file(format!("{}.part", zip.display())).await;
-    download_all(app, "Downloading the Rust build", vec![Job { url: format!("{base}/{name}"), path: zip.clone(), sha1: None, size: None }]).await?;
+    download_all(app, "Downloading the Rust build", vec![Job { url: url(name), path: zip.clone(), sha1: None, size: None }]).await?;
     if sha256_file(&zip).await? != digest {
         let _ = tokio::fs::remove_file(&zip).await;
         bail!("The downloaded Rust build did not match its signed checksum, so it was not installed.");
@@ -377,7 +403,7 @@ pub async fn ensure_build(app: &AppHandle) -> Result<Build> {
             prune(&id);
             Ok(Build { dir: build_dir(&id), id })
         }
-        // Offline, or GitHub is down: keep playing on the build we already have.
+        // Offline, or the release host is down: keep playing on the build we already have.
         Err(_) if have.is_some() => {
             let id = have.unwrap();
             Ok(Build { dir: build_dir(&id), id })
