@@ -49,7 +49,14 @@ fn os_total_ram_mb() -> Option<u64> {
     (ok != 0).then(|| m.total_phys / (1024 * 1024))
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+fn os_total_ram_mb() -> Option<u64> {
+    let out = std::process::Command::new("/usr/sbin/sysctl").args(["-n", "hw.memsize"]).output().ok()?;
+    let bytes: u64 = String::from_utf8_lossy(&out.stdout).trim().parse().ok()?;
+    Some(bytes / (1024 * 1024))
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
 fn os_total_ram_mb() -> Option<u64> {
     let s = std::fs::read_to_string("/proc/meminfo").ok()?;
     let kb: u64 = s.lines().find(|l| l.starts_with("MemTotal:"))?.split_whitespace().nth(1)?.parse().ok()?;

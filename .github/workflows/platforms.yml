@@ -1,0 +1,112 @@
+name: Platforms
+
+# Checks Vesper on every OS it ships for, on each push and by hand:
+#  - the unit tests;
+#  - the smoke test (src-tauri/src/launch.rs): real Minecraft, newest release and 1.12.2, downloaded and started
+#    with Mojang's Java for that OS, until it draws (Linux under Xvfb with Mesa; Windows runners have no GPU, so
+#    Windows is checked on a real PC instead);
+#  - the app itself: built, started, and still running 20 seconds later.
+on:
+  push:
+    branches: ['**']
+    paths-ignore: ['docs/**', 'README.md', 'trailer/**']
+  workflow_dispatch:
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-22.04, name: Linux x64 }
+          - { os: macos-latest, name: macOS Apple silicon }
+          - { os: macos-15-intel, name: macOS Intel }
+          - { os: windows-latest, name: Windows x64 }
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      - name: System libraries (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libdbus-1-dev pkg-config libssl-dev xvfb libgl1-mesa-dri mesa-utils dbus-x11
+
+      - name: Unit tests
+        working-directory: src-tauri
+        run: cargo test --bin vesper
+
+      - name: Minecraft starts (newest release)
+        if: runner.os != 'Windows'
+        working-directory: src-tauri
+        shell: bash
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+        run: |
+          run() { if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a -s "-screen 0 1280x720x24" "$@"; else "$@"; fi; }
+          run cargo test --bin vesper smoke -- --ignored --nocapture
+
+      - name: Minecraft starts (1.12.2, old natives and Java 8)
+        if: runner.os != 'Windows'
+        working-directory: src-tauri
+        shell: bash
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          SMOKE_MC: '1.12.2'
+        run: |
+          if [ "$RUNNER_OS" = macOS ] && [ "$(uname -m)" = arm64 ]; then
+            # Java 8 has no Apple silicon build: Mojang's Intel one runs under Rosetta 2.
+            softwareupdate --install-rosetta --agree-to-license || true
+          fi
+          run() { if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a -s "-screen 0 1280x720x24" "$@"; else "$@"; fi; }
+          run cargo test --bin vesper smoke -- --ignored --nocapture
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Build the app (unsigned)
+        shell: bash
+        run: |
+          case "$RUNNER_OS" in
+            Linux) bundles=appimage,deb ;;
+            macOS) bundles=app,dmg ;;
+            Windows) bundles=nsis ;;
+          esac
+          npx tauri build --bundles $bundles --config '{"bundle":{"createUpdaterArtifacts":false}}'
+          ls -R src-tauri/target/release/bundle | head -40
+
+      - name: The app starts
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            bin=src-tauri/target/release/bundle/appimage/$(ls src-tauri/target/release/bundle/appimage | grep -m1 '\.AppImage$')
+            chmod +x "$bin"
+            launch() { APPIMAGE_EXTRACT_AND_RUN=1 dbus-run-session -- xvfb-run -a "$bin"; }
+          else
+            app=$(ls -d src-tauri/target/release/bundle/macos/*.app | head -1)
+            bin="$app/Contents/MacOS/$(ls "$app/Contents/MacOS" | head -1)"
+            launch() { "$bin"; }
+          fi
+          echo "Starting $bin"
+          launch > app.log 2>&1 &
+          pid=$!
+          sleep 20
+          if kill -0 $pid 2>/dev/null; then
+            echo "Vesper is running after 20 seconds."
+            kill $pid || true
+          else
+            wait $pid; code=$?
+            echo "::error::Vesper exited within 20 seconds (code $code)."
+            cat app.log
+            exit 1
+          fi
+          cat app.log

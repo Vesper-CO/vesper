@@ -4,7 +4,8 @@
 //! Security model:
 //!  - Passwords never touch Vesper: the user signs in on microsoft.com.
 //!  - Refresh/access tokens are encrypted with AES-256-GCM before they are written to disk.
-//!  - The AES key lives in the Windows Credential Manager (via the `keyring` crate), not on disk.
+//!  - The AES key lives in the OS keychain (Windows Credential Manager, macOS Keychain, the Secret Service on
+//!    Linux) via the `keyring` crate, not on disk; a Linux desktop with no keyring service keeps it in a 0600 file.
 use crate::{download::client, error::CmdResult, instances::now, paths};
 use aes_gcm::{
     aead::{Aead, AeadCore, KeyInit, OsRng},
@@ -59,6 +60,35 @@ pub struct Session {
 // ---------- encrypted storage ----------
 
 fn master_key() -> Result<Key<Aes256Gcm>> {
+    match keyring_key() {
+        Ok(k) => Ok(k),
+        // A Linux desktop without a keyring service (no GNOME Keyring or KWallet running): keep the key in a file
+        // only this user can read, beside the encrypted accounts.
+        #[cfg(target_os = "linux")]
+        Err(e) if !matches!(e.downcast_ref::<keyring::Error>(), Some(keyring::Error::BadEncoding(_))) => file_key(),
+        Err(e) => Err(e),
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn file_key() -> Result<Key<Aes256Gcm>> {
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+    let path = paths::root().join(".token-key");
+    if let Ok(h) = std::fs::read_to_string(&path) {
+        let b = hex::decode(h.trim())?;
+        if b.len() != 32 {
+            bail!("Stored encryption key is corrupt");
+        }
+        return Ok(Key::<Aes256Gcm>::from_slice(&b).clone());
+    }
+    let k = Aes256Gcm::generate_key(OsRng);
+    let mut f = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&path)?;
+    std::io::Write::write_all(&mut f, hex::encode(k).as_bytes())?;
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
+    Ok(k)
+}
+
+fn keyring_key() -> Result<Key<Aes256Gcm>> {
     let entry = keyring::Entry::new("VesperLauncher", "token-key")?;
     match entry.get_password() {
         Ok(h) => {

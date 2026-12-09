@@ -42,13 +42,26 @@ struct Source {
     archive: &'static str,
     vesper: bool,
 }
+/// Vesper's own build exists for Windows x64 only; elsewhere the official Horizon build is used.
+const VESPER_BUILD: bool = cfg!(all(windows, target_arch = "x86_64")) && !VESPER_KEY.is_empty();
+
+/// Horizon's Nightly archive for this computer (its release_assets.rs names them).
+const HORIZON_ARCHIVE: &str = if cfg!(target_os = "linux") {
+    "horizon-linux-x86_64.tar.gz"
+} else if cfg!(target_os = "macos") {
+    if cfg!(target_arch = "aarch64") { "horizon-macos-arm64.zip" } else { "horizon-macos-x64.zip" }
+} else if cfg!(target_arch = "aarch64") {
+    "horizon-windows-arm64.zip"
+} else {
+    "horizon-windows-x64.zip"
+};
+
 fn sources() -> Vec<Source> {
     let mut v = vec![];
-    if !VESPER_KEY.is_empty() && cfg!(not(target_arch = "aarch64")) {
+    if VESPER_BUILD {
         v.push(Source { base: VESPER_BASE, archive: VESPER_ARCHIVE, vesper: true });
     }
-    let archive = if cfg!(target_arch = "aarch64") { "horizon-windows-arm64.zip" } else { "horizon-windows-x64.zip" };
-    v.push(Source { base: HORIZON_BASE, archive, vesper: false });
+    v.push(Source { base: HORIZON_BASE, archive: HORIZON_ARCHIVE, vesper: false });
     v
 }
 
@@ -76,12 +89,38 @@ pub struct Build {
     pub dir: PathBuf,
 }
 fn build_dir(id: &str) -> PathBuf { paths::rust().join("builds").join(id) }
-/// Vesper's build names its program vesper-client.exe; the official one is horizon-client.exe.
-fn client_exe(dir: &Path) -> PathBuf {
-    let v = dir.join("vesper-client.exe");
-    if v.exists() { v } else { dir.join("horizon-client.exe") }
+/// A program of the build: `<name>.exe` on Windows, `<name>` elsewhere. It is normally at the top of the build;
+/// a macOS or Linux archive may keep it a few folders down (an app bundle's `Contents/MacOS`), so look there too.
+fn program(dir: &Path, name: &str) -> Option<PathBuf> {
+    let file = if cfg!(windows) { format!("{name}.exe") } else { name.to_string() };
+    let top = dir.join(&file);
+    if top.is_file() {
+        return Some(top);
+    }
+    fn find(dir: &Path, file: &str, depth: u32) -> Option<PathBuf> {
+        let rd = std::fs::read_dir(dir).ok()?;
+        let mut sub = vec![];
+        for e in rd.flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                sub.push(p);
+            } else if e.file_name().to_string_lossy() == file {
+                return Some(p);
+            }
+        }
+        (depth > 0).then(|| sub.iter().find_map(|d| find(d, file, depth - 1))).flatten()
+    }
+    find(dir, &file, 4)
 }
-fn prepare_exe(dir: &Path) -> PathBuf { dir.join("horizon-prepare.exe") }
+/// Vesper's build names its program vesper-client; the official one is horizon-client.
+fn client_exe(dir: &Path) -> PathBuf {
+    program(dir, "vesper-client")
+        .or_else(|| program(dir, "horizon-client"))
+        .unwrap_or_else(|| dir.join(if cfg!(windows) { "horizon-client.exe" } else { "horizon-client" }))
+}
+fn prepare_exe(dir: &Path) -> PathBuf {
+    program(dir, "horizon-prepare").unwrap_or_else(|| dir.join(if cfg!(windows) { "horizon-prepare.exe" } else { "horizon-prepare" }))
+}
 
 /// The native mods compiled into the installed Vesper build, as the build workflow listed them in
 /// `vesper-mods.json` beside the client (id, name, version, summary, icon). An older build has no
@@ -132,7 +171,7 @@ pub async fn latest_mods() -> Vec<Value> {
 }
 
 async fn fetch_latest_mods() -> Result<Vec<Value>> {
-    if VESPER_KEY.is_empty() || cfg!(target_arch = "aarch64") {
+    if !VESPER_BUILD {
         return Ok(vec![]);
     }
     let sums = http_bytes(&format!("{VESPER_BASE}/SHA256SUMS")).await?;
@@ -284,26 +323,54 @@ async fn sha256_file(path: &Path) -> Result<String> {
     .await?
 }
 
-/// Unpack the archive, dropping its single top-level folder.
-fn extract(zip_path: &Path, dest: &Path) -> Result<()> {
-    let mut z = zip::ZipArchive::new(std::fs::File::open(zip_path)?)?;
+/// Unpack the build's archive (`.zip`, or `.tar.gz` on Linux) into `dest`, keeping the programs' executable bits,
+/// and drop the archive's single top-level folder if it has one.
+fn extract(archive: &Path, dest: &Path) -> Result<()> {
     let _ = std::fs::remove_dir_all(dest);
     std::fs::create_dir_all(dest)?;
-    for i in 0..z.len() {
-        let mut e = z.by_index(i)?;
-        let Some(name) = e.enclosed_name() else { continue };
-        let mut parts = name.components();
-        parts.next();
-        let rel: PathBuf = parts.collect();
-        if rel.as_os_str().is_empty() { continue; }
-        let out = dest.join(rel);
-        if e.is_dir() {
-            std::fs::create_dir_all(&out)?;
-            continue;
+    let name = archive.to_string_lossy().to_ascii_lowercase();
+    if name.ends_with(".tar.gz") || name.ends_with(".tgz") {
+        let mut t = tar::Archive::new(flate2::read::GzDecoder::new(std::fs::File::open(archive)?));
+        t.set_preserve_permissions(true);
+        for e in t.entries()? {
+            // unpack_in refuses any entry that would land outside `dest`.
+            e?.unpack_in(dest)?;
         }
-        if let Some(p) = out.parent() { std::fs::create_dir_all(p)?; }
-        std::io::copy(&mut e, &mut std::fs::File::create(&out)?)?;
+    } else {
+        let mut z = zip::ZipArchive::new(std::fs::File::open(archive)?)?;
+        for i in 0..z.len() {
+            let mut e = z.by_index(i)?;
+            let Some(rel) = e.enclosed_name() else { continue };
+            let out = dest.join(rel);
+            if e.is_dir() {
+                std::fs::create_dir_all(&out)?;
+                continue;
+            }
+            if let Some(p) = out.parent() { std::fs::create_dir_all(p)?; }
+            std::io::copy(&mut e, &mut std::fs::File::create(&out)?)?;
+            #[cfg(unix)]
+            if let Some(mode) = e.unix_mode() {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(&out, std::fs::Permissions::from_mode(mode & 0o777))?;
+            }
+        }
     }
+    hoist_single_folder(dest)
+}
+
+/// `dest/<only folder>/...` -> `dest/...`.
+fn hoist_single_folder(dest: &Path) -> Result<()> {
+    let entries: Vec<_> = std::fs::read_dir(dest)?.flatten().collect();
+    let [only] = entries.as_slice() else { return Ok(()) };
+    let inner = only.path();
+    if !inner.is_dir() || inner.extension().is_some_and(|e| e == "app") {
+        return Ok(());
+    }
+    let tmp = dest.with_extension("hoist");
+    let _ = std::fs::remove_dir_all(&tmp);
+    std::fs::rename(&inner, &tmp)?;
+    std::fs::remove_dir(dest)?;
+    std::fs::rename(&tmp, dest)?;
     Ok(())
 }
 

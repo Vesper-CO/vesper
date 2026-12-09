@@ -8,7 +8,7 @@ pub struct Settings {
     /// The Christmas theme (snow, trees, red and green) on top of dark or light.
     pub christmas: bool,
     pub default_ram_mb: u32,
-    /// Optional: use this java.exe instead of Mojang's runtime.
+    /// Optional: use this Java (java.exe / java) instead of Mojang's runtime.
     pub java_path: String,
     pub auto_update: bool,
     /// Show what is being played on the player's Discord profile.

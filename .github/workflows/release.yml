@@ -1,7 +1,15 @@
 name: Release
 
-# Push a tag such as v0.3.0 (the same version as in src-tauri/tauri.conf.json), or run it by hand on a tag
+# Push a tag such as v1.0.0 (the same version as in src-tauri/tauri.conf.json), or run it by hand on a tag
 # that already exists to fill in a release that is missing files.
+#
+# Each OS builds in its own job and leaves its files, under fixed names, as an artifact; the publish job puts
+# them all on the release with one latest.json. The names are what the website links to
+# (releases/latest/download/<name>), so keep them stable:
+#   Vesper-Setup.exe                   Windows installer
+#   Vesper-linux-x86_64.AppImage       Linux, any distribution (also what the Linux updater installs)
+#   Vesper-linux-amd64.deb             Debian, Ubuntu, Mint...
+#   Vesper-macOS.dmg                   macOS 11+, Apple silicon and Intel (universal)
 on:
   push:
     tags:
@@ -9,7 +17,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Existing tag to build and publish, for example v0.3.0'
+        description: 'Existing tag to build and publish, for example v1.0.0'
         required: true
 
 permissions:
@@ -21,18 +29,14 @@ env:
 jobs:
   windows:
     runs-on: windows-latest
-
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.tag || github.ref }}
-
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-
       - uses: dtolnay/rust-toolchain@stable
-
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: |
@@ -56,10 +60,8 @@ jobs:
         run: |
           id=$(printf '%s' "$RAW" | tr -dc '0-9')
           if [ ${#id} -lt 17 ] || [ ${#id} -gt 20 ]; then
-            echo "::warning::DISCORD_APP_ID is missing or not a Discord application id (17-20 digits). This build has no Discord Rich Presence. Add it under Settings > Secrets and variables > Actions > Variables, then build again."
+            echo "::warning::DISCORD_APP_ID is missing or not a Discord application id (17-20 digits). This build has no Discord Rich Presence."
             id=""
-          else
-            echo "Discord Rich Presence is on in this build (application id ${id:0:4}...)."
           fi
           echo "VESPER_DISCORD_APP_ID=$id" >> "$GITHUB_ENV"
 
@@ -67,14 +69,10 @@ jobs:
         run: npm install
 
       - name: Build Vesper (signed installer)
-        run: npx tauri build
+        run: npx tauri build --bundles nsis
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-
-      - name: Write latest.json
-        shell: bash
-        run: node scripts/make-latest-json.mjs "$TAG" "${{ github.repository }}" "Vesper $TAG" | tee latest.log
 
       - name: Build Vesper-Setup.exe
         shell: pwsh
@@ -87,18 +85,150 @@ jobs:
           npm install
           npx tauri build --no-bundle
           Pop-Location
-          Copy-Item installer/src-tauri/target/release/vesper-setup.exe Vesper-Setup.exe
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item installer/src-tauri/target/release/vesper-setup.exe dist/Vesper-Setup.exe
+          Copy-Item $nsis.FullName dist/Vesper-windows-x64-setup.exe
+          Copy-Item "$($nsis.FullName).sig" dist/Vesper-windows-x64-setup.exe.sig
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-windows
+          path: dist/*
+          if-no-files-found: error
+
+  linux:
+    # An older Ubuntu, so the AppImage runs on any recent distribution (glibc 2.35+).
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      - name: System libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libdbus-1-dev pkg-config libssl-dev
+
+      - name: Discord application id
+        env:
+          RAW: ${{ vars.DISCORD_APP_ID || secrets.DISCORD_APP_ID }}
+        run: |
+          id=$(printf '%s' "$RAW" | tr -dc '0-9')
+          if [ ${#id} -lt 17 ] || [ ${#id} -gt 20 ]; then id=""; fi
+          echo "VESPER_DISCORD_APP_ID=$id" >> "$GITHUB_ENV"
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Build Vesper (AppImage and .deb)
+        run: npx tauri build --bundles appimage,deb
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+
+      - name: Collect
+        run: |
+          b=src-tauri/target/release/bundle
+          mkdir -p dist
+          img=$(ls $b/appimage/*.AppImage | head -1)
+          deb=$(ls $b/deb/*.deb | head -1)
+          cp "$img" dist/Vesper-linux-x86_64.AppImage
+          cp "$img.sig" dist/Vesper-linux-x86_64.AppImage.sig
+          cp "$deb" dist/Vesper-linux-amd64.deb
+          ls -la dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-linux
+          path: dist/*
+          if-no-files-found: error
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      - name: Discord application id
+        env:
+          RAW: ${{ vars.DISCORD_APP_ID || secrets.DISCORD_APP_ID }}
+        run: |
+          id=$(printf '%s' "$RAW" | tr -dc '0-9')
+          if [ ${#id} -lt 17 ] || [ ${#id} -gt 20 ]; then id=""; fi
+          echo "VESPER_DISCORD_APP_ID=$id" >> "$GITHUB_ENV"
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Build Vesper (universal app and .dmg)
+        run: npx tauri build --target universal-apple-darwin --bundles app,dmg
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+
+      - name: Collect
+        run: |
+          b=src-tauri/target/universal-apple-darwin/release/bundle
+          mkdir -p dist
+          cp "$(ls $b/dmg/*.dmg | head -1)" dist/Vesper-macOS.dmg
+          tgz=$(ls $b/macos/*.app.tar.gz | head -1)
+          cp "$tgz" dist/Vesper-macOS.app.tar.gz
+          cp "$tgz.sig" dist/Vesper-macOS.app.tar.gz.sig
+          ls -la dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-macos
+          path: dist/*
+          if-no-files-found: error
+
+  publish:
+    # Publish whatever was built as long as Windows was: a Linux or macOS failure must not hold back the update
+    # every existing install is waiting for (the script names what is missing).
+    needs: [windows, linux, macos]
+    if: always() && needs.windows.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: dist-*
+          path: dist
+          merge-multiple: true
+
+      - name: Write latest.json
+        run: node scripts/make-latest-json.mjs "$TAG" "${{ github.repository }}" dist "Vesper $TAG"
 
       - name: Publish the release
-        shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          IFS='|' read -r exe sig json < <(grep '^FILES=' latest.log | cut -d= -f2-)
           if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" --title "Vesper $TAG" --notes "Download Vesper-Setup.exe below. Existing installs update themselves."
+            gh release create "$TAG" --title "Vesper $TAG" --notes "Download Vesper for your system below (Windows: Vesper-Setup.exe, macOS: Vesper-macOS.dmg, Linux: the AppImage or the .deb). Existing installs update themselves."
           fi
-          gh release upload "$TAG" "$exe" "$sig" "$json" Vesper-Setup.exe --clobber
+          gh release upload "$TAG" dist/* --clobber
           echo "Release assets:"
           gh release view "$TAG" --json assets --jq '.assets[].name'
           gh release view "$TAG" --json assets --jq '.assets[].name' | grep -qx latest.json
