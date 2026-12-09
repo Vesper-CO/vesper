@@ -19,9 +19,26 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{collections::{HashMap, HashSet}, path::PathBuf, sync::{Arc, Mutex}, time::{Duration, Instant, SystemTime, UNIX_EPOCH}};
 
-/// Horizon moved to GitLab (gitlab.com/horizon-rust/horizon-mods) in December 2026: its Pages copy first, the
-/// old GitHub Pages one while the move is unfinished.
-const INDEX_URLS: [&str; 2] = ["https://horizon-rust.gitlab.io/horizon-mods/index.json", "https://horizon-rust.github.io/horizon-mods/index.json"];
+/// Horizon left GitHub in December 2026 (its source is now gitlab.com/horizon-rust/horizon-mods). The library's
+/// Pages site and release files are mirrored on dl.playhorizon.dev, which playhorizon.dev itself uses; the old
+/// GitHub Pages address is kept as a fallback.
+const INDEX_URLS: [&str; 2] = ["https://dl.playhorizon.dev/mods/pages/index.json", "https://horizon-rust.github.io/horizon-mods/index.json"];
+/// Old address prefix -> mirror prefix. The index still lists GitHub addresses, which are gone.
+const MIRRORS: [(&str, &str); 2] = [
+    ("https://github.com/horizon-rust/horizon-mods/releases/download/", "https://dl.playhorizon.dev/mods/releases/"),
+    ("https://horizon-rust.github.io/horizon-mods/", "https://dl.playhorizon.dev/mods/pages/"),
+];
+
+/// The address a library file is served at now (unchanged when it is not one of Horizon's old GitHub addresses).
+/// Downloads stay safe: the bytes are still checked against the index's size and SHA-256.
+fn mirror(url: &str) -> String {
+    for (old, new) in MIRRORS {
+        if let Some(rest) = url.strip_prefix(old) {
+            return format!("{new}{rest}");
+        }
+    }
+    url.to_string()
+}
 const SITE: &str = "https://playhorizon.dev/mods";
 const MAX_INDEX: usize = 16 << 20;
 const MAX_FILE: u64 = 64 << 20;
@@ -134,7 +151,18 @@ fn parse(text: &str) -> Result<(Vec<Project>, Vec<Revoked>)> {
         bail!("The Horizon mod library uses a newer format (schema {}). Update Vesper.", idx.schema);
     }
     // A project this build cannot read is skipped, never fatal for the rest.
-    let projects = idx.projects.into_iter().filter_map(|v| serde_json::from_value::<Project>(v).ok()).collect();
+    let mut projects: Vec<Project> = idx.projects.into_iter().filter_map(|v| serde_json::from_value::<Project>(v).ok()).collect();
+    for p in &mut projects {
+        if let Some(icon) = &mut p.icon {
+            *icon = mirror(icon);
+        }
+        for s in &mut p.screenshots {
+            *s = mirror(s);
+        }
+        for v in &mut p.versions {
+            v.file.url = mirror(&v.file.url);
+        }
+    }
     Ok((projects, idx.revoked))
 }
 
@@ -403,6 +431,75 @@ pub fn start_builtin_off(inst: &str) -> Result<()> {
     write_seen(inst, &seen)
 }
 
+/// The built-in native mod a content mod needs, if the installed client has one: Horizon's convention is
+/// `<id>_native` (the game says "Install <id>_native too" when it is off). A content mod is useless without it.
+fn companion(id: &str) -> Option<String> {
+    if id.ends_with("_native") {
+        return None;
+    }
+    let c = format!("{id}_native");
+    crate::rust::builtin_ids().contains(&c).then_some(c)
+}
+
+/// The content half of a built-in native mod (`<id>_native` -> `<id>`). Some native mods carry it inside them and
+/// unpack it into `.horizon-cache/<id>-embedded-content.hmod` the first time they run; it stays there, and keeps
+/// loading, after the native mod is switched off, and its check then tells the player the native half is missing.
+fn content_half(native: &str) -> Option<&str> {
+    native.strip_suffix("_native").filter(|b| !b.is_empty())
+}
+
+/// `mod.<id>:true` / `:false` for the instance, if it says something else now. Every other line is kept.
+fn write_line(inst: &str, id: &str, on: bool) -> Result<()> {
+    let k = key(id);
+    let text = std::fs::read_to_string(settings_path(inst)).unwrap_or_default();
+    let want = format!("{k}{on}");
+    if text.lines().any(|l| l.trim() == want) && text.lines().filter(|l| l.trim_start().starts_with(&k)).count() == 1 {
+        return Ok(());
+    }
+    let mut lines: Vec<String> = text.lines().filter(|l| !l.trim_start().starts_with(&k)).map(String::from).collect();
+    lines.push(want);
+    std::fs::create_dir_all(paths::game_dir(inst))?;
+    std::fs::write(settings_path(inst), lines.join("\n") + "\n")?;
+    Ok(())
+}
+
+/// Keeps the two halves of each split mod together. Run before each launch:
+/// - a content mod that is on gets its native half switched on (an instance whose content mods were installed
+///   while their native mods started off then works without a visit to Options);
+/// - a built-in native mod's content half follows it: off when the native mod is off (so content it unpacked
+///   earlier does not load on its own and complain), on when it is on.
+pub fn enable_companions(inst: &str) -> Result<()> {
+    let text = std::fs::read_to_string(settings_path(inst)).unwrap_or_default();
+    let on: Vec<String> = text
+        .lines()
+        .filter_map(|l| l.trim().strip_prefix("mod.")?.strip_suffix(":true").map(String::from))
+        .collect();
+    for id in on {
+        if let Some(c) = companion(&id) {
+            if !native_on(inst, &c) {
+                set_native(inst, &c, true)?;
+            }
+        }
+    }
+    let cache = paths::game_dir(inst).join(".horizon-cache");
+    let text = std::fs::read_to_string(settings_path(inst)).unwrap_or_default();
+    for native in crate::rust::builtin_ids() {
+        let Some(base) = content_half(&native) else { continue };
+        let has_line = text.lines().any(|l| l.trim_start().starts_with(&key(base)));
+        let unpacked = cache.join(format!("{base}-embedded-content.hmod"));
+        if has_line || unpacked.exists() {
+            let on = native_on(inst, &native);
+            write_line(inst, base, on)?;
+            // Content a switched-off native mod unpacked earlier is a leftover: the native mod writes it again
+            // when it next runs.
+            if !on {
+                let _ = std::fs::remove_file(&unpacked);
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Whether a built-in mod is on for the instance: its line says so, and with no line yet it is off
 /// until the first launch writes one (the game itself would treat a missing line as on).
 fn native_on(inst: &str, id: &str) -> bool {
@@ -416,12 +513,11 @@ fn native_on(inst: &str, id: &str) -> bool {
 
 /// Writes `mod.<id>:true` or `:false` and keeps every other line (the game's key choices, content mods).
 fn set_native(inst: &str, id: &str, on: bool) -> Result<()> {
-    let k = key(id);
-    let text = std::fs::read_to_string(settings_path(inst)).unwrap_or_default();
-    let mut lines: Vec<String> = text.lines().filter(|l| !l.trim_start().starts_with(&k)).map(String::from).collect();
-    lines.push(format!("{k}{on}"));
-    std::fs::create_dir_all(paths::game_dir(inst))?;
-    std::fs::write(settings_path(inst), lines.join("\n") + "\n")?;
+    write_line(inst, id, on)?;
+    // Its content half (embedded, or installed from the library) switches with it.
+    if let Some(base) = content_half(id) {
+        write_line(inst, base, on)?;
+    }
     // The player has decided: the first-launch step must not touch it again.
     let mut seen = read_seen(inst);
     if !seen.iter().any(|s| s == id) {
@@ -433,13 +529,15 @@ fn set_native(inst: &str, id: &str, on: bool) -> Result<()> {
 
 // ---------- installing ----------
 
-/// Files come from GitHub's or GitLab's release servers, as the index promises (docs/api/mod-index.md).
+/// Files come from GitHub's or GitLab's release servers, as the index promises (docs/api/mod-index.md), or from
+/// Horizon's own mirror of the library's releases.
 fn check_url(url: &str) -> Result<()> {
     let release = (url.starts_with("https://github.com/") && url.contains("/releases/download/"))
-        || (url.starts_with("https://gitlab.com/") && url.contains("/-/releases/") && url.contains("/downloads/"));
+        || (url.starts_with("https://gitlab.com/") && url.contains("/-/releases/") && url.contains("/downloads/"))
+        || url.starts_with("https://dl.playhorizon.dev/mods/releases/");
     let ok = release && !url.contains("..") && !url.contains('?') && !url.contains('#');
     if !ok {
-        bail!("The library lists a download that is not on GitHub's or GitLab's release servers, so it was not installed.");
+        bail!("The library lists a download that is not on a release server Vesper trusts, so it was not installed.");
     }
     Ok(())
 }
@@ -511,6 +609,9 @@ async fn install_one(inst: &str, game: &str, p: &Project, revoked: &[Revoked]) -
     // A mod is installed switched on: the game's Options > Mods still has the switch. Packs are picked in the game.
     if pl == Place::Mod {
         set_enabled(inst, &p.id, true)?;
+        if let Some(c) = companion(&p.id) {
+            set_native(inst, &c, true)?;
+        }
     }
     Ok(())
 }
@@ -659,7 +760,7 @@ pub fn horizon_builtin(instance_id: String) -> CmdResult<Vec<Value>> {
         .map(|m| {
             let id = m["id"].as_str().unwrap_or("").to_string();
             json!({
-                "project_id": id, "title": m["name"], "version_name": m["version"], "icon": m["icon"],
+                "project_id": id, "title": m["name"], "version_name": m["version"], "icon": m["icon"].as_str().map(mirror),
                 "summary": m["summary"], "kind": "mod", "source": "native", "enabled": native_on(&instance_id, &id),
             })
         })
@@ -687,7 +788,7 @@ pub fn horizon_installed(instance_id: String) -> CmdResult<Vec<Value>> {
         .map(|i| {
             let pl = item_place(&i);
             json!({
-                "project_id": i.id, "title": i.title, "version_name": i.version, "icon": i.icon,
+                "project_id": i.id, "title": i.title, "version_name": i.version, "icon": mirror(&i.icon),
                 "filename": i.filename, "kind": if i.kind.is_empty() { "mod" } else { i.kind.as_str() }, "source": "horizon",
                 // Only mods have a switch here; a pack is picked in the game's own menus.
                 "enabled": pl != Place::Mod || is_enabled(&instance_id, &i.id), "switch": pl == Place::Mod,
@@ -704,6 +805,10 @@ pub fn horizon_toggle(instance_id: String, id: String) -> CmdResult<bool> {
     }
     let on = !is_enabled(&instance_id, &id);
     set_enabled(&instance_id, &id, on)?;
+    // The two halves of a split mod switch together.
+    if let Some(c) = companion(&id) {
+        set_native(&instance_id, &c, on)?;
+    }
     Ok(on)
 }
 
@@ -745,4 +850,28 @@ pub async fn horizon_update_all(instance_id: String) -> CmdResult<usize> {
         n += 1;
     }
     Ok(n)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn old_github_addresses_go_to_the_mirror() {
+        assert_eq!(
+            mirror("https://github.com/horizon-rust/horizon-mods/releases/download/zoom-2.0.0/zoom-2.0.0.hnmod"),
+            "https://dl.playhorizon.dev/mods/releases/zoom-2.0.0/zoom-2.0.0.hnmod"
+        );
+        assert_eq!(mirror("https://horizon-rust.github.io/horizon-mods/icons/zoom.png?v=1"), "https://dl.playhorizon.dev/mods/pages/icons/zoom.png?v=1");
+        assert_eq!(mirror("https://cdn.modrinth.com/a.png"), "https://cdn.modrinth.com/a.png");
+        assert!(check_url(&mirror("https://github.com/horizon-rust/horizon-mods/releases/download/t/f.hmod")).is_ok());
+        assert!(check_url("https://dl.playhorizon.dev/other/f.hmod").is_err());
+    }
+
+    #[test]
+    fn a_native_mods_content_half_is_its_id_without_native() {
+        assert_eq!(content_half("big_nukes_native"), Some("big_nukes"));
+        assert_eq!(content_half("zoom"), None);
+        assert_eq!(content_half("_native"), None);
+    }
 }
