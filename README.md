@@ -1,6 +1,18 @@
 # Vesper
 
-A small, fast Minecraft: Java Edition launcher for Windows. Tauri (Rust + web UI), Modrinth built in.
+A small, fast Minecraft: Java Edition launcher for Windows, macOS and Linux. Tauri (Rust + web UI), Modrinth built in.
+
+## Download
+
+Get the newest version from [the releases page](https://github.com/Vesper-CO/vesper/releases/latest), or the site's Download button, which picks the right one:
+
+| System | File |
+| --- | --- |
+| Windows 10/11, 64-bit | `Vesper-Setup.exe` |
+| macOS 11+, Apple silicon and Intel | `Vesper-macOS.dmg` (not notarised yet: the first time, right-click Vesper and choose Open) |
+| Linux, 64-bit | `Vesper-linux-x86_64.AppImage` (make it executable and run it), or `Vesper-linux-amd64.deb` |
+
+Every install except the .deb updates itself. The [Platforms](.github/workflows/platforms.yml) workflow builds each one and starts real Minecraft on Linux and macOS on every push.
 
 ## Community
 

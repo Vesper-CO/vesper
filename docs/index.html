@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Vesper – a fast Minecraft launcher, with Minecraft in Rust</title>
-<meta name="description" content="Vesper is a small, fast Minecraft launcher for Windows with Modrinth built in, and Vesper Rust: Minecraft 26.3 running natively in Rust, with no Java.">
+<meta name="description" content="Vesper is a small, fast Minecraft launcher for Windows, macOS and Linux with Modrinth built in, and Vesper Rust: Minecraft 26.3 running natively in Rust, with no Java.">
 <meta name="theme-color" content="#8f7cff">
 <link rel="canonical" href="https://playvesper.xyz/">
 <!-- link previews (Discord, Twitter/X, Slack, iMessage...): the banner, like a Roblox game's embed -->
@@ -12,7 +12,7 @@
 <meta property="og:site_name" content="Vesper">
 <meta property="og:url" content="https://playvesper.xyz/">
 <meta property="og:title" content="Vesper – a fast Minecraft launcher, with Minecraft in Rust">
-<meta property="og:description" content="Vesper is a small, fast Minecraft launcher for Windows with Modrinth built in, and Vesper Rust: Minecraft 26.3 running natively in Rust, with no Java.">
+<meta property="og:description" content="Vesper is a small, fast Minecraft launcher for Windows, macOS and Linux with Modrinth built in, and Vesper Rust: Minecraft 26.3 running natively in Rust, with no Java.">
 <meta property="og:image" content="https://playvesper.xyz/vesper-banner.png">
 <meta property="og:image:type" content="image/png">
 <meta property="og:image:width" content="1500">
@@ -20,7 +20,7 @@
 <meta property="og:image:alt" content="A purple crescent moon and stars over a pixel-art night landscape: Vesper">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Vesper – a fast Minecraft launcher, with Minecraft in Rust">
-<meta name="twitter:description" content="Vesper is a small, fast Minecraft launcher for Windows with Modrinth built in, and Vesper Rust: Minecraft 26.3 running natively in Rust, with no Java.">
+<meta name="twitter:description" content="Vesper is a small, fast Minecraft launcher for Windows, macOS and Linux with Modrinth built in, and Vesper Rust: Minecraft 26.3 running natively in Rust, with no Java.">
 <meta name="twitter:image" content="https://playvesper.xyz/vesper-banner.png">
 <link rel="icon" type="image/png" href="https://raw.githubusercontent.com/Vesper-CO/vesper/main/src-tauri/icons/128x128.png">
 <style>
@@ -95,6 +95,12 @@
 	.lead{color:var(--muted);font-size:19px;max-width:50ch}
 	.cta{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin:26px 0 14px}
 	.meta{color:var(--muted);font-size:14px}
+	.meta.alt{margin-top:-6px;font-size:13px}
+	.meta.alt a{color:var(--text);text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:3px}
+	.steps[hidden]{display:none}
+	.os-tabs{display:inline-flex;gap:6px;margin-top:20px;padding:5px;border-radius:14px;background:var(--glass);border:1px solid var(--line)}
+	.os-tabs button{font:inherit;font-size:14px;font-weight:650;color:var(--muted);background:none;border:0;padding:8px 16px;border-radius:10px;cursor:pointer}
+	.os-tabs button[aria-selected="true"]{background:var(--accent-soft);color:var(--accent)}
 	.chips{display:flex;gap:6px;flex-wrap:wrap}
 	.chip{padding:3px 11px;border-radius:99px;background:var(--glass2);color:var(--muted);font-size:13px;border:1px solid var(--line)}
 	.chip.accent{background:var(--accent-soft);color:var(--accent);border-color:transparent;font-weight:600}
@@ -213,13 +219,14 @@
       <div>
         <span class="eyebrow"><i></i> Now with Minecraft in Rust</span>
         <h1>A lighter way to play Minecraft.</h1>
-        <p class="lead">Vesper is a small, fast launcher for Windows. Manage instances, install mods from Modrinth in one click, launch Fabric, Quilt, Forge or NeoForge, or try <b>Vesper Rust</b>: Minecraft 26.3 running natively in Rust, with no Java at all.</p>
+        <p class="lead">Vesper is a small, fast launcher for Windows, macOS and Linux. Manage instances, install mods from Modrinth in one click, launch Fabric, Quilt, Forge or NeoForge, or try <b>Vesper Rust</b>: Minecraft 26.3 running natively in Rust, with no Java at all.</p>
         <div class="cta">
           <a class="btn primary big" id="dl" data-dl href="https://github.com/Vesper-CO/vesper/releases/latest/download/Vesper-Setup.exe" download>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 11l5 5 5-5M5 20h14"/></svg>Download for Windows</a>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 11l5 5 5-5M5 20h14"/></svg><span data-dl-label>Download for Windows</span></a>
           <a class="btn big" href="#rust">See Vesper Rust</a>
         </div>
-        <p class="meta" id="meta">Windows 10 or 11, 64-bit. No admin rights needed.</p>
+        <p class="meta" id="meta" data-dl-meta>Windows 10 or 11, 64-bit. No admin rights needed.</p>
+        <p class="meta alt" data-dl-alt>Also for <a href="https://github.com/Vesper-CO/vesper/releases/latest/download/Vesper-macOS.dmg">macOS</a> and Linux (<a href="https://github.com/Vesper-CO/vesper/releases/latest/download/Vesper-linux-x86_64.AppImage">AppImage</a>, <a href="https://github.com/Vesper-CO/vesper/releases/latest/download/Vesper-linux-amd64.deb">.deb</a>).</p>
       </div>
 
       <div class="mock" aria-hidden="true">
@@ -248,7 +255,7 @@
       <div class="reveal"><div class="kicker">Launcher</div><h2>Small, quick, and out of your way.</h2>
         <p class="sub">Everything you need to keep your Minecraft setups tidy, in a launcher that starts fast and stays light.</p></div>
       <div class="grid">
-        <div class="card reveal"><div class="ico"><svg viewBox="0 0 24 24"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></svg></div><h3>Small and quick</h3><p>An installer of a few megabytes that starts fast and stays light on memory.</p></div>
+        <div class="card reveal"><div class="ico"><svg viewBox="0 0 24 24"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></svg></div><h3>Small and quick</h3><p>A download of a few megabytes for Windows, macOS or Linux, that starts fast and stays light on memory.</p></div>
         <div class="card reveal"><div class="ico"><svg viewBox="0 0 24 24"><path d="M21 8l-9-5-9 5v8l9 5 9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/></svg></div><h3>Modrinth built in</h3><p>Search mods, resource packs, shaders and modpacks. Dependencies are installed for you.</p></div>
         <div class="card reveal"><div class="ico"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></div><h3>Instances</h3><p>Separate versions, loaders, mods, memory and Java settings for every setup. Fabric, Quilt, Forge and NeoForge.</p></div>
         <div class="card reveal"><div class="ico"><svg viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg></div><h3>Safe sign-in</h3><p>You sign in on Microsoft’s own page. Vesper never sees your password, and tokens are stored encrypted.</p></div>
@@ -283,17 +290,33 @@
         <div class="card"><div class="ico"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></svg></div><h3>Discord Rich Presence</h3>
           <p>Show what you are playing on your Discord profile, in the launcher and in the game: singleplayer, multiplayer, hosting a world, even the dimension. It never shows server addresses or accounts, and one switch in Settings turns it off.</p></div>
         <div class="card"><div class="ico"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8 21h8M12 17v4"/></svg></div><h3>What you need</h3>
-          <p>Windows 10 or 11, 64-bit, and a graphics card with Vulkan or DirectX 12. The first launch downloads the Rust build and prepares the game from your own Minecraft account, which takes a few minutes. Java instances keep working next to it.</p></div>
+          <p>Windows 10 or 11, 64-bit, and a graphics card with Vulkan or DirectX 12. On macOS and Linux, Rust instances use Horizon’s own build for that system as soon as Horizon publishes one. The first launch downloads the Rust build and prepares the game from your own Minecraft account, which takes a few minutes. Java instances keep working next to it.</p></div>
       </div>
     </section>
 
     <section id="install">
       <div class="reveal"><div class="kicker">Get started</div><h2>Install in a minute.</h2></div>
-      <ol class="steps">
+      <div class="os-tabs reveal" role="tablist" aria-label="Your system">
+        <button type="button" role="tab" data-os-tab="windows" aria-selected="true">Windows</button>
+        <button type="button" role="tab" data-os-tab="mac" aria-selected="false">macOS</button>
+        <button type="button" role="tab" data-os-tab="linux" aria-selected="false">Linux</button>
+      </div>
+      <ol class="steps" data-os-steps="windows">
         <li class="reveal"><span>Download <b>Vesper-Setup.exe</b> and run it, then click <b>Install</b>.</span></li>
         <li class="reveal"><span>If Windows shows “Windows protected your PC”, click <b>More info</b>, then <b>Run anyway</b>.</span></li>
         <li class="reveal"><span>Open Vesper, go to <b>Accounts</b>, and sign in with the Microsoft account that owns Minecraft: Java Edition.</span></li>
         <li class="reveal"><span>Create an instance and press <b>Play</b>. For Rust, choose the <b>Rust</b> loader at 26.3. The first launch downloads the game, and Java for Java instances.</span></li>
+      </ol>
+      <ol class="steps" data-os-steps="mac" hidden>
+        <li class="reveal"><span>Download <b>Vesper-macOS.dmg</b>, open it, and drag <b>Vesper</b> into <b>Applications</b>. It runs on Apple silicon and Intel Macs with macOS 11 or newer.</span></li>
+        <li class="reveal"><span>The first time, <b>right-click</b> Vesper in Applications and choose <b>Open</b>, then <b>Open</b> again. Vesper is not notarised by Apple yet, so a plain double-click is refused once. If macOS says it is damaged, run <b>xattr -cr /Applications/Vesper.app</b> in Terminal.</span></li>
+        <li class="reveal"><span>Go to <b>Accounts</b> and sign in with the Microsoft account that owns Minecraft: Java Edition. Vesper keeps its key in your Keychain.</span></li>
+        <li class="reveal"><span>Create an instance and press <b>Play</b>. The first launch downloads the game and the right Java for your Mac.</span></li>
+      </ol>
+      <ol class="steps" data-os-steps="linux" hidden>
+        <li class="reveal"><span>Download <b>Vesper-linux-x86_64.AppImage</b>, make it executable (<b>chmod +x Vesper-linux-x86_64.AppImage</b>, or Properties &gt; Allow executing), and run it. On Debian, Ubuntu or Mint you can install <b>Vesper-linux-amd64.deb</b> instead.</span></li>
+        <li class="reveal"><span>Go to <b>Accounts</b> and sign in with the Microsoft account that owns Minecraft: Java Edition. Vesper keeps its key in your desktop’s keyring.</span></li>
+        <li class="reveal"><span>Create an instance and press <b>Play</b>. The first launch downloads the game and Java. The AppImage updates itself; the .deb is updated by downloading the new one.</span></li>
       </ol>
       <div class="note reveal"><b>You need to own Minecraft: Java Edition.</b> Vesper has no offline or cracked mode.</div>
     </section>
@@ -301,6 +324,7 @@
     <section id="faq">
       <div class="reveal"><div class="kicker">Questions</div><h2>Good to know.</h2></div>
       <div class="faq">
+        <details class="reveal"><summary>Which systems does Vesper run on?</summary><p>Windows 10 and 11 (64-bit), macOS 11 or newer on Apple silicon and Intel, and 64-bit Linux (an AppImage for any recent distribution, and a .deb). The download button picks the right one for the computer you are on; the others are linked right under it.</p></details>
         <details class="reveal"><summary>Does Vesper Rust replace the normal launcher?</summary><p>No. Java instances and Rust instances live side by side in the same launcher. Pick Rust only for the instances you want to run without Java.</p></details>
         <details class="reveal"><summary>Can I use my Fabric or Forge mods in Rust?</summary><p>No. Those are Java mods, and a Rust game cannot run Java code. Rust instances use mods from Horizon’s library, plus resource packs and shaders from Modrinth.</p></details>
         <details class="reveal"><summary>Why are the native mods switched off?</summary><p>Native mods change the game itself, so Vesper leaves them off until you choose. Switch the ones you want on from the Mods page or in the game, and the choice sticks. A change applies the next time you start the game.</p></details>
@@ -311,8 +335,9 @@
     <div class="cta-band glass reveal">
       <h2>Ready when you are.</h2>
       <p class="sub">Free, small, and yours to tune.</p>
-      <a class="btn primary big" data-dl href="https://github.com/Vesper-CO/vesper/releases/latest/download/Vesper-Setup.exe" download>Download for Windows</a>
-      <span class="meta" id="meta2"></span>
+      <a class="btn primary big" data-dl href="https://github.com/Vesper-CO/vesper/releases/latest/download/Vesper-Setup.exe" download><span data-dl-label>Download for Windows</span></a>
+      <span class="meta" data-dl-meta></span>
+      <span class="meta alt" data-dl-alt></span>
     </div>
   </div>
 </main>
@@ -448,19 +473,54 @@ if ('IntersectionObserver' in window) {
   items.forEach((el, i) => { el.style.transitionDelay = (i % 4) * 50 + 'ms'; io.observe(el); });
 } else items.forEach((el) => el.classList.add('in'));
 
-// ---- the buttons already link to the newest installer; this adds the version and size
-(async () => {
-  try {
-    const r = await fetch('https://api.github.com/repos/Vesper-CO/vesper/releases/latest');
-    if (!r.ok) return;
-    const rel = await r.json();
-    const exe = (rel.assets || []).find((a) => /^Vesper-Setup\.exe$/i.test(a.name));
-    if (!exe) return;
-    document.querySelectorAll('[data-dl]').forEach((a) => { a.href = exe.browser_download_url; });
-    const text = `Version ${rel.tag_name.replace(/^v/, '')}, ${(exe.size / 1048576).toFixed(1)} MB. Windows 10 or 11, 64-bit. No admin rights needed.`;
-    document.getElementById('meta').textContent = text;
-    document.getElementById('meta2').textContent = text;
-  } catch (e) { /* keep the fallback link */ }
+// ---- the download buttons: the build for the visitor's system, its version and size, and the other systems below
+(() => {
+  const REL = 'https://github.com/Vesper-CO/vesper/releases';
+  const DL = `${REL}/latest/download/`;
+  const builds = {
+    windows: { name: 'Windows', file: 'Vesper-Setup.exe', meta: 'Windows 10 or 11, 64-bit. No admin rights needed.' },
+    mac: { name: 'macOS', file: 'Vesper-macOS.dmg', meta: 'macOS 11 or newer, Apple silicon and Intel.' },
+    linux: { name: 'Linux', file: 'Vesper-linux-x86_64.AppImage', meta: '64-bit Linux, any recent distribution.' },
+  };
+  const ua = navigator.userAgent || '';
+  const plat = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || '';
+  const phone = /Android|iPhone|iPad|iPod/i.test(ua) || (/Mac/i.test(plat) && navigator.maxTouchPoints > 1);
+  const os = phone ? null : /Win/i.test(plat) || /Windows/i.test(ua) ? 'windows' : /Mac/i.test(plat) || /Mac OS X/i.test(ua) ? 'mac' : /Linux|X11|CrOS/i.test(plat + ' ' + ua) ? 'linux' : null;
+  const linux = `Linux (<a href="${DL}Vesper-linux-x86_64.AppImage">AppImage</a>, <a href="${DL}Vesper-linux-amd64.deb">.deb</a>)`;
+  const win = `<a href="${DL}Vesper-Setup.exe">Windows</a>`, mac = `<a href="${DL}Vesper-macOS.dmg">macOS</a>`;
+  const all = ` · <a href="${REL}">All versions</a>`;
+  const links = (current) => ({
+    windows: `Also for ${mac} and ${linux}.`,
+    mac: `Also for ${win} and ${linux}.`,
+    linux: `On Debian, Ubuntu or Mint: the <a href="${DL}Vesper-linux-amd64.deb">.deb</a>. Also for ${win} and ${mac}.`,
+  }[current] || `For ${win}, ${mac} and ${linux}.`) + all;
+  const set = (b, version, size) => {
+    document.querySelectorAll('[data-dl]').forEach((a) => {
+      if (b) { a.href = DL + b.file; a.setAttribute('download', ''); } else { a.href = REL + '/latest'; a.removeAttribute('download'); }
+    });
+    document.querySelectorAll('[data-dl-label]').forEach((el) => { el.textContent = b ? `Download for ${b.name}` : 'Download Vesper'; });
+    const meta = b ? (version ? `Version ${version}, ${size} MB. ${b.meta}` : b.meta) : 'Vesper runs on Windows, macOS and Linux computers.';
+    document.querySelectorAll('[data-dl-meta]').forEach((el) => { el.textContent = meta; });
+    document.querySelectorAll('[data-dl-alt]').forEach((el) => { el.innerHTML = links(os); });
+  };
+  set(os && builds[os]);
+
+  // Install steps for the same system, with tabs for the others.
+  const show = (which) => {
+    document.querySelectorAll('[data-os-tab]').forEach((t) => t.setAttribute('aria-selected', String(t.dataset.osTab === which)));
+    document.querySelectorAll('[data-os-steps]').forEach((ol) => { ol.hidden = ol.dataset.osSteps !== which; ol.querySelectorAll('.reveal').forEach((li) => li.classList.add('in')); });
+  };
+  document.querySelectorAll('[data-os-tab]').forEach((t) => t.addEventListener('click', () => show(t.dataset.osTab)));
+  if (os) show(os);
+
+  // Version and size from the newest release. A build missing from it (one system's build failed) sends that
+  // system to the releases page instead of a broken link.
+  fetch('https://api.github.com/repos/Vesper-CO/vesper/releases/latest').then((r) => r.ok ? r.json() : null).then((rel) => {
+    if (!rel || !os) return;
+    const asset = (rel.assets || []).find((a) => a.name === builds[os].file);
+    if (!asset) { set(null); return; }
+    set(builds[os], rel.tag_name.replace(/^v/, ''), (asset.size / 1048576).toFixed(1));
+  }).catch(() => { /* keep the direct link */ });
 })();
 </script>
 </body>
