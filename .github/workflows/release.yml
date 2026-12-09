@@ -234,9 +234,57 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" --title "Vesper $TAG" --notes "Download Vesper for your system below (Windows: Vesper-Setup.exe, macOS: Vesper-macOS.dmg, Linux: the AppImage or the .deb). Existing installs update themselves."
+            gh release create "$TAG" --title "Vesper $TAG" --prerelease=${{ contains(inputs.tag || github.ref_name, '-') }} --generate-notes \
+              --notes "Download Vesper for your system below (Windows: Vesper-Setup.exe, macOS: Vesper-macOS.dmg, Linux: the AppImage or the .deb), or from https://playvesper.xyz. Existing installs update themselves."
           fi
           gh release upload "$TAG" dist/* --clobber
           echo "Release assets:"
           gh release view "$TAG" --json assets --jq '.assets[].name'
           gh release view "$TAG" --json assets --jq '.assets[].name' | grep -qx latest.json
+
+  discord:
+    # Posts the release in the Vesper Discord. Only for a tag push: a hand-run that fills in a missing release
+    # would announce it twice. Needs the DISCORD_RELEASES_WEBHOOK secret (skipped without it). To ping a role, set
+    # the repository variables DISCORD_RELEASE_ROLE (releases) and DISCORD_BETA_ROLE (tags with "-") to role ids.
+    name: Announce in Discord
+    needs: publish
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    env:
+      WEBHOOK: ${{ secrets.DISCORD_RELEASES_WEBHOOK }}
+      KIND: ${{ contains(github.ref_name, '-') && 'beta' || 'release' }}
+      ROLE: ${{ contains(github.ref_name, '-') && vars.DISCORD_BETA_ROLE || vars.DISCORD_RELEASE_ROLE }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Post the release
+        if: env.WEBHOOK != ''
+        run: |
+          rel=$(gh api "repos/${{ github.repository }}/releases/tags/$TAG")
+          url=$(jq -r .html_url <<<"$rel")
+          has() { jq -e --arg n "$1" '.assets[] | select(.name == $n)' <<<"$rel" >/dev/null; }
+          dl="https://github.com/${{ github.repository }}/releases/download/$TAG"
+          downloads=""
+          has Vesper-Setup.exe && downloads+="🪟 **Windows** · [Vesper-Setup.exe]($dl/Vesper-Setup.exe)"$'\n'
+          has Vesper-macOS.dmg && downloads+="🍎 **macOS** · [Vesper-macOS.dmg]($dl/Vesper-macOS.dmg)"$'\n'
+          if has Vesper-linux-x86_64.AppImage; then
+            downloads+="🐧 **Linux** · [AppImage]($dl/Vesper-linux-x86_64.AppImage)"
+            has Vesper-linux-amd64.deb && downloads+=" · [.deb]($dl/Vesper-linux-amd64.deb)"
+            downloads+=$'\n'
+          fi
+          downloads+="🌐 [playvesper.xyz](https://playvesper.xyz) picks the right one for you"
+          notes=$(jq -r '.body // ""' <<<"$rel" | head -c 3000)
+          # Vesper's purples: the accent for releases, its lighter tint for betas.
+          if [ "$KIND" = beta ]; then title="🧪 Vesper $TAG (beta) is out"; color=12167679; else title="🌙 Vesper $TAG is out"; color=9403647; fi
+          jq -n --arg role "$ROLE" --arg title "$title" --arg url "$url" --arg downloads "$downloads" --arg notes "$notes" --argjson color "$color" '{
+            username: "Vesper Releases",
+            avatar_url: "https://raw.githubusercontent.com/Vesper-CO/vesper/main/src-tauri/icons/128x128.png",
+            content: (if $role != "" then "<@&\($role)>" else "" end),
+            allowed_mentions: {roles: (if $role != "" then [$role] else [] end)},
+            embeds: [{
+              title: $title, url: $url, color: $color,
+              description: ("**Download**\n" + $downloads + (if $notes != "" then "\n\n" + $notes else "" end)),
+              thumbnail: {url: "https://raw.githubusercontent.com/Vesper-CO/vesper/main/src-tauri/icons/128x128.png"},
+              footer: {text: "Existing installs update themselves · playvesper.xyz"}
+            }]
+          }' | curl -fsS -H "Content-Type: application/json" -d @- "$WEBHOOK"
+          echo "Posted $title"
