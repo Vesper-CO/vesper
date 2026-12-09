@@ -70,9 +70,11 @@ jobs:
           run cargo test --bin vesper smoke -- --ignored --nocapture
 
       - name: Install dependencies
+        if: success() || failure()
         run: npm install
 
       - name: Build the app (unsigned)
+        if: success() || failure()
         shell: bash
         run: |
           case "$RUNNER_OS" in
@@ -84,7 +86,7 @@ jobs:
           ls -R src-tauri/target/release/bundle | head -40
 
       - name: The app starts
-        if: runner.os != 'Windows'
+        if: (success() || failure()) && runner.os != 'Windows'
         shell: bash
         run: |
           if [ "$RUNNER_OS" = Linux ]; then
