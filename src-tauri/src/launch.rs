@@ -382,6 +382,18 @@ mod smoke {
                 Err(_) => break,   // timed out
             }
         }
+        if !drew {
+            // Say how it ended: the exit status, and the JVM's own report if it died in native code.
+            if let Ok(Some(status)) = child.try_wait() {
+                println!("smoke: the game exited by itself: {status}");
+            }
+            for e in std::fs::read_dir(&game_dir).into_iter().flatten().flatten() {
+                if e.file_name().to_string_lossy().starts_with("hs_err_pid") {
+                    let text = std::fs::read_to_string(e.path()).unwrap_or_default();
+                    println!("smoke: native crash report {}:\n{}", e.path().display(), text.lines().take(40).collect::<Vec<_>>().join("\n"));
+                }
+            }
+        }
         let _ = child.kill().await;
         assert!(crash.is_none() || drew, "Minecraft {id} crashed: {}", crash.unwrap_or_default());
         assert!(drew, "Minecraft {id} did not get as far as building its texture atlas within {wait}s");
