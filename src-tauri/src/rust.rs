@@ -500,6 +500,8 @@ pub async fn play(app: AppHandle, running: &Running, mut inst: Instance, sess: S
     std::fs::create_dir_all(&home)?;
     // The native mods built into the client start switched off; the player turns them on in the game.
     let _ = crate::horizon_mods::start_builtin_off(&id);
+    // ...except the native half of a content mod that is on: without it the content mod does nothing.
+    let _ = crate::horizon_mods::enable_companions(&id);
 
     stage(&app, &id, "Launching");
     let mut c = command(&client_exe(&build.dir));
