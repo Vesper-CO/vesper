@@ -44,7 +44,32 @@ fn expand(list: &Value, vars: &HashMap<&str, String>) -> Vec<String> {
     out
 }
 
-fn extract_natives(jars: &[std::path::PathBuf], dir: &Path) -> Result<()> {
+/// The version's own part of the command line: its JVM arguments (or, for old versions, the library path and
+/// classpath), the main class and its game arguments, for this OS.
+pub(crate) fn version_args(v: &Value, vars: &HashMap<&str, String>, natives_dir: &Path, cp: &[String]) -> Result<Vec<String>> {
+    let mut args = vec![];
+    if v["arguments"]["jvm"].is_array() {
+        args.extend(expand(&v["arguments"]["jvm"], vars));
+    } else {
+        // Old versions list no JVM arguments, so none of the macOS one either: GLFW/LWJGL must run on the
+        // first thread there.
+        if cfg!(target_os = "macos") {
+            args.push("-XstartOnFirstThread".into());
+        }
+        args.push(format!("-Djava.library.path={}", natives_dir.display()));
+        args.push("-cp".into());
+        args.push(cp.join(SEP));
+    }
+    args.push(v["mainClass"].as_str().ok_or_else(|| anyhow!("Version has no mainClass"))?.to_string());
+    if v["arguments"]["game"].is_array() {
+        args.extend(expand(&v["arguments"]["game"], vars));
+    } else if let Some(legacy) = v["minecraftArguments"].as_str() {
+        args.extend(legacy.split_whitespace().map(|s| sub(s, vars)));
+    }
+    Ok(args)
+}
+
+pub(crate) fn extract_natives(jars: &[std::path::PathBuf], dir: &Path) -> Result<()> {
     let _ = std::fs::remove_dir_all(dir);
     std::fs::create_dir_all(dir)?;
     for j in jars {
@@ -202,19 +227,7 @@ pub async fn play(app: AppHandle, state: State<'_, Running>, id: String) -> CmdR
         }
     }
     args.extend(inst.jvm_args.split_whitespace().map(String::from));
-    if v["arguments"]["jvm"].is_array() {
-        args.extend(expand(&v["arguments"]["jvm"], &vars));
-    } else {
-        args.push(format!("-Djava.library.path={}", natives_dir.display()));
-        args.push("-cp".into());
-        args.push(cp.join(SEP));
-    }
-    args.push(v["mainClass"].as_str().ok_or_else(|| anyhow!("Version has no mainClass"))?.to_string());
-    if v["arguments"]["game"].is_array() {
-        args.extend(expand(&v["arguments"]["game"], &vars));
-    } else if let Some(legacy) = v["minecraftArguments"].as_str() {
-        args.extend(legacy.split_whitespace().map(|s| sub(s, &vars)));
-    }
+    args.extend(version_args(&v, &vars, &natives_dir, &cp)?);
 
     stage(&app, &id, "Launching");
     let mut cmd = Command::new(&java);
@@ -240,4 +253,138 @@ pub fn kill_game(state: State<'_, Running>, id: String) {
 #[tauri::command]
 pub fn running_instances(state: State<'_, Running>) -> Vec<String> {
     state.0.lock().unwrap().keys().cloned().collect()
+}
+
+/// Starts real Minecraft on this computer with the same pieces Play uses (rules, natives, Mojang's Java for this
+/// OS, the version's arguments) and checks it gets as far as drawing. It downloads the game, so it is ignored by
+/// default: CI runs it on Windows, Linux (under Xvfb) and macOS with `cargo test -- --ignored smoke`.
+/// `SMOKE_MC` picks the version (default: the newest release); `SMOKE_SECS` how long to wait (default 240).
+#[cfg(test)]
+mod smoke {
+    use super::*;
+    use crate::download::{download_one, get_json, Job};
+    use futures_util::StreamExt;
+    use tokio::io::AsyncBufReadExt;
+
+    async fn fetch(jobs: Vec<Job>) {
+        let results: Vec<_> = futures_util::stream::iter(jobs).map(|j| async move { (download_one(&j).await, j.url) }).buffer_unordered(16).collect().await;
+        for (r, url) in results {
+            r.unwrap_or_else(|e| panic!("{url}: {e:#}"));
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "downloads Minecraft and starts it"]
+    async fn smoke_start_minecraft() {
+        let id = match std::env::var("SMOKE_MC") {
+            Ok(v) if !v.is_empty() => v,
+            _ => get_json::<Value>("https://piston-meta.mojang.com/mc/game/version_manifest_v2.json").await.unwrap()["latest"]["release"].as_str().unwrap().to_string(),
+        };
+        let wait = std::env::var("SMOKE_SECS").ok().and_then(|s| s.parse().ok()).unwrap_or(240u64);
+        println!("smoke: Minecraft {id} on {} ({})", mojang::OS_NAME, std::env::consts::ARCH);
+
+        let v = mojang::resolve(&id).await.unwrap();
+        let libs = mojang::collect_libs(&v);
+        let mut jobs = libs.jobs.clone();
+        let c = &v["downloads"]["client"];
+        jobs.push(Job { url: c["url"].as_str().unwrap().into(), path: paths::version_jar(&mojang::jar_id(&v)), sha1: c["sha1"].as_str().map(String::from), size: c["size"].as_u64() });
+        let ai = &v["assetIndex"];
+        let index_id = ai["id"].as_str().unwrap().to_string();
+        jobs.push(Job { url: ai["url"].as_str().unwrap().into(), path: paths::assets().join("indexes").join(format!("{index_id}.json")), sha1: ai["sha1"].as_str().map(String::from), size: None });
+        fetch(jobs).await;
+        // The assets the game cannot start without (textures, the fonts, the vanilla packs); sounds are skipped
+        // to keep the download small, which the game only warns about.
+        let index: Value = serde_json::from_slice(&std::fs::read(paths::assets().join("indexes").join(format!("{index_id}.json"))).unwrap()).unwrap();
+        let objects: Vec<Job> = index["objects"]
+            .as_object()
+            .unwrap()
+            .iter()
+            .filter(|(name, _)| !name.ends_with(".ogg"))
+            .filter_map(|(_, o)| {
+                let h = o["hash"].as_str()?;
+                Some(Job { url: format!("https://resources.download.minecraft.net/{}/{h}", &h[..2]), path: paths::assets().join("objects").join(&h[..2]).join(h), sha1: Some(h.into()), size: o["size"].as_u64() })
+            })
+            .collect();
+        fetch(objects).await;
+
+        let comp =v["javaVersion"]["component"].as_str().unwrap_or("jre-legacy").to_string();
+        let rt = mojang::runtime_plan(&comp).await.unwrap();
+        fetch(rt.jobs.clone()).await;
+        mojang::finish_runtime(&rt).unwrap();
+        println!("smoke: Java {comp} at {}", rt.java.display());
+
+        let dir = std::env::temp_dir().join(format!("vesper-smoke-{id}"));
+        let (game_dir, natives_dir) = (dir.join("game"), dir.join("natives"));
+        std::fs::create_dir_all(&game_dir).unwrap();
+        std::fs::create_dir_all(&natives_dir).unwrap();
+        if !libs.natives.is_empty() {
+            extract_natives(&libs.natives, &natives_dir).unwrap();
+        }
+        let mut cp: Vec<String> = libs.classpath.iter().map(|p| p.to_string_lossy().to_string()).collect();
+        cp.push(paths::version_jar(&mojang::jar_id(&v)).to_string_lossy().to_string());
+
+        let mut vars: HashMap<&str, String> = HashMap::new();
+        for (k, val) in [
+            ("auth_player_name", "VesperSmoke".to_string()),
+            ("auth_uuid", "00000000000000000000000000000000".into()),
+            ("auth_access_token", "0".into()),
+            ("auth_xuid", String::new()),
+            ("clientid", String::new()),
+            ("user_type", "msa".into()),
+            ("user_properties", "{}".into()),
+            ("version_name", id.clone()),
+            ("version_type", "release".into()),
+            ("game_directory", game_dir.to_string_lossy().to_string()),
+            ("assets_root", paths::assets().to_string_lossy().to_string()),
+            ("assets_index_name", index_id.clone()),
+            ("game_assets", paths::assets().to_string_lossy().to_string()),
+            ("natives_directory", natives_dir.to_string_lossy().to_string()),
+            ("library_directory", paths::libraries().to_string_lossy().to_string()),
+            ("classpath_separator", SEP.into()),
+            ("classpath", cp.join(SEP)),
+            ("launcher_name", "Vesper".into()),
+            ("launcher_version", env!("CARGO_PKG_VERSION").into()),
+        ] {
+            vars.insert(k, val);
+        }
+        let mut args = vec!["-Xmx2G".to_string(), "-Dlog4j2.formatMsgNoLookups=true".into()];
+        args.extend(version_args(&v, &vars, &natives_dir, &cp).unwrap());
+
+        let mut child = Command::new(&rt.java).args(&args).current_dir(&game_dir).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true).spawn().unwrap();
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<String>();
+        for r in [Box::new(child.stdout.take().unwrap()) as Box<dyn AsyncRead + Unpin + Send>, Box::new(child.stderr.take().unwrap())] {
+            let tx = tx.clone();
+            tokio::spawn(async move {
+                let mut lines = BufReader::new(r).lines();
+                while let Ok(Some(l)) = lines.next_line().await {
+                    let _ = tx.send(l);
+                }
+            });
+        }
+        drop(tx);
+
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(wait);
+        let mut drew = false;
+        let mut crash = None;
+        loop {
+            match tokio::time::timeout_at(deadline, rx.recv()).await {
+                Ok(Some(l)) => {
+                    println!("game| {l}");
+                    if l.contains("Created:") && l.contains("atlas") {
+                        drew = true;
+                        break;
+                    }
+                    if l.contains("Game crashed") || l.contains("Minecraft Crash Report") || l.contains("Exception in thread \"main\"") || l.contains("Could not find or load main class") {
+                        crash = Some(l);
+                    }
+                }
+                Ok(None) => break, // the game exited
+                Err(_) => break,   // timed out
+            }
+        }
+        let _ = child.kill().await;
+        assert!(crash.is_none() || drew, "Minecraft {id} crashed: {}", crash.unwrap_or_default());
+        assert!(drew, "Minecraft {id} did not get as far as building its texture atlas within {wait}s");
+        println!("smoke: Minecraft {id} started and drew on {}", mojang::OS_NAME);
+    }
 }
