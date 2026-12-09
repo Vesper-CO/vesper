@@ -178,7 +178,15 @@ jobs:
         run: npm install
 
       - name: Build Vesper (universal app and .dmg)
-        run: npx tauri build --target universal-apple-darwin --bundles app,dmg
+        # hdiutil, which makes the .dmg, fails now and then on hosted Macs ("Resource busy"): try up to three times.
+        run: |
+          for i in 1 2 3; do
+            npx tauri build --target universal-apple-darwin --bundles app,dmg && exit 0
+            echo "::warning::The macOS build failed (attempt $i), trying again."
+            hdiutil info | grep -o '/dev/disk[0-9]*' | sort -u | xargs -n1 hdiutil detach -force 2>/dev/null || true
+            sleep 10
+          done
+          exit 1
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}

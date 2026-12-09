@@ -18,10 +18,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-22.04, name: Linux x64 }
-          - { os: macos-latest, name: macOS Apple silicon }
-          - { os: macos-15-intel, name: macOS Intel }
-          - { os: windows-latest, name: Windows x64 }
+          # gpu_new / gpu_old: whether the runner's graphics can run the newest Minecraft / 1.12.2. GitHub's Intel
+          # Macs have no GPU (the game aborts creating its Metal/OpenGL context), and its Apple silicon Macs' virtual
+          # GPU gives no legacy OpenGL to the Intel Java 8 that 1.12.2 runs under Rosetta. Those checks still run and
+          # show their result, but cannot fail the build; a real Mac is the test there.
+          - { os: ubuntu-22.04, name: Linux x64, gpu_new: true, gpu_old: true }
+          - { os: macos-latest, name: macOS Apple silicon, gpu_new: true, gpu_old: false }
+          - { os: macos-15-intel, name: macOS Intel, gpu_new: false, gpu_old: false }
+          - { os: windows-latest, name: Windows x64, gpu_new: false, gpu_old: false }
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     steps:
@@ -46,6 +50,7 @@ jobs:
 
       - name: Minecraft starts (newest release)
         if: runner.os != 'Windows'
+        continue-on-error: ${{ !matrix.gpu_new }}
         working-directory: src-tauri
         shell: bash
         env:
@@ -56,6 +61,7 @@ jobs:
 
       - name: Minecraft starts (1.12.2, old natives and Java 8)
         if: runner.os != 'Windows'
+        continue-on-error: ${{ !matrix.gpu_old }}
         working-directory: src-tauri
         shell: bash
         env:
@@ -79,11 +85,11 @@ jobs:
         run: |
           case "$RUNNER_OS" in
             Linux) bundles=appimage,deb ;;
-            macOS) bundles=app,dmg ;;
+            macOS) bundles=app ;;  # the .dmg (hdiutil) is made by the release job; on CI it fails at random
             Windows) bundles=nsis ;;
           esac
           npx tauri build --bundles $bundles --config '{"bundle":{"createUpdaterArtifacts":false}}'
-          ls -R src-tauri/target/release/bundle | head -40
+          find src-tauri/target/release/bundle -maxdepth 2
 
       - name: The app starts
         if: (success() || failure()) && runner.os != 'Windows'
