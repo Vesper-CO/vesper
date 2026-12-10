@@ -1,7 +1,7 @@
 //! Horizon's own mod library (playhorizon.dev/mods) for "Rust" instances. It is the only mod source
 //! Rust instances use: Java mods from Modrinth do not run in Horizon.
 //!
-//! The library is one file, `index.json`, built by gitlab.com/horizon-rust/horizon-mods. Every download
+//! The library is one file, `index.json`, built by github.com/horizon-rust/horizon-mods. Every download
 //! is checked against it before it reaches the game folder: HTTPS from GitHub's or GitLab's release servers, the
 //! size and SHA-256 the index lists, a plain file name, and the index's list of files taken down.
 //!
@@ -19,18 +19,21 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{collections::{HashMap, HashSet}, path::PathBuf, sync::{Arc, Mutex}, time::{Duration, Instant, SystemTime, UNIX_EPOCH}};
 
-/// Horizon left GitHub in December 2026 (its source is now gitlab.com/horizon-rust/horizon-mods). The library's
-/// Pages site and release files are mirrored on dl.playhorizon.dev, which playhorizon.dev itself uses; the old
-/// GitHub Pages address is kept as a fallback.
-const INDEX_URLS: [&str; 2] = ["https://dl.playhorizon.dev/mods/pages/index.json", "https://horizon-rust.github.io/horizon-mods/index.json"];
-/// Old address prefix -> mirror prefix. The index still lists GitHub addresses, which are gone.
+/// The library is on GitHub (github.com/horizon-rust/horizon-mods: its Pages site and releases). Horizon also mirrors
+/// both on dl.playhorizon.dev, which is used when GitHub cannot be reached. Each: the index, and whether its files
+/// are fetched from the mirror (the mirror's index still lists GitHub addresses).
+const INDEX_URLS: [(&str, bool); 2] = [
+    ("https://horizon-rust.github.io/horizon-mods/index.json", false),
+    ("https://dl.playhorizon.dev/mods/pages/index.json", true),
+];
+/// GitHub address prefix -> mirror prefix, for a library read from the mirror.
 const MIRRORS: [(&str, &str); 2] = [
     ("https://github.com/horizon-rust/horizon-mods/releases/download/", "https://dl.playhorizon.dev/mods/releases/"),
     ("https://horizon-rust.github.io/horizon-mods/", "https://dl.playhorizon.dev/mods/pages/"),
 ];
 
-/// The address a library file is served at now (unchanged when it is not one of Horizon's old GitHub addresses).
-/// Downloads stay safe: the bytes are still checked against the index's size and SHA-256.
+/// The mirror's address for one of the library's GitHub addresses (unchanged for any other address). Downloads stay
+/// safe: the bytes are still checked against the index's size and SHA-256.
 fn mirror(url: &str) -> String {
     for (old, new) in MIRRORS {
         if let Some(rest) = url.strip_prefix(old) {
@@ -145,14 +148,15 @@ static LOADED: Mutex<Option<Loaded>> = Mutex::new(None);
 
 fn cache_path() -> PathBuf { paths::rust().join("horizon-index.json") }
 
-fn parse(text: &str) -> Result<(Vec<Project>, Vec<Revoked>)> {
+/// `from_mirror`: the index came from dl.playhorizon.dev because GitHub failed, so its files are fetched there too.
+fn parse(text: &str, from_mirror: bool) -> Result<(Vec<Project>, Vec<Revoked>)> {
     let idx: Index = serde_json::from_str(text).context("The Horizon mod library is not valid JSON")?;
     if idx.schema != 1 {
         bail!("The Horizon mod library uses a newer format (schema {}). Update Vesper.", idx.schema);
     }
     // A project this build cannot read is skipped, never fatal for the rest.
     let mut projects: Vec<Project> = idx.projects.into_iter().filter_map(|v| serde_json::from_value::<Project>(v).ok()).collect();
-    for p in &mut projects {
+    for p in projects.iter_mut().filter(|_| from_mirror) {
         if let Some(icon) = &mut p.icon {
             *icon = mirror(icon);
         }
@@ -206,11 +210,11 @@ fn track_new(projects: &[Project]) -> HashSet<String> {
     seen.ids.into_iter().filter(|(_, t)| *t > 0 && now.saturating_sub(*t) < NEW_DAYS * 86_400).map(|(k, _)| k).collect()
 }
 
-async fn fetch_text() -> Result<String> {
+async fn fetch_text() -> Result<(String, bool)> {
     let mut last = anyhow!("Could not reach the Horizon mod library");
-    for url in INDEX_URLS {
+    for (url, from_mirror) in INDEX_URLS {
         match fetch_text_from(url).await {
-            Ok(t) => return Ok(t),
+            Ok(t) => return Ok((t, from_mirror)),
             Err(e) => last = e,
         }
     }
@@ -234,7 +238,7 @@ async fn library() -> Result<Lib> {
         return Ok(l);
     }
     let fetched = match fetch_text().await {
-        Ok(text) => parse(&text).map(|p| (p, text)),
+        Ok((text, from_mirror)) => parse(&text, from_mirror).map(|p| (p, text)),
         Err(e) => Err(e),
     };
     let (projects, revoked, online) = match fetched {
@@ -243,7 +247,7 @@ async fn library() -> Result<Lib> {
             let _ = std::fs::write(cache_path(), text);
             (p, r, true)
         }
-        Err(e) => match std::fs::read_to_string(cache_path()).ok().and_then(|k| parse(&k).ok()) {
+        Err(e) => match std::fs::read_to_string(cache_path()).ok().and_then(|k| parse(&k, false).ok()) {
             Some((p, r)) => (p, r, false),
             None => return Err(e),
         },
@@ -760,7 +764,7 @@ pub fn horizon_builtin(instance_id: String) -> CmdResult<Vec<Value>> {
         .map(|m| {
             let id = m["id"].as_str().unwrap_or("").to_string();
             json!({
-                "project_id": id, "title": m["name"], "version_name": m["version"], "icon": m["icon"].as_str().map(mirror),
+                "project_id": id, "title": m["name"], "version_name": m["version"], "icon": m["icon"],
                 "summary": m["summary"], "kind": "mod", "source": "native", "enabled": native_on(&instance_id, &id),
             })
         })
@@ -788,7 +792,7 @@ pub fn horizon_installed(instance_id: String) -> CmdResult<Vec<Value>> {
         .map(|i| {
             let pl = item_place(&i);
             json!({
-                "project_id": i.id, "title": i.title, "version_name": i.version, "icon": mirror(&i.icon),
+                "project_id": i.id, "title": i.title, "version_name": i.version, "icon": i.icon,
                 "filename": i.filename, "kind": if i.kind.is_empty() { "mod" } else { i.kind.as_str() }, "source": "horizon",
                 // Only mods have a switch here; a pack is picked in the game's own menus.
                 "enabled": pl != Place::Mod || is_enabled(&instance_id, &i.id), "switch": pl == Place::Mod,
@@ -856,8 +860,25 @@ pub async fn horizon_update_all(instance_id: String) -> CmdResult<usize> {
 mod tests {
     use super::*;
 
+    /// Network: the library comes from GitHub, as it is, and every file it lists is on a server Vesper trusts. The
+    /// mirror's copy, read the same way, points its files at the mirror. `cargo test --bin vesper library_ -- --ignored`
+    #[tokio::test]
+    #[ignore]
+    async fn library_comes_from_github() {
+        let (text, from_mirror) = fetch_text().await.unwrap();
+        assert!(!from_mirror, "GitHub's index was not reachable");
+        let (projects, _) = parse(&text, from_mirror).unwrap();
+        let files: Vec<_> = projects.iter().flat_map(|p| p.versions.iter().map(|v| v.file.url.clone())).collect();
+        println!("GitHub: {} projects, {} files", projects.len(), files.len());
+        assert!(projects.len() > 300 && files.iter().all(|u| u.starts_with("https://github.com/horizon-rust/horizon-mods/releases/download/")));
+        assert!(files.iter().all(|u| check_url(u).is_ok()));
+
+        let (mirrored, _) = parse(&fetch_text_from(INDEX_URLS[1].0).await.unwrap(), true).unwrap();
+        assert!(mirrored.iter().flat_map(|p| &p.versions).all(|v| v.file.url.starts_with("https://dl.playhorizon.dev/mods/releases/") && check_url(&v.file.url).is_ok()));
+    }
+
     #[test]
-    fn old_github_addresses_go_to_the_mirror() {
+    fn github_addresses_have_a_mirror() {
         assert_eq!(
             mirror("https://github.com/horizon-rust/horizon-mods/releases/download/zoom-2.0.0/zoom-2.0.0.hnmod"),
             "https://dl.playhorizon.dev/mods/releases/zoom-2.0.0/zoom-2.0.0.hnmod"

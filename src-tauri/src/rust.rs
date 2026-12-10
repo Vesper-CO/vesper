@@ -1,5 +1,5 @@
 //! "Rust" instances: Minecraft rewritten in Rust (the open-source Horizon project, MIT license,
-//! gitlab.com/horizon-rust/horizon), run instead of Java.
+//! github.com/horizon-rust/horizon), run instead of Java.
 //!
 //! Vesper does not bundle Horizon or any Minecraft file. On first Play it:
 //!  1. downloads Vesper's rebranded build (or, until one exists, Horizon's official `nightly`) and checks its Ed25519-signed SHA-256,
@@ -26,13 +26,15 @@ const VESPER_ARCHIVE: &str = "vesper-rust-windows-x64.zip";
 /// Raw Ed25519 public key, BASE64 (32 bytes -> 44 characters ending in `=`), one line, no colons or spaces.
 /// while it is empty, Vesper only uses the official Horizon build below.
 const VESPER_KEY: &str = "3Hjopxi2FoT1ipLAAfNoN91ZGKY3uRrpicNU3YEUwPs=";
-/// The official Horizon build, used until a Vesper build exists. Horizon moved from GitHub to GitLab in
-/// December 2026; its Nightly is the GitLab release tagged `nightly`. `HORIZON_BASE` is that release's asset
-/// permalink, used for any file the release's API answer does not list.
-const HORIZON_BASE: &str = "https://gitlab.com/horizon-rust/horizon/-/releases/nightly/downloads";
-const API_RELEASE: &str = "https://gitlab.com/api/v4/projects/horizon-rust%2Fhorizon/releases/nightly";
-/// Horizon's own download server, which carries the same signed Nightly (every system's archive) while GitLab has
-/// no release yet. Only used when GitLab fails; its SHA256SUMS must carry Horizon's signature all the same.
+/// The official Horizon build, used where no Vesper build exists: the GitHub release tagged `nightly`. Its API answer
+/// names the build (`Nightly <date> · <commit>`), which its per-build signature signs.
+const HORIZON_BASE: &str = "https://github.com/horizon-rust/horizon/releases/download/nightly";
+const API_RELEASE: &str = "https://api.github.com/repos/horizon-rust/horizon/releases/tags/nightly";
+/// Fallbacks, in order, while GitHub cannot be reached: the GitLab release Horizon kept during its time there (its
+/// API answer lists where each file is), and Horizon's own download server, which carries the same signed Nightly
+/// for every system. Each one's SHA256SUMS must carry Horizon's signature all the same.
+const GITLAB_BASE: &str = "https://gitlab.com/horizon-rust/horizon/-/releases/nightly/downloads";
+const GITLAB_API: &str = "https://gitlab.com/api/v4/projects/horizon-rust%2Fhorizon/releases/nightly";
 const HORIZON_MIRROR: &str = "https://dl.playhorizon.dev/nightly";
 /// Horizon's release-signing keys (crates/horizon-release-sign/release-keys.txt in its repository): the one
 /// GitHub's release job held, and the one made for GitLab's release job on 2026-12-06.
@@ -67,6 +69,7 @@ fn sources() -> Vec<Source> {
         v.push(Source { base: VESPER_BASE, archive: VESPER_ARCHIVE, vesper: true, api: None });
     }
     v.push(Source { base: HORIZON_BASE, archive: HORIZON_ARCHIVE, vesper: false, api: Some(API_RELEASE) });
+    v.push(Source { base: GITLAB_BASE, archive: HORIZON_ARCHIVE, vesper: false, api: Some(GITLAB_API) });
     v.push(Source { base: HORIZON_MIRROR, archive: HORIZON_ARCHIVE, vesper: false, api: None });
     v
 }
@@ -409,7 +412,7 @@ fn gitlab_links(release: &Value) -> std::collections::HashMap<String, String> {
 
 async fn fetch_from(app: &AppHandle, src: &Source) -> Result<(String, bool)> {
     let name = src.archive;
-    // Horizon's GitLab release says where each of its files is; Vesper's build is at fixed addresses.
+    // A GitLab release says where each of its files is; GitHub's and Vesper's are at fixed addresses.
     let release = match src.api {
         Some(api) => get_json::<Value>(api).await.ok(),
         None => None,
@@ -449,7 +452,7 @@ async fn fetch_from(app: &AppHandle, src: &Source) -> Result<(String, bool)> {
     Ok((id, src.vesper))
 }
 
-/// Try Vesper's own build first, then the official one (GitLab, then Horizon's download server).
+/// Try Vesper's own build first, then the official one (GitHub, then GitLab, then Horizon's download server).
 async fn fetch_latest(app: &AppHandle) -> Result<(String, bool)> {
     let mut last = anyhow!("No Rust build source is available");
     for src in sources() {
@@ -621,42 +624,69 @@ mod tests {
     use super::*;
 
     #[test]
-    fn horizons_download_server_comes_after_gitlab() {
-        let horizon: Vec<_> = sources().into_iter().filter(|s| !s.vesper).map(|s| (s.base, s.api.is_some())).collect();
-        assert_eq!(horizon, [(HORIZON_BASE, true), (HORIZON_MIRROR, false)]);
+    fn horizon_comes_from_github_then_gitlab_then_its_download_server() {
+        let horizon: Vec<_> = sources().into_iter().filter(|s| !s.vesper).map(|s| (s.base, s.api)).collect();
+        assert_eq!(horizon, [(HORIZON_BASE, Some(API_RELEASE)), (GITLAB_BASE, Some(GITLAB_API)), (HORIZON_MIRROR, None)]);
     }
 
-    /// Network: Horizon's download server has a Nightly that passes the launcher's own signature check, with an
-    /// archive for every system Vesper runs on. `cargo test --bin vesper horizon_mirror -- --ignored`
-    #[tokio::test]
-    #[ignore]
-    async fn horizon_mirror_is_signed_for_every_system() {
-        let sums = http_bytes(&format!("{HORIZON_MIRROR}/SHA256SUMS")).await.unwrap();
-        let sig = String::from_utf8(http_bytes(&format!("{HORIZON_MIRROR}/SHA256SUMS.sig")).await.unwrap()).unwrap();
-        verify_horizon(&sums, Some(&sig), None, None).expect("Horizon's signature");
+    /// SHA256SUMS from one Horizon source, checked as Play checks it (with the build's own signature when the source
+    /// names the build). None when the source has no Nightly (GitLab, now).
+    async fn signed_sums(src: &Source) -> Option<Vec<u8>> {
+        let release = match src.api {
+            Some(api) => get_json::<Value>(api).await.ok(),
+            None => None,
+        };
+        let sums = match http_bytes(&format!("{}/SHA256SUMS", src.base)).await {
+            Ok(sums) => sums,
+            Err(e) => {
+                println!("{}: no SHA256SUMS ({e:#})", src.base);
+                return None;
+            }
+        };
+        let sig = |f: &'static str| async move { http_bytes(&format!("{}/{f}", src.base)).await.ok().and_then(|b| String::from_utf8(b).ok()) };
+        let (v1, v2) = (sig("SHA256SUMS.sig").await, sig("SHA256SUMS.v2.sig").await);
+        let title = release.as_ref().and_then(|v| v["name"].as_str().map(String::from));
+        println!("{}: {}", src.base, title.as_deref().unwrap_or("(no release name)"));
+        verify_horizon(&sums, v1.as_deref(), v2.as_deref(), title.as_deref()).unwrap_or_else(|e| panic!("{}: {e}", src.base));
         let mut tampered = sums.clone();
         tampered.push(b'x');
-        assert!(verify_horizon(&tampered, Some(&sig), None, None).is_err());
-        for archive in ["horizon-linux-x86_64.tar.gz", "horizon-macos-arm64.zip", "horizon-macos-x64.zip", "horizon-windows-x64.zip", "horizon-windows-arm64.zip"] {
-            let digest = digest_for(&sums, archive).unwrap_or_else(|_| panic!("{archive} is not in SHA256SUMS"));
-            println!("{archive} {digest}");
-        }
+        assert!(verify_horizon(&tampered, v1.as_deref(), v2.as_deref(), title.as_deref()).is_err());
+        Some(sums)
     }
 
-    /// Network: this system's Horizon build, from Horizon's download server, checked, unpacked and started the way
+    /// Network: GitHub (and the download server, its fallback) have a Nightly that passes the launcher's own signature
+    /// check, with an archive for every system Vesper runs on. `cargo test --bin vesper horizon_sources -- --ignored`
+    #[tokio::test]
+    #[ignore]
+    async fn horizon_sources_are_signed_for_every_system() {
+        let mut found = 0;
+        for src in sources().into_iter().filter(|s| !s.vesper) {
+            let Some(sums) = signed_sums(&src).await else {
+                assert_eq!(src.base, GITLAB_BASE, "{} has no Nightly", src.base);
+                continue;
+            };
+            found += 1;
+            for archive in ["horizon-linux-x86_64.tar.gz", "horizon-macos-arm64.zip", "horizon-macos-x64.zip", "horizon-windows-x64.zip", "horizon-windows-arm64.zip"] {
+                digest_for(&sums, archive).unwrap_or_else(|_| panic!("{archive} is not in {}'s SHA256SUMS", src.base));
+            }
+        }
+        assert!(found >= 2, "GitHub and the download server both have a Nightly");
+    }
+
+    /// Network: this system's Horizon build, from GitHub, checked, unpacked and started the way
     /// Play does it (`--help` only: no window). `cargo test --bin vesper horizon_build_runs -- --ignored`
     #[tokio::test(flavor = "multi_thread")]
     #[ignore]
     async fn horizon_build_runs_on_this_system() {
-        let sums = http_bytes(&format!("{HORIZON_MIRROR}/SHA256SUMS")).await.unwrap();
-        let sig = String::from_utf8(http_bytes(&format!("{HORIZON_MIRROR}/SHA256SUMS.sig")).await.unwrap()).unwrap();
-        verify_horizon(&sums, Some(&sig), None, None).unwrap();
+        // GitHub, as Play tries it first.
+        let src = sources().into_iter().find(|s| !s.vesper).unwrap();
+        let sums = signed_sums(&src).await.expect("GitHub has Horizon's Nightly");
         let digest = digest_for(&sums, HORIZON_ARCHIVE).unwrap();
         let work = std::env::temp_dir().join("vesper-horizon-test");
         let _ = std::fs::remove_dir_all(&work);
         std::fs::create_dir_all(&work).unwrap();
         let archive = work.join(HORIZON_ARCHIVE);
-        std::fs::write(&archive, http_bytes(&format!("{HORIZON_MIRROR}/{HORIZON_ARCHIVE}")).await.unwrap()).unwrap();
+        std::fs::write(&archive, http_bytes(&format!("{}/{HORIZON_ARCHIVE}", src.base)).await.unwrap()).unwrap();
         assert_eq!(sha256_file(&archive).await.unwrap(), digest, "the archive matches its signed checksum");
         let dir = work.join("build");
         extract(&archive, &dir).unwrap();
