@@ -84,6 +84,11 @@
 	.btn.primary:hover{box-shadow:0 10px 28px rgba(111,92,242,.6);filter:brightness(1.07)}
 	.btn.big{padding:15px 28px;font-size:17px;border-radius:14px}
 	.btn svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+	.btn.discord{background:#5865f2;color:#fff;border-color:transparent;box-shadow:0 6px 20px rgba(88,101,242,.35)}
+	.btn.discord:hover{background:#4752c4;box-shadow:0 10px 28px rgba(88,101,242,.5)}
+	.btn svg.dc{fill:currentColor;stroke:none;width:20px;height:20px}
+	.links .btn.discord{padding:0;width:42px;height:42px;flex:none;border-radius:11px}
+	.cta-band .cta{justify-content:center;margin:4px 0 0}
 
 	/* hero */
 	.hero{display:grid;grid-template-columns:1.05fr .95fr;gap:40px;align-items:center;padding:64px 0 40px}
@@ -206,6 +211,7 @@
       <a class="l" href="#install">Install</a>
       <a class="l" href="#faq">FAQ</a>
       <a class="l" href="https://github.com/Vesper-CO/vesper">GitHub</a>
+      <a class="btn discord" href="https://discord.gg/vDFRpQHCzp" target="_blank" rel="noopener" aria-label="Join the Vesper Discord" title="Discord"><svg class="dc" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.317 4.37a19.79 19.79 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.865-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.74 19.74 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028c.462-.63.874-1.295 1.226-1.994a.076.076 0 0 0-.041-.106 13.1 13.1 0 0 1-1.872-.892.077.077 0 0 1-.008-.128c.126-.094.252-.192.372-.291a.074.074 0 0 1 .078-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.009c.12.099.246.198.373.292a.077.077 0 0 1-.006.127 12.3 12.3 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.84 19.84 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.03zM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418z"/></svg></a>
       <a class="btn primary" href="https://github.com/Vesper-CO/vesper/releases/latest/download/Vesper-Setup.exe" data-dl>Download</a>
     </nav>
   </div>
@@ -327,7 +333,10 @@
     <div class="cta-band glass reveal">
       <h2>Ready when you are.</h2>
       <p class="sub">Free, small, and yours to tune.</p>
-      <a class="btn primary big" data-dl href="https://github.com/Vesper-CO/vesper/releases/latest/download/Vesper-Setup.exe" download><span data-dl-label>Download for Windows</span></a>
+      <div class="cta">
+        <a class="btn primary big" data-dl href="https://github.com/Vesper-CO/vesper/releases/latest/download/Vesper-Setup.exe" download><span data-dl-label>Download for Windows</span></a>
+        <a class="btn discord big" href="https://discord.gg/vDFRpQHCzp" target="_blank" rel="noopener"><svg class="dc" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.317 4.37a19.79 19.79 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.865-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.74 19.74 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028c.462-.63.874-1.295 1.226-1.994a.076.076 0 0 0-.041-.106 13.1 13.1 0 0 1-1.872-.892.077.077 0 0 1-.008-.128c.126-.094.252-.192.372-.291a.074.074 0 0 1 .078-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.009c.12.099.246.198.373.292a.077.077 0 0 1-.006.127 12.3 12.3 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.84 19.84 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.03zM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418z"/></svg>Join the Discord</a>
+      </div>
       <span class="meta" data-dl-meta></span>
       <span class="meta alt" data-dl-alt></span>
     </div>
@@ -338,7 +347,7 @@
   <div class="wrap">
     <div class="cols">
       <span class="brand" style="font-size:16px">Vesper</span>
-      <span><a href="https://github.com/Vesper-CO/vesper">Launcher on GitHub</a> &nbsp;·&nbsp; <a href="https://github.com/Vesper-CO/vesper-rust">Vesper Rust</a> &nbsp;·&nbsp; <a href="https://github.com/Vesper-CO/vesper/releases">All versions</a> &nbsp;·&nbsp; <a href="https://playhorizon.dev/mods">Horizon mods</a></span>
+      <span><a href="https://github.com/Vesper-CO/vesper">Launcher on GitHub</a> &nbsp;·&nbsp; <a href="https://github.com/Vesper-CO/vesper-rust">Vesper Rust</a> &nbsp;·&nbsp; <a href="https://github.com/Vesper-CO/vesper/releases">All versions</a> &nbsp;·&nbsp; <a href="https://playhorizon.dev/mods">Horizon mods</a> &nbsp;·&nbsp; <a href="https://discord.gg/vDFRpQHCzp">Discord</a></span>
     </div>
     <p>Vesper is an unofficial launcher and is not approved by or associated with Mojang or Microsoft. Minecraft is a trademark of Mojang Synergies AB. Game files are downloaded from Mojang’s servers onto your PC and are never redistributed by Vesper. The Rust client is built from <a href="https://github.com/horizon-rust/horizon">Horizon</a>, which is released under the MIT licence.</p>
   </div>
