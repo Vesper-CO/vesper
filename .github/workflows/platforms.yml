@@ -48,6 +48,10 @@ jobs:
         working-directory: src-tauri
         run: cargo test --bin vesper
 
+      - name: Rust instances install and start (Horizon's build for this system)
+        working-directory: src-tauri
+        run: cargo test --bin vesper rust::tests -- --include-ignored --nocapture
+
       - name: Minecraft starts (newest release)
         if: runner.os != 'Windows'
         continue-on-error: ${{ !matrix.gpu_new }}
