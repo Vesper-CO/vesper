@@ -308,8 +308,21 @@ fn digest_for(sums: &[u8], name: &str) -> Result<String> {
     bail!("The release has no {name}")
 }
 
+/// A small file (checksums, signatures, the mod list). A dropped connection or a server error is tried again, twice;
+/// "not found" is not, so a source without the file gives way to the next one at once.
 async fn http_bytes(url: &str) -> Result<Vec<u8>> {
-    Ok(client().get(url).send().await?.error_for_status()?.bytes().await?.to_vec())
+    let mut attempt = 0;
+    loop {
+        attempt += 1;
+        let result = async { Ok::<_, reqwest::Error>(client().get(url).send().await?.error_for_status()?.bytes().await?.to_vec()) }.await;
+        match result {
+            Ok(bytes) => return Ok(bytes),
+            Err(e) if attempt < 3 && e.status().is_none_or(|s| s.is_server_error()) => {
+                tokio::time::sleep(std::time::Duration::from_millis(700 * attempt)).await;
+            }
+            Err(e) => return Err(e.into()),
+        }
+    }
 }
 
 async fn sha256_file(path: &Path) -> Result<String> {
