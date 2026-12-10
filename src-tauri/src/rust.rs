@@ -31,6 +31,9 @@ const VESPER_KEY: &str = "3Hjopxi2FoT1ipLAAfNoN91ZGKY3uRrpicNU3YEUwPs=";
 /// permalink, used for any file the release's API answer does not list.
 const HORIZON_BASE: &str = "https://gitlab.com/horizon-rust/horizon/-/releases/nightly/downloads";
 const API_RELEASE: &str = "https://gitlab.com/api/v4/projects/horizon-rust%2Fhorizon/releases/nightly";
+/// Horizon's own download server, which carries the same signed Nightly (every system's archive) while GitLab has
+/// no release yet. Only used when GitLab fails; its SHA256SUMS must carry Horizon's signature all the same.
+const HORIZON_MIRROR: &str = "https://dl.playhorizon.dev/nightly";
 /// Horizon's release-signing keys (crates/horizon-release-sign/release-keys.txt in its repository): the one
 /// GitHub's release job held, and the one made for GitLab's release job on 2026-12-06.
 const HORIZON_KEYS: [&str; 2] = ["MU4oiIQcCxkZvbwSjjXs7SySCuM6ywRQ3nGaJYZG0gw=", "m++JJAsVOqwwVfOArWR4yvwctB7mxJbeapvFs2ZcUfw="];
@@ -41,6 +44,8 @@ struct Source {
     base: &'static str,
     archive: &'static str,
     vesper: bool,
+    /// A GitLab release's API answer, which lists its files and names the build (for its own signature).
+    api: Option<&'static str>,
 }
 /// Vesper's own build exists for Windows x64 only; elsewhere the official Horizon build is used.
 const VESPER_BUILD: bool = cfg!(all(windows, target_arch = "x86_64")) && !VESPER_KEY.is_empty();
@@ -59,9 +64,10 @@ const HORIZON_ARCHIVE: &str = if cfg!(target_os = "linux") {
 fn sources() -> Vec<Source> {
     let mut v = vec![];
     if VESPER_BUILD {
-        v.push(Source { base: VESPER_BASE, archive: VESPER_ARCHIVE, vesper: true });
+        v.push(Source { base: VESPER_BASE, archive: VESPER_ARCHIVE, vesper: true, api: None });
     }
-    v.push(Source { base: HORIZON_BASE, archive: HORIZON_ARCHIVE, vesper: false });
+    v.push(Source { base: HORIZON_BASE, archive: HORIZON_ARCHIVE, vesper: false, api: Some(API_RELEASE) });
+    v.push(Source { base: HORIZON_MIRROR, archive: HORIZON_ARCHIVE, vesper: false, api: None });
     v
 }
 
@@ -391,7 +397,10 @@ fn gitlab_links(release: &Value) -> std::collections::HashMap<String, String> {
 async fn fetch_from(app: &AppHandle, src: &Source) -> Result<(String, bool)> {
     let name = src.archive;
     // Horizon's GitLab release says where each of its files is; Vesper's build is at fixed addresses.
-    let release = if src.vesper { None } else { get_json::<Value>(API_RELEASE).await.ok() };
+    let release = match src.api {
+        Some(api) => get_json::<Value>(api).await.ok(),
+        None => None,
+    };
     let links = release.as_ref().map(gitlab_links).unwrap_or_default();
     let url = |file: &str| links.get(file).cloned().unwrap_or_else(|| format!("{}/{file}", src.base));
     let sums = http_bytes(&url("SHA256SUMS")).await.context("Could not reach the Rust build's releases")?;
@@ -427,7 +436,7 @@ async fn fetch_from(app: &AppHandle, src: &Source) -> Result<(String, bool)> {
     Ok((id, src.vesper))
 }
 
-/// Try Vesper's own build first, then the official one.
+/// Try Vesper's own build first, then the official one (GitLab, then Horizon's download server).
 async fn fetch_latest(app: &AppHandle) -> Result<(String, bool)> {
     let mut last = anyhow!("No Rust build source is available");
     for src in sources() {
@@ -592,4 +601,59 @@ pub async fn play(app: AppHandle, running: &Running, mut inst: Instance, sess: S
     launch::supervise(&app, running, id.clone(), child);
     stage(&app, &id, "Running");
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn horizons_download_server_comes_after_gitlab() {
+        let horizon: Vec<_> = sources().into_iter().filter(|s| !s.vesper).map(|s| (s.base, s.api.is_some())).collect();
+        assert_eq!(horizon, [(HORIZON_BASE, true), (HORIZON_MIRROR, false)]);
+    }
+
+    /// Network: Horizon's download server has a Nightly that passes the launcher's own signature check, with an
+    /// archive for every system Vesper runs on. `cargo test --bin vesper horizon_mirror -- --ignored`
+    #[tokio::test]
+    #[ignore]
+    async fn horizon_mirror_is_signed_for_every_system() {
+        let sums = http_bytes(&format!("{HORIZON_MIRROR}/SHA256SUMS")).await.unwrap();
+        let sig = String::from_utf8(http_bytes(&format!("{HORIZON_MIRROR}/SHA256SUMS.sig")).await.unwrap()).unwrap();
+        verify_horizon(&sums, Some(&sig), None, None).expect("Horizon's signature");
+        let mut tampered = sums.clone();
+        tampered.push(b'x');
+        assert!(verify_horizon(&tampered, Some(&sig), None, None).is_err());
+        for archive in ["horizon-linux-x86_64.tar.gz", "horizon-macos-arm64.zip", "horizon-macos-x64.zip", "horizon-windows-x64.zip", "horizon-windows-arm64.zip"] {
+            let digest = digest_for(&sums, archive).unwrap_or_else(|_| panic!("{archive} is not in SHA256SUMS"));
+            println!("{archive} {digest}");
+        }
+    }
+
+    /// Network: this system's Horizon build, from Horizon's download server, checked, unpacked and started the way
+    /// Play does it (`--help` only: no window). `cargo test --bin vesper horizon_build_runs -- --ignored`
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore]
+    async fn horizon_build_runs_on_this_system() {
+        let sums = http_bytes(&format!("{HORIZON_MIRROR}/SHA256SUMS")).await.unwrap();
+        let sig = String::from_utf8(http_bytes(&format!("{HORIZON_MIRROR}/SHA256SUMS.sig")).await.unwrap()).unwrap();
+        verify_horizon(&sums, Some(&sig), None, None).unwrap();
+        let digest = digest_for(&sums, HORIZON_ARCHIVE).unwrap();
+        let work = std::env::temp_dir().join("vesper-horizon-test");
+        let _ = std::fs::remove_dir_all(&work);
+        std::fs::create_dir_all(&work).unwrap();
+        let archive = work.join(HORIZON_ARCHIVE);
+        std::fs::write(&archive, http_bytes(&format!("{HORIZON_MIRROR}/{HORIZON_ARCHIVE}")).await.unwrap()).unwrap();
+        assert_eq!(sha256_file(&archive).await.unwrap(), digest, "the archive matches its signed checksum");
+        let dir = work.join("build");
+        extract(&archive, &dir).unwrap();
+        let (client, prepare) = (client_exe(&dir), prepare_exe(&dir));
+        assert!(client.is_file(), "no client in {}", dir.display());
+        assert!(prepare.is_file(), "no horizon-prepare in {}", dir.display());
+        let out = std::process::Command::new(&client).arg("--help").output().expect("the client starts");
+        let text = String::from_utf8_lossy(&out.stdout).to_string() + &String::from_utf8_lossy(&out.stderr);
+        println!("{} --help:\n{}", client.display(), text.lines().take(3).collect::<Vec<_>>().join("\n"));
+        assert!(text.contains("Minecraft"), "unexpected --help output: {text}");
+        let _ = std::fs::remove_dir_all(&work);
+    }
 }
