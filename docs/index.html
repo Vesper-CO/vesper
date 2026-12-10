@@ -146,8 +146,6 @@
 	.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:26px 0 4px}
 	.fact{padding:14px 16px;border-radius:14px;background:var(--glass2);border:1px solid var(--line)}
 	.fact b{display:block;font-size:22px;letter-spacing:-.4px}.fact span{color:var(--muted);font-size:13.5px}
-	.modlist{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
-	.modlist .chip{font-size:13.5px;padding:5px 13px;color:var(--text)}
 
 	/* steps and faq */
 	.steps{counter-reset:s;display:grid;gap:12px;margin-top:24px;list-style:none;padding:0}
@@ -244,8 +242,6 @@
             <div class="inst"><div class="g"></div><div><b>Survival</b><small>Fabric · 1.21.1 · 24 mods</small></div><span class="play">Play</span></div>
             <div class="inst rust"><div class="g"></div><div><b>Vesper Rust</b><small>Rust · 26.3 · no Java</small></div><span class="play">Play</span></div>
             <div class="inst"><div class="g"></div><div><b>Modpack run</b><small>NeoForge · 1.21.1</small></div><span class="play">Play</span></div>
-            <div class="sw"><span>Zoom <small style="color:var(--muted)">built-in mod</small></span><i class="on"></i></div>
-            <div class="sw"><span>Minimap <small style="color:var(--muted)">built-in mod</small></span><i></i></div>
           </div>
         </div>
       </div>
@@ -268,19 +264,16 @@
       <div class="kicker" style="color:#f2994a">New</div>
       <h2>Vesper Rust: Minecraft 26.3, without Java.</h2>
       <p class="sub">Vesper Rust runs Minecraft natively, rewritten in Rust. There is no Java to install or tune, so memory and Java settings simply do not apply. It is built on the open-source <a href="https://gitlab.com/horizon-rust/horizon">Horizon</a> client, with Vesper’s own look and its own checks on top.</p>
-      <div class="chips" style="margin-top:16px"><span class="chip rs">Rust</span><span class="chip">Minecraft 26.3</span><span class="chip">No Java</span><span class="chip">Windows 64-bit</span></div>
+      <div class="chips" style="margin-top:16px"><span class="chip rs">Rust</span><span class="chip">Minecraft 26.3</span><span class="chip">No Java</span><span class="chip">Windows · macOS · Linux</span></div>
 
       <div class="facts">
         <div class="fact"><b>No Java</b><span>One native program</span></div>
         <div class="fact"><b>Signed</b><span>Every build is verified</span></div>
         <div class="fact"><b>Weekly</b><span>New builds from Horizon’s nightly</span></div>
-        <div class="fact"><b>Off by default</b><span>Mods wait for your say</span></div>
+        <div class="fact"><b>Everywhere</b><span>Windows, macOS and Linux</span></div>
       </div>
 
       <div class="grid two">
-        <div class="card"><div class="ico"><svg viewBox="0 0 24 24"><path d="M21 8l-9-5-9 5v8l9 5 9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/></svg></div><h3>Built-in native mods</h3>
-          <p>Native mods are Rust code compiled into the game itself, so they run as part of it. Vesper builds a hand-picked set in. They start switched off: turn each one on or off from the Mods page in the launcher, or in the game under Options &gt; Mods.</p>
-          <div class="modlist"><span class="chip">Zoom</span><span class="chip">Minimap</span><span class="chip">Keystrokes</span><span class="chip">FPS Counter</span><span class="chip">Coordinates HUD</span><span class="chip">Recipes</span><span class="chip">AppleSkin</span><span class="chip">Armor Status</span><span class="chip">Held Item Info</span><span class="chip">Status Effect HUD</span><span class="chip">Toggle Sprint</span><span class="chip">Light Overlay</span><span class="chip">and more</span></div></div>
         <div class="card"><div class="ico"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-5-5"/></svg></div><h3>Horizon’s mod library</h3>
           <p>Mods for Rust come only from Horizon’s own library, the one at playhorizon.dev/mods, because Java mods do not run in a Rust game. Every download is checked against the library’s size and SHA-256 before it touches your game folder.</p></div>
         <div class="card"><div class="ico"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M3 15l5-5 4 4 3-3 6 6"/></svg></div><h3>Resource packs and shaders</h3>
@@ -289,7 +282,7 @@
           <p>Vesper verifies each Rust build’s signature and checksum before it runs, and looks for a newer build each time you play. The client does not ping Horizon’s servers: no usage heartbeat and no cosmetics service.</p></div>
         <div class="card"><div class="ico"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></svg></div><h3>Discord Rich Presence</h3>
           <p>Show what you are playing on your Discord profile while Vesper is open, for Java and Rust instances alike. It never shows server addresses or accounts, and one switch in Settings turns it off.</p></div>
-        <div class="card"><div class="ico"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8 21h8M12 17v4"/></svg></div><h3>What you need</h3>
+        <div class="card" style="grid-column:1/-1"><div class="ico"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8 21h8M12 17v4"/></svg></div><h3>What you need</h3>
           <p>Windows 10 or 11 with a graphics card for Vulkan or DirectX 12, macOS 11 or newer (Apple silicon or Intel), or 64-bit Linux with Vulkan. On macOS and Linux, Rust instances use Horizon’s own build for that system. The first launch downloads the Rust build and prepares the game from your own Minecraft account, which takes a few minutes. Java instances keep working next to it.</p></div>
       </div>
     </section>
@@ -327,7 +320,6 @@
         <details class="reveal"><summary>Which systems does Vesper run on?</summary><p>Windows 10 and 11 (64-bit), macOS 11 or newer on Apple silicon and Intel, and 64-bit Linux (an AppImage for any recent distribution, and a .deb). The download button picks the right one for the computer you are on; the others are linked right under it.</p></details>
         <details class="reveal"><summary>Does Vesper Rust replace the normal launcher?</summary><p>No. Java instances and Rust instances live side by side in the same launcher. Pick Rust only for the instances you want to run without Java.</p></details>
         <details class="reveal"><summary>Can I use my Fabric or Forge mods in Rust?</summary><p>No. Those are Java mods, and a Rust game cannot run Java code. Rust instances use mods from Horizon’s library, plus resource packs and shaders from Modrinth.</p></details>
-        <details class="reveal"><summary>Why are the native mods switched off?</summary><p>Native mods change the game itself, so Vesper leaves them off until you choose. Switch the ones you want on from the Mods page or in the game, and the choice sticks. A change applies the next time you start the game.</p></details>
         <details class="reveal"><summary>Is Vesper Rust made by Mojang?</summary><p>No. Vesper is unofficial and is not approved by or associated with Mojang or Microsoft. The Rust client is built from the open-source Horizon project, under its MIT licence.</p></details>
       </div>
     </section>
