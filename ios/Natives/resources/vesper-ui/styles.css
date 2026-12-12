@@ -175,3 +175,13 @@ pre.log { max-height: 50vh; overflow: auto; margin: 0; padding: 10px 12px; borde
 
 /* Play gets its own row, so Starting… always fits */
 .hz-play { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Sheets end above the native tab bar, so their last button can be reached */
+.native-bar .sheet { padding-bottom: calc(var(--sb) + var(--bar, 49px) + 30px); }
+
+/* iPad and other wide screens: two columns of packs, a roomier page */
+@media (min-width: 820px) {
+  .page { max-width: 980px; }
+  #results, #library { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #results > .empty, #library > .empty { grid-column: 1 / -1; }
+}
