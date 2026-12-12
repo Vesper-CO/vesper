@@ -2,7 +2,7 @@
 // release was published on GitHub. Add an entry with every release (one newer than the running app shows as "Coming next").
 export const CHANGELOG = [
   {
-    version: '1.0.3', date: '',
+    version: '1.0.3', date: '2026-12-12',
     title: 'A smoother Vesper',
     items: [
       'The menu on the left collapses to icons: use the button at its top, or press Ctrl+B. Vesper remembers your choice.',
