@@ -32,8 +32,8 @@ extern "C" fn run_game(_: *mut c_void) {
 /// Runs the game. Returns only if it could not start (1) or if the game ended (0).
 #[unsafe(no_mangle)]
 pub extern "C" fn vesper_horizon_main() -> i32 {
-    // SAFETY: getpagesize has no preconditions.
-    let page = unsafe { libc::getpagesize() } as usize;
+    // SAFETY: sysconf has no preconditions.
+    let page = unsafe { libc::sysconf(libc::_SC_PAGESIZE) }.max(16384) as usize;
     let size = STACK_BYTES + page;
     // SAFETY: a fresh anonymous private mapping; nothing else refers to it.
     let base = unsafe {
