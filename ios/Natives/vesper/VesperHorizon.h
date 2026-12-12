@@ -21,6 +21,10 @@ NSString *VesperHorizonPlay(NSDictionary *opts);
 // Posted on the main thread when Horizon returns (it could not start, or the game ended):
 // userInfo {code}. The game can't be started again in the same run of the app.
 extern NSString *const VesperHorizonEndedNotification;
+// Posted on the main thread just before the game takes over the main thread, and its stack.
+// Nothing may run JavaScript (WebKit) from then until VesperHorizonEndedNotification: WebKit
+// checks the stack it runs on and ends the app when it is the game's (an A12 iPad did).
+extern NSString *const VesperHorizonWillStartNotification;
 
 // The end of vesper-horizon.log (Horizon's output) and of the game's latest.log, for a bug report.
 NSString *VesperHorizonLogTail(void);

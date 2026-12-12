@@ -72,6 +72,7 @@ static NSError *VError(NSString *msg) {
 
 @interface VesperHomeViewController () <WKScriptMessageHandler, WKNavigationDelegate, UITabBarDelegate, UIDocumentPickerDelegate>
 @property(nonatomic) WKWebView *webView;
+@property(nonatomic) BOOL gameRunning; // the page is cut off: see VesperHorizonWillStartNotification
 @property(nonatomic) UITabBar *tabBar;
 @property(nonatomic) NSArray<NSString *> *tabIds;
 @property(nonatomic) UIDocumentInteractionController *docController;
@@ -105,8 +106,24 @@ static NSError *VError(NSString *msg) {
     self.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
 
     __weak VesperHomeViewController *weakSelf = self;
+    // While the game runs, the page can't reach the app and the app runs no JavaScript.
+    [NSNotificationCenter.defaultCenter addObserverForName:VesperHorizonWillStartNotification object:nil queue:nil usingBlock:^(NSNotification *n) {
+        VesperHomeViewController *me = weakSelf;
+        if (!me) return;
+        me.gameRunning = YES;
+        [me.webView.configuration.userContentController removeScriptMessageHandlerForName:@"vesper"];
+        [me.webView removeFromSuperview];
+    }];
     [NSNotificationCenter.defaultCenter addObserverForName:VesperHorizonEndedNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) {
-        [weakSelf emit:@"horizon-ended" payload:@{@"code": n.userInfo[@"code"] ?: @0, @"log": VesperHorizonLogTail()}];
+        VesperHomeViewController *me = weakSelf;
+        if (!me) return;
+        if (me.gameRunning) {
+            me.gameRunning = NO;
+            [me.webView.configuration.userContentController addScriptMessageHandler:me name:@"vesper"];
+            me.webView.frame = me.view.bounds;
+            [me.view addSubview:me.webView];
+        }
+        [me emit:@"horizon-ended" payload:@{@"code": n.userInfo[@"code"] ?: @0, @"log": VesperHorizonLogTail()}];
     }];
 
     WKWebViewConfiguration *config = [WKWebViewConfiguration new];
@@ -142,7 +159,7 @@ static NSError *VError(NSString *msg) {
 - (void)emit:(NSString *)event payload:(id)payload {
     NSString *js = [NSString stringWithFormat:@"window.__vesperEmit && window.__vesperEmit(%@[0], %@[0])", [self json:event], [self json:payload]];
     dispatch_async(dispatch_get_main_queue(), ^{
-        [self.webView evaluateJavaScript:js completionHandler:nil];
+        if (!self.gameRunning) [self.webView evaluateJavaScript:js completionHandler:nil];
     });
 }
 
@@ -157,7 +174,7 @@ static NSError *VError(NSString *msg) {
         NSString *js = [NSString stringWithFormat:@"window.__vesperReply(%@[0], %@[0], %@[0])",
             [weakSelf json:callId], [weakSelf json:@(error == nil)], [weakSelf json:error ?: result]];
         dispatch_async(dispatch_get_main_queue(), ^{
-            [weakSelf.webView evaluateJavaScript:js completionHandler:nil];
+            if (!weakSelf.gameRunning) [weakSelf.webView evaluateJavaScript:js completionHandler:nil];
         });
     };
     @try {

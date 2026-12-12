@@ -69,6 +69,31 @@ edit('crates/horizon-hdr/Cargo.toml', lambda s: rep(
     s, "[target.'cfg(not(target_os = \"macos\"))'.dependencies]",
     "[target.'cfg(not(target_vendor = \"apple\"))'.dependencies]"))
 
+# What the crosshair is on, each client tick, for Vesper's touch controls: a tap attacks a mob
+# and uses or places on a block, as on phone Minecraft. vesper_horizon_set_target is in
+# crates/vesper-horizon (lib.rs), linked into the same app.
+edit('crates/horizon-client/src/game/runtime/client_tick_steps.rs', lambda s: rep(s, '''                self.tick_fov();
+            }
+            self.tick_win_screen()?;
+''', '''                self.tick_fov();
+            }
+            // Vesper: 0 nothing, 1 a block, 2 an entity.
+            #[cfg(target_os = "ios")]
+            {
+                unsafe extern "C" {
+                    fn vesper_horizon_set_target(kind: u8);
+                }
+                let kind = match self.crosshair_target() {
+                    Some(mod_api::CrosshairTarget::Entity { .. }) => 2,
+                    Some(_) => 1,
+                    None => 0,
+                };
+                // SAFETY: a plain store in vesper-horizon.
+                unsafe { vesper_horizon_set_target(kind) };
+            }
+            self.tick_win_screen()?;
+'''))
+
 # horizon-client-input: arboard has no iOS backend (on iOS it picks its Linux one and pulls in Wayland).
 edit('crates/horizon-client-input/Cargo.toml', lambda s: rep(
     s, "[target.'cfg(not(target_os = \"android\"))'.dependencies]\narboard",
@@ -259,6 +284,93 @@ def vendor_winit(src):
         };
 ''', '''        // Vesper: always the whole screen.
         let frame = screen_bounds;
+'''))
+
+    # The game's size is the whole screen. winit gives the safe area (the screen less the status
+    # bar, or an iPhone's rounded corners and camera), so the game drew a smaller picture that
+    # iOS stretched over the screen.
+    edit(ios + '/window.rs', lambda s: rep(s, '''    pub fn inner_size(&self) -> PhysicalSize<u32> {
+        let scale_factor = self.scale_factor();
+        let safe_area = self.safe_area_screen_space();
+        let size = LogicalSize {
+            width: safe_area.size.width as f64,
+            height: safe_area.size.height as f64,
+        };
+''', '''    pub fn inner_size(&self) -> PhysicalSize<u32> {
+        let scale_factor = self.scale_factor();
+        // Vesper: the whole screen, not the safe area (the game fills the screen).
+        let safe_area = self.screen_frame();
+        let size = LogicalSize {
+            width: safe_area.size.width as f64,
+            height: safe_area.size.height as f64,
+        };
+'''))
+
+    # No status bar or home indicator over the game; the edges keep their first swipe for the
+    # game (a second swipe goes home).
+    edit(ios + '/view_controller.rs', lambda s: rep(s, '''        this.set_prefers_status_bar_hidden(
+            window_attributes.platform_specific.prefers_status_bar_hidden,
+        );
+''', '''        // Vesper: a full-screen game.
+        let _ = window_attributes.platform_specific.prefers_status_bar_hidden;
+        this.set_prefers_status_bar_hidden(true);
+''').replace('''        this.set_prefers_home_indicator_auto_hidden(
+            window_attributes.platform_specific.prefers_home_indicator_hidden,
+        );
+''', '''        let _ = window_attributes.platform_specific.prefers_home_indicator_hidden;
+        this.set_prefers_home_indicator_auto_hidden(true);
+'''))
+
+    # Return on the iOS keyboard is the Enter key (sends chat, confirms a text box); winit sent
+    # it as the character "\n", which the game ignored.
+    edit(ios + '/view.rs', lambda s: rep(s, '''            text.to_string().chars().flat_map(|c| {
+                let text = smol_str::SmolStr::from_iter([c]);
+                // Emit both press and release events
+                [ElementState::Pressed, ElementState::Released].map(|state| {
+                    EventWrapper::StaticEvent(Event::WindowEvent {
+                        window_id,
+                        event: WindowEvent::KeyboardInput {
+                            event: KeyEvent {
+                                text: if state == ElementState::Pressed {
+                                    Some(text.clone())
+                                } else {
+                                    None
+                                },
+                                state,
+                                location: KeyLocation::Standard,
+                                repeat: false,
+                                logical_key: Key::Character(text.clone()),
+                                physical_key: PhysicalKey::Unidentified(
+                                    NativeKeyCode::Unidentified,
+                                ),
+''', '''            text.to_string().chars().flat_map(|c| {
+                // Vesper: Return is the Enter key.
+                let enter = c == '\\n' || c == '\\r';
+                let text = smol_str::SmolStr::from_iter([if enter { '\\r' } else { c }]);
+                // Emit both press and release events
+                [ElementState::Pressed, ElementState::Released].map(|state| {
+                    EventWrapper::StaticEvent(Event::WindowEvent {
+                        window_id,
+                        event: WindowEvent::KeyboardInput {
+                            event: KeyEvent {
+                                text: if state == ElementState::Pressed {
+                                    Some(text.clone())
+                                } else {
+                                    None
+                                },
+                                state,
+                                location: KeyLocation::Standard,
+                                repeat: false,
+                                logical_key: if enter {
+                                    Key::Named(NamedKey::Enter)
+                                } else {
+                                    Key::Character(text.clone())
+                                },
+                                physical_key: if enter {
+                                    PhysicalKey::Code(KeyCode::Enter)
+                                } else {
+                                    PhysicalKey::Unidentified(NativeKeyCode::Unidentified)
+                                },
 '''))
 
     # Landscape only, like Minecraft on a phone: winit's default also allows portrait.

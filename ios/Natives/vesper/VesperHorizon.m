@@ -17,6 +17,7 @@ extern int vesper_horizon_main(void);
 static BOOL started, ended;
 static int endCode;
 NSString *const VesperHorizonEndedNotification = @"VesperHorizonEnded";
+NSString *const VesperHorizonWillStartNotification = @"VesperHorizonWillStart";
 
 static NSString *HorizonDir(void) {
     NSString *docs = [NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES) firstObject];
@@ -120,6 +121,7 @@ static void StartHorizon(NSArray<NSString *> *args, NSString *logs) {
 
     UIApplication.sharedApplication.idleTimerDisabled = YES;
     [VesperHorizonControls attachWhenReady]; // its timer fires inside the game's run loop
+    [NSNotificationCenter.defaultCenter postNotificationName:VesperHorizonWillStartNotification object:nil];
     int code = vesper_horizon_main(); // runs the main run loop while the game plays
     fprintf(stderr, "Vesper: Horizon ended (%d)\n", code);
     UIApplication.sharedApplication.idleTimerDisabled = NO;

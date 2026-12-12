@@ -7,7 +7,7 @@ extern void vesper_horizon_look(double dx, double dy);
 extern void vesper_horizon_pointer(double x, double y);
 extern void vesper_horizon_scroll(float lines);
 extern bool vesper_horizon_captured(void);
-extern void vesper_horizon_text(const char *text);
+extern uint8_t vesper_horizon_target(void);
 
 // The same order as KEYS in lib.rs.
 typedef NS_ENUM(unsigned, VHKey) {
@@ -38,13 +38,14 @@ static const NSTimeInterval kHold = 0.32, kTap = 0.28;
 @property(nonatomic) CGPoint start, last;
 @property(nonatomic) NSTimeInterval began;
 @property(nonatomic) BOOL holding; // look touch turned into breaking
+@property(nonatomic) BOOL pressed, releaseOnPress; // a menu click, pressed a frame after the move
 @property(nonatomic, weak) VHButton *button;
 @property(nonatomic) NSTimer *holdTimer;
 @end
 @implementation VHTouch
 @end
 
-@interface VesperHorizonControls () <UIKeyInput>
+@interface VesperHorizonControls ()
 @property(nonatomic) NSMapTable<UITouch *, VHTouch *> *touches;
 @property(nonatomic) NSMutableArray<VHButton *> *buttons;
 @property(nonatomic) UIView *stickBase, *stickKnob;
@@ -122,7 +123,6 @@ static const NSTimeInterval kHold = 0.32, kTap = 0.28;
     [self button:@"View" action:[NSString stringWithFormat:@"key:%u", VHKeyF5] menu:NO toggle:NO];
     [self button:@"Chat" action:[NSString stringWithFormat:@"key:%u", VHKeyT] menu:NO toggle:NO];
     [self button:@"❚❚" action:[NSString stringWithFormat:@"key:%u", VHKeyEscape] menu:YES toggle:NO];
-    [self button:@"Keys" action:@"keyboard:0" menu:YES toggle:NO];
 
     __weak typeof(self) weak = self;
     _modeTimer = [NSTimer scheduledTimerWithTimeInterval:0.2 repeats:YES block:^(NSTimer *t) {
@@ -142,7 +142,7 @@ static NSString *IconFor(NSString *name) {
     return @{
         @"Jump": @"chevron.up", @"Sneak": @"chevron.down", @"Hit": @"hand.point.up.left.fill",
         @"Drop": @"arrow.down.to.line", @"Bag": @"ellipsis", @"Chat": @"bubble.left.fill",
-        @"View": @"eye.fill", @"❚❚": @"pause.fill", @"Keys": @"keyboard",
+        @"View": @"eye.fill", @"❚❚": @"pause.fill",
     }[name];
 }
 
@@ -205,7 +205,6 @@ static NSString *IconFor(NSString *name) {
     at(@"Drop", right - kButton / 2 - g, bottom - kButton / 2 - g);
     at(@"❚❚", left + kButton / 2, top + kButton / 2);
     at(@"Chat", left + kButton / 2 + g, top + kButton / 2);
-    at(@"Keys", left + kButton / 2 + g * 2, top + kButton / 2);
     at(@"View", right - kButton / 2 - g, top + kButton / 2);
     at(@"Bag", right - kButton / 2, top + kButton / 2);
 }
@@ -282,16 +281,29 @@ static NSInteger GuiScaleSetting(void) {
     if ([kind isEqualToString:@"key"]) vesper_horizon_key((unsigned)n, down);
     else if ([kind isEqualToString:@"mouse"]) vesper_horizon_mouse_button((unsigned)n, down);
     else if ([kind isEqualToString:@"scroll"] && down) vesper_horizon_scroll((float)n);
-    else if ([kind isEqualToString:@"keyboard"] && down) {
-        if (self.isFirstResponder) [self resignFirstResponder];
-        else [self becomeFirstResponder];
-    }
+
 }
 
 // Pixels of the game view, which share the scale of Horizon's view (this view's superview).
 - (void)pointAt:(CGPoint)p {
     CGFloat scale = self.superview.contentScaleFactor ?: UIScreen.mainScreen.scale;
     vesper_horizon_pointer(p.x * scale, p.y * scale);
+}
+
+// Run loop timers, not GCD: they fire inside the game's run loop.
+- (void)after:(NSTimeInterval)delay do:(void (^)(void))block {
+    [NSTimer scheduledTimerWithTimeInterval:delay repeats:NO block:^(NSTimer *t) { block(); }];
+}
+
+// The game handles the pointer's move and the click in the order of its frames; a click in the
+// same instant as the move could land before the button under it lit up, and be missed.
+- (void)pressSoon:(VHTouch *)s {
+    [self after:0.035 do:^{
+        if (s.role != VHRolePoint) return; // became a scroll
+        vesper_horizon_mouse_button(VHLeft, true);
+        s.pressed = YES;
+        if (s.releaseOnPress) [self after:0.05 do:^{ vesper_horizon_mouse_button(VHLeft, false); }];
+    }];
 }
 
 - (VHTouch *)stickTouch {
@@ -362,7 +374,7 @@ static NSInteger GuiScaleSetting(void) {
             } else {
                 s.role = VHRolePoint;
                 [self pointAt:p];
-                vesper_horizon_mouse_button(VHLeft, true);
+                [self pressSoon:s];
             }
             continue;
         }
@@ -437,42 +449,19 @@ static NSInteger GuiScaleSetting(void) {
             if (s.holding) {
                 vesper_horizon_mouse_button(VHLeft, false);
             } else if (!cancelled && t.timestamp - s.began < kTap && hypot(s.last.x - s.start.x, s.last.y - s.start.y) <= kTapMove) {
-                // a quick tap: use or place
-                vesper_horizon_mouse_button(VHRight, true);
-                vesper_horizon_mouse_button(VHRight, false);
+                // A quick tap, as on phone Minecraft: hit a mob, use or place on anything else.
+                unsigned button = vesper_horizon_target() == 2 ? VHLeft : VHRight;
+                vesper_horizon_mouse_button(button, true);
+                [self after:0.05 do:^{ vesper_horizon_mouse_button(button, false); }];
             }
             break;
         case VHRolePoint:
-            vesper_horizon_mouse_button(VHLeft, false);
+            if (s.pressed) vesper_horizon_mouse_button(VHLeft, false);
+            else s.releaseOnPress = YES; // still waiting for its press: click then let go
             break;
         default: break;
     }
     [_touches removeObjectForKey:t];
-}
-
-#pragma mark - typing (the iOS keyboard, for world names, server addresses and chat)
-
-- (BOOL)canBecomeFirstResponder { return YES; }
-- (BOOL)hasText { return YES; }
-- (UITextAutocorrectionType)autocorrectionType { return UITextAutocorrectionTypeNo; }
-- (UITextAutocapitalizationType)autocapitalizationType { return UITextAutocapitalizationTypeNone; }
-- (UITextSpellCheckingType)spellCheckingType { return UITextSpellCheckingTypeNo; }
-- (UITextSmartQuotesType)smartQuotesType { return UITextSmartQuotesTypeNo; }
-- (UITextSmartDashesType)smartDashesType { return UITextSmartDashesTypeNo; }
-- (UIKeyboardAppearance)keyboardAppearance { return UIKeyboardAppearanceDark; }
-
-- (void)insertText:(NSString *)text {
-    if ([text isEqualToString:@"\n"]) {
-        [self key:VHKeyEnter down:YES];
-        [self key:VHKeyEnter down:NO];
-        return;
-    }
-    vesper_horizon_text(text.UTF8String);
-}
-
-- (void)deleteBackward {
-    [self key:VHKeyBackspace down:YES];
-    [self key:VHKeyBackspace down:NO];
 }
 
 - (void)touchesEnded:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {

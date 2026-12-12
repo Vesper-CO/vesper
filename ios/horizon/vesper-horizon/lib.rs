@@ -160,6 +160,21 @@ pub extern "C" fn vesper_horizon_text(text: *const std::ffi::c_char) {
     }
 }
 
+static TARGET: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// Set by Horizon each client tick (prepare.py's client_tick_steps patch): what the crosshair
+/// is on, 0 nothing, 1 a block, 2 an entity.
+#[unsafe(no_mangle)]
+pub extern "C" fn vesper_horizon_set_target(kind: u8) {
+    TARGET.store(kind, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// What the crosshair is on (see vesper_horizon_set_target), for a tap to attack or use.
+#[unsafe(no_mangle)]
+pub extern "C" fn vesper_horizon_target() -> u8 {
+    TARGET.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// Whether the game holds the pointer (playing) rather than showing a menu.
 #[unsafe(no_mangle)]
 pub extern "C" fn vesper_horizon_captured() -> bool {
