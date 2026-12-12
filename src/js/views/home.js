@@ -21,7 +21,6 @@ export async function render(el) {
         <h1>${acct ? `${greeting()}, ${esc(acct.name)}` : 'Welcome to Vesper'}</h1>
         <p class="muted" style="margin-top:6px">${acct ? 'Pick an instance and jump in.' : 'Sign in with Microsoft to start playing.'}</p>
       </div>
-      <div class="stack" id="stack" hidden title="Minecraft news"></div>
       <div class="play-box">
         ${S.instances.length
           ? `<button class="picker" id="home-inst" aria-haspopup="listbox" aria-expanded="false" aria-label="Instance"><span class="name">${esc(cur?.name)}</span><span class="chip accent" id="home-ver">${cur ? instLine(cur) : ''}</span>${CARET}</button>
@@ -66,13 +65,5 @@ export async function render(el) {
         <div><b>${esc(n.title)}</b><small class="muted">Java Edition ${esc(n.version)}</small><span class="read">Read more ${ARROW}</span></div></button>`).join('')
       : '<p class="muted">No news right now.</p>';
     box.querySelectorAll('[data-ext]').forEach((b) => b.addEventListener('click', () => invoke('open_url', { url: b.dataset.ext })));
-    // the latest three news pictures, stacked in the hero; they fan out on hover
-    const pics = items.filter((n) => n.image).slice(0, 3).reverse();
-    const stack = el.querySelector('#stack');
-    if (stack && pics.length === 3) {
-      stack.innerHTML = pics.map((n) => `<img alt="" src="${esc(n.image)}">`).join('') + '<small>Latest news</small>';
-      stack.hidden = false;
-      stack.onclick = () => invoke('open_url', { url: NEWS_URL });
-    }
   }).catch(() => (box.innerHTML = '<p class="muted">News could not be loaded. Check your connection.</p>'));
 }

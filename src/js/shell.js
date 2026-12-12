@@ -3,6 +3,7 @@ import { invoke } from './api.js';
 import { S, activeAccount } from './state.js';
 import { $, $$, esc, md, modal, ICON, toast, errMsg, headHtml } from './util.js';
 import { swapText, swapIcon, shake, revealLines, popNumber } from './fx.js';
+import { CHANGELOG } from './changelog.js';
 
 const NAV = [['home', 'Home'], ['instances', 'Instances'], ['mods', 'Mod Library'], ['hud', 'In-game HUD'], ['accounts', 'Accounts'], ['settings', 'Settings']];
 const COMMUNITY = 'https://discord.gg/FpHGhHCwgU';
@@ -22,7 +23,10 @@ function setCollapsed(on, animate = true) {
 export function buildNav() {
   $('#nav').innerHTML = '<span class="nav-ind"></span>' + NAV.map(([id, label]) => `<button class="nav-item" data-nav="${id}" data-label="${label}">${ICON[id]}<span>${label}</span></button>`).join('');
   // not a page: a link that opens the Discord invite in the browser (main.js opens any a[data-ext]); sits above the account chip
-  $('#side-extra').innerHTML = `<a class="nav-item" href="${COMMUNITY}" data-ext="${COMMUNITY}" data-label="Community">${ICON.community}<span>Community</span></a>`;
+  $('#side-extra').innerHTML = `<button class="nav-item" id="whats-new" data-label="What's new">${ICON.news}<span>What's new</span><i class="dot" hidden></i></button>`
+    + `<a class="nav-item" href="${COMMUNITY}" data-ext="${COMMUNITY}" data-label="Community">${ICON.community}<span>Community</span></a>`;
+  $('#whats-new').onclick = openChangelog;
+  appVersion().then((v) => { if (localStorage.getItem(SEEN_KEY) !== v) $('#whats-new .dot').hidden = false; });
   $('#side-top').innerHTML = '<small>Menu</small><button class="side-toggle" id="side-toggle"></button>';
   setCollapsed(localStorage.getItem(SIDE_KEY) === '1', false);
   $('#side-toggle').onclick = () => setCollapsed(!$('#app').classList.contains('collapsed'));
@@ -44,6 +48,28 @@ export async function go(view) {
   if (old && !matchMedia('(prefers-reduced-motion: reduce)').matches) { old.classList.add('leaving'); await new Promise((r) => setTimeout(r, 130)); if (S.view !== view) return; }
   el.scrollTop = 0;
   try { await views[view].render(el); revealLines($$('.page-head h1, .page-head h1 + p', el), 60); } catch (e) { el.innerHTML = `<div class="page"><div class="empty">Something went wrong: ${esc(errMsg(e))}</div></div>`; }
+}
+
+// ----- changelog: what changed in each update, behind the "What's new" button -----
+const SEEN_KEY = 'vesper.changelogSeen';
+const appVersion = () => window.__TAURI__?.app?.getVersion?.().catch(() => '') ?? Promise.resolve('');
+const newer = (a, b) => { const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); return false; };
+const fmtDate = (d) => d ? new Date(d + 'T12:00:00').toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' }) : '';
+async function openChangelog() {
+  const cur = await appVersion();
+  localStorage.setItem(SEEN_KEY, cur);
+  $('#whats-new .dot').hidden = true;
+  const entry = (c, open) => {
+    const next = cur && newer(c.version, cur), here = c.version === cur;
+    return `<details class="log-entry" ${open ? 'open' : ''}><summary><span class="ver">${esc(c.version)}</span><span class="grow"><b>${esc(c.title)}</b>
+      <small class="muted">${next ? 'Coming next' : esc(fmtDate(c.date))}</small></span>${here ? '<span class="chip accent">You have this</span>' : next ? '<span class="chip">Coming next</span>' : ''}</summary>
+      <ul>${c.items.map((t) => `<li>${esc(t)}</li>`).join('')}</ul></details>`;
+  };
+  const m = modal(`<div class="row" style="justify-content:space-between;flex-wrap:nowrap"><h2 style="margin:0">What's new in Vesper</h2><button class="icon-btn" id="cl-x" aria-label="Close">${ICON.close}</button></div>
+    <p class="muted" style="margin:4px 0 14px">${cur ? `You have version ${esc(cur)}.` : ''} Click an update to see what changed.</p>
+    <div class="changelog">${CHANGELOG.map((c, i) => entry(c, i < 2 && (!cur || !newer(c.version, cur) || i === 0))).join('')}</div>`);
+  m.el.querySelector('#cl-x').onclick = m.close;
+  revealLines(m.el.querySelectorAll('.log-entry'), 80);
 }
 
 export function renderChip() {
