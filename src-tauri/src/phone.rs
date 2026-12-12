@@ -407,3 +407,34 @@ mod real {
         println!("streamed and verified in {:?}", t.elapsed());
     }
 }
+
+#[cfg(test)]
+mod lan {
+    use super::*;
+
+    /// Bonjour on this computer: register the share and find it again by browsing.
+    /// `cargo test --bin vesper phone_bonjour -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn phone_bonjour() {
+        let ip = lan_ip();
+        println!("LAN address: {ip:?}");
+        let d = mdns_sd::ServiceDaemon::new().unwrap();
+        let ips: Vec<IpAddr> = ip.map(IpAddr::V4).into_iter().collect();
+        let svc = mdns_sd::ServiceInfo::new(SERVICE, "Vesper test", "vesper-test.local.", &ips[..], 40404, &[("build", "x")][..]).unwrap();
+        let svc = if ips.is_empty() { svc.enable_addr_auto() } else { svc };
+        d.register(svc).unwrap();
+        let rx = d.browse(SERVICE).unwrap();
+        let until = std::time::Instant::now() + Duration::from_secs(8);
+        let mut seen = false;
+        while std::time::Instant::now() < until {
+            if let Ok(mdns_sd::ServiceEvent::ServiceResolved(info)) = rx.recv_timeout(Duration::from_millis(500)) {
+                println!("resolved {} at {:?}:{}", info.get_fullname(), info.get_addresses(), info.get_port());
+                seen = true;
+                break;
+            }
+        }
+        let _ = d.shutdown();
+        assert!(seen, "not found by browsing");
+    }
+}
