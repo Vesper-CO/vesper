@@ -711,14 +711,15 @@ async function profilesSheet() {
 }
 
 // ---------- Horizon's mod library (Java mode) ----------
-const HZ_GROUPS = [['mods', 'Mods'], ['packs', 'Packs'], ['native', 'Native']];
+const HZ_GROUPS = [['vesper', 'Vesper'], ['mods', 'Mods'], ['packs', 'Packs'], ['native', 'Native']];
 const HZ_SORTS = [['relevance', 'Popular'], ['downloads', 'Most downloaded'], ['stars', 'Most stars'], ['updated', 'Recently updated'], ['name', 'Name']];
 const HZ_KIND = { mod: 'Mod', 'native-mod': 'Native mod', resourcepack: 'Resource pack', shader: 'Shader', shaderpack: 'Shader pack', datapack: 'Data pack' };
-const hz = { group: 'mods', sort: 'relevance', query: '', offset: 0, total: 0, hits: [], seq: 0, installed: [] };
+const hz = { group: 'vesper', sort: 'relevance', query: '', offset: 0, total: 0, hits: [], seq: 0, installed: [] };
 
 function hzRenderControls() {
   $('#hz-groups').innerHTML = HZ_GROUPS.map(([k, n]) => `<button class="chip ${k === hz.group ? 'on' : ''}" data-g="${k}">${n}</button>`).join('');
   $('#hz-sort span').textContent = HZ_SORTS.find(([v]) => v === hz.sort)[1];
+  $('#hz-sort').hidden = hz.group === 'vesper'; // ten mods, by name
 }
 // Installable here: a download, or a native mod already compiled into the game (switched on, not downloaded).
 const hzCan = (p) => p.support === 'ok' || p.support === 'built-in';
@@ -740,7 +741,8 @@ function hzItemHTML(p, i, where) {
   const tags = [`<span class="tag">${esc(HZ_KIND[p.kind] || p.kind)}</span>`];
   if (p.installed) tags.push('<span class="tag ok">Installed</span>');
   if (p.support === 'native') tags.push('<span class="tag warn">Not on iPhone</span>');
-  if (p.support === 'built-in' && !p.installed) tags.push('<span class="tag ok">Built in</span>');
+  if (p.vesper) tags.push('<span class="tag vesper">Made for touch</span>');
+  else if (p.support === 'built-in' && !p.installed) tags.push('<span class="tag ok">Built in</span>');
   const sub = where === 'lib'
     ? `Version ${esc(p.version || '')}`
     : `${esc((p.authors || []).join(', '))}${p.downloads ? ` · ${num(p.downloads)} downloads` : ''}${p.updated ? ' · ' + ago(p.updated) : ''}`;
@@ -774,11 +776,15 @@ async function hzSearch(reset) {
     hz.total = r.total || 0;
     hz.offset += r.hits.length;
     const list = $('#hz-results');
-    FX.digits($('#hz-count'), hz.total ? `${num(hz.total)} ${hz.group === 'packs' ? 'packs' : 'mods'}` : '');
+    FX.digits($('#hz-count'), hz.total ? `${num(hz.total)} ${hz.group === 'packs' ? 'packs' : hz.group === 'vesper' ? "of Vesper's mods" : 'mods'}` : '');
+    if (from === 0 && hz.group === 'vesper' && !hz.query) {
+      list.dataset.intro = '1';
+    } else delete list.dataset.intro;
     if (!hz.hits.length) {
       list.innerHTML = `<div class="empty">${ICON.empty}<b>Nothing found</b><span class="small">Try other words, or another group.</span></div>`;
     } else if (from === 0) {
-      list.innerHTML = hz.hits.map((p, i) => hzItemHTML(p, i, 'disc')).join('');
+      list.innerHTML = (list.dataset.intro ? '<p class="muted small hz-intro">Vesper\'s own mods, made for playing on a touch screen. They\'re built into the app: turn any on, and it works from the next game start.</p>' : '')
+        + hz.hits.map((p, i) => hzItemHTML(p, i, 'disc')).join('');
       FX.reveal(list);
     } else {
       list.insertAdjacentHTML('beforeend', hz.hits.slice(from).map((p, i) => hzItemHTML(p, from + i, 'disc')).join(''));
@@ -842,10 +848,11 @@ async function hzInfo(p) {
     ${d.changelog ? `<h3>What's new</h3><div class="hz-desc muted">${esc(d.changelog)}</div>` : ''}
     <div class="actions">${d.support === 'built-in' && !d.installed ? '<button class="btn primary wide" id="hz-sheet-get">Turn on</button>'
       : d.support === 'ok' && (!d.installed || d.update) ? `<button class="btn primary wide" id="hz-sheet-get">${ICON.get}${d.update ? 'Update' : 'Get'}${d.size ? ' · ' + size(d.size) : ''}</button>` : ''}
-      <div class="row gap wrap"><button class="btn sm" id="hz-sheet-page">Library page${FX.icons.arrow}</button>${d.source ? `<button class="btn sm" id="hz-sheet-src">Source${FX.icons.arrow}</button>` : ''}</div></div>`);
+      <div class="row gap wrap">${d.page ? `<button class="btn sm" id="hz-sheet-page">Library page${FX.icons.arrow}</button>` : ''}${d.source ? `<button class="btn sm" id="hz-sheet-src">Source${FX.icons.arrow}</button>` : ''}</div></div>`);
   const get = $('#hz-sheet-get');
   if (get) get.onclick = async () => { await hzInstall(d, get); closeSheet(); };
-  $('#hz-sheet-page').onclick = () => openUrl(d.page);
+  const page = $('#hz-sheet-page');
+  if (page) page.onclick = () => openUrl(d.page);
   const src = $('#hz-sheet-src');
   if (src) src.onclick = () => openUrl(d.source);
 }
@@ -1124,6 +1131,13 @@ async function mockInvoke(cmd, args) {
     return { hits, total: 240, index: args.index };
   }
   if (cmd === 'cf_project') return { ...(await mockInvoke('cf_search', { index: 0 })).hits[0], screenshots: [], files: [{ id: 1, fileName: 'PrizmaVisuals 1.3.10.mcpack', url: 'x', size: 5e6, date: new Date().toISOString(), versions: ['1.21.120'] }] };
+  if (cmd === 'hzmods_search' && args.group === 'vesper') {
+    const own = [["vesper_auto_sprint", "Auto Sprint", "Sprints whenever you walk forward, so you don't have to push the stick to its edge. Stops while you sneak; hunger rules still apply."], ["vesper_battery_saver", "Battery Saver", "Holds the frame rate down in menus (30 FPS) and to 5 FPS in the background, so the phone stays cool and the battery lasts. Optionally caps play at 30 FPS too."], ["vesper_coords", "Coordinates", "Shows where you are (X Y Z) and which way you face in the top left corner, without the debug screen a phone has no key for."], ["vesper_death_point", "Death Point", "When you respawn, tells you in chat where you died (X Y Z and the dimension), so you can find your things."], ["vesper_hotbar_refill", "Hotbar Refill", "When the stack in your hand runs out (blocks placed, food eaten, a tool broken), refills that slot from your inventory with the same item. No inventory juggling on a small screen."], ["vesper_keep_inventory", "Keep Inventory", "Turns on the Keep Inventory game rule in every world you open: dying keeps your items and experience. Touch controls make the odd fall more likely."], ["vesper_low_health", "Low Health Warning", "Glows the screen's edges red, pulsing, when you're down to three hearts: hard to miss on a small screen, where the hearts are tiny."], ["vesper_magnet", "Item Magnet", "Pulls dropped items and experience within a few blocks to you, so you don't have to walk over every one. Leaves what you throw yourself."], ["vesper_step_up", "Step Up", "Walks you up one-block steps without jumping, as on stairs: smoother than auto-jump on a touch stick."], ["vesper_tap_harvest", "Tap to Harvest", "Tap a fully grown crop to harvest it and plant it again. No breaking, no replanting by hand. Sneak to use an item on it instead."]];
+    const hits = own.filter(([, n, s]) => !args.query || (n + ' ' + s).toLowerCase().includes(args.query.toLowerCase()))
+      .map(([id, name, summary], i) => ({ id, kind: 'native-mod', name, summary, authors: ['Vesper'], icon: '', version: '1.0.0', support: 'built-in', vesper: true,
+        installed: i < 2, update: false, ...(i < 2 ? { on: i === 0 } : {}) }));
+    return { hits, total: hits.length, categories: [] };
+  }
   if (cmd === 'hzmods_search') {
     const kinds = args.group === 'packs' ? ['shader', 'resourcepack'] : args.group === 'native' ? ['native-mod'] : ['mod'];
     const hits = Array.from({ length: 6 }, (_, i) => ({

@@ -187,6 +187,37 @@ def examine(project, src, commit, game, locked):
     }
 
 
+def own_mods(commit):
+    """Vesper's own mods (vesper-mods/<id>/), made for touch screens: always built in, ahead of the library's. Their
+    packages get this build's Horizon commit as their [native] pins."""
+    mods = {}
+    for d in sorted((HERE / "vesper-mods").iterdir() if (HERE / "vesper-mods").is_dir() else []):
+        if not (d / "horizon-mod.toml").is_file():
+            continue
+        text = (d / "horizon-mod.toml").read_text(encoding="utf-8")
+        text = re.sub(r'(?m)^(horizon|mixins) = "[0-9a-f]{40}"', lambda m: f'{m.group(1)} = "{commit}"', text)
+        manifest = tomllib.loads(text)
+        cargo = tomllib.loads((d / "Cargo.toml").read_text(encoding="utf-8"))
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+            for f in sorted(d.rglob("*")):
+                if f.is_file() and "target" not in f.parts:
+                    rel = f.relative_to(d).as_posix()
+                    z.writestr(rel, text if rel == "horizon-mod.toml" else f.read_bytes())
+            z.writestr("LICENSE", (HERE.parent / "LICENSE").read_text(encoding="utf-8"))
+        z = zipfile.ZipFile(io.BytesIO(buf.getvalue()))
+        mid, side = manifest["id"], manifest.get("side", "client")
+        mods[mid] = {
+            "zip": z, "unpacked": sum(i.file_size for i in z.infolist()), "version": manifest["version"], "side": side,
+            "lib": "src/lib.rs", "edition": cargo["package"].get("edition", "2024"),
+            "deps": {"horizon-mod-api": {"path": "../../../horizon-mod-api"}},
+            "meta": {"id": mid, "name": manifest.get("name", mid), "version": manifest["version"],
+                     "summary": manifest.get("description", ""), "license": cargo["package"].get("license", ""),
+                     "icon": "", "side": side, "source": "vesper"},
+        }
+    return mods
+
+
 def toml_value(v):
     if isinstance(v, bool):
         return "true" if v else "false"
@@ -312,15 +343,23 @@ def main():
     game = re.search(r'VANILLA_VERSION: &str = "([^"]+)"', (src / "crates/horizon-core/src/version.rs").read_text()).group(1)
     excluded = ids_in(HERE / "native-mods-exclude.txt")
     left_out, mods = {}, {}
+    try:
+        mods.update(own_mods(commit))
+        log(f"Vesper's own mods: {len(mods)}")
+    except Exception as e:
+        log(f"Vesper's own mods couldn't be read: {e}")
     index = None if os.environ.get("VESPER_NATIVE_MODS") == "none" else load_index()
     if index:
         locked = locked_crates(src)
         projects = sorted((p for p in index["projects"] if p.get("kind") == "native-mod"),
                           key=lambda p: -int(p.get("downloads") or 0))
-        total = 0
+        total = sum(m["unpacked"] for m in mods.values())
         for p in projects:
             mid = p.get("id", "")
             if not re.fullmatch(r"[a-z0-9_]{1,64}", mid):
+                continue
+            if mid in mods:
+                left_out[mid] = "the same id as one of Vesper's own mods"
                 continue
             if mid in excluded:
                 left_out[mid] = "named in native-mods-exclude.txt"
@@ -337,6 +376,9 @@ def main():
             total += m["unpacked"]
             mods[mid] = m
         log(f"{len(mods)} native mods to try, {len(left_out)} left out before compiling.")
+    else:
+        log("No library mods in this build (no library index).")
+    if mods:
         for _ in range(3):
             if not mods:
                 break
@@ -351,8 +393,6 @@ def main():
         else:
             log("Mods still failed after three rounds: building with none.")
             mods = {}
-    else:
-        log("No native mods in this build (no library index).")
     # The list itself: a mod whose `hooks` isn't what the list calls is left out by the line it's on.
     for _ in range(3):
         write_crate(src, mods)

@@ -170,9 +170,22 @@ static void Library(void (^done)(NSString *error)) {
     });
 }
 
+static NSDictionary<NSString *, NSDictionary *> *Builtin(void);
+
+// Vesper's own mods (ios/horizon/vesper-mods), compiled into the game and made for touch screens: a
+// project shaped like the library's, from the app's own list, so they need no network.
+static NSDictionary *VesperProject(NSString *projectId) {
+    NSDictionary *b = Builtin()[projectId ?: @""];
+    if (![b[@"source"] isEqual:@"vesper"]) return nil;
+    NSString *summary = [b[@"summary"] isKindOfClass:NSString.class] ? b[@"summary"] : @"";
+    return @{@"id": projectId, @"kind": @"native-mod", @"name": b[@"name"] ?: projectId, @"summary": summary,
+             @"description": summary, @"authors": @[@"Vesper"], @"icon": @"", @"license": b[@"license"] ?: @"",
+             @"vesper": @YES, @"versions": @[@{@"version": b[@"version"] ?: @"", @"game": kGame}]};
+}
+
 static NSDictionary *Find(NSString *projectId) {
     for (NSDictionary *p in gProjects) if ([p[@"id"] isEqualToString:projectId]) return p;
-    return nil;
+    return VesperProject(projectId);
 }
 
 static BOOL Revoked(NSString *projectId, NSString *sha) {
@@ -441,6 +454,25 @@ static BOOL InGroup(NSDictionary *p, NSString *group) {
 @implementation VesperHorizonMods
 
 + (void)search:(NSDictionary *)args reply:(VesperReply)reply {
+    if ([Str(args[@"group"]) isEqualToString:@"vesper"]) {
+        // Vesper's own mods: all of them, by name, filtered by the search words.
+        NSString *query = Str(args[@"query"]).lowercaseString;
+        NSArray *items = ReadItems();
+        NSMutableArray *hits = [NSMutableArray array];
+        for (NSString *pid in Builtin()) {
+            NSDictionary *p = VesperProject(pid);
+            if (!p) continue;
+            NSString *text = [NSString stringWithFormat:@"%@ %@", p[@"name"], p[@"summary"]].lowercaseString;
+            if (query.length && ![text containsString:query]) continue;
+            NSMutableDictionary *h = [Hit(p, items) mutableCopy];
+            h[@"vesper"] = @YES;
+            [hits addObject:h];
+        }
+        [hits sortUsingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b) {
+            return [a[@"name"] localizedCaseInsensitiveCompare:b[@"name"]];
+        }];
+        return reply(@{@"hits": hits, @"total": @(hits.count), @"categories": @[]}, nil);
+    }
     Library(^(NSString *error) {
         if (error) return reply(nil, error);
         NSString *group = Str(args[@"group"]).length ? args[@"group"] : @"mods";
@@ -499,6 +531,17 @@ static BOOL InGroup(NSDictionary *p, NSString *group) {
 }
 
 + (void)project:(NSString *)projectId reply:(VesperReply)reply {
+    NSDictionary *own = VesperProject(projectId);
+    if (own) {
+        NSMutableDictionary *d = [Hit(own, ReadItems()) mutableCopy];
+        d[@"vesper"] = @YES;
+        d[@"description"] = own[@"description"];
+        d[@"license"] = own[@"license"];
+        d[@"source"] = [NSString stringWithFormat:@"https://github.com/Vesper-CO/vesper/tree/main/ios/horizon/vesper-mods/%@", projectId];
+        d[@"page"] = @"";
+        d[@"signed"] = @NO;
+        return reply(d, nil);
+    }
     Library(^(NSString *error) {
         if (error) return reply(nil, error);
         NSDictionary *p = Find(projectId ?: @"");
@@ -518,6 +561,11 @@ static BOOL InGroup(NSDictionary *p, NSString *group) {
 }
 
 + (void)install:(NSString *)projectId reply:(VesperReply)reply {
+    NSDictionary *own = VesperProject(projectId);
+    if (own) {
+        InstallOne(own, ^(NSString *ierr) { reply(ierr ? nil : Hit(own, ReadItems()), ierr); });
+        return;
+    }
     Library(^(NSString *error) {
         if (error) return reply(nil, error);
         NSDictionary *p = Find(projectId ?: @"");

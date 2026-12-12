@@ -1,0 +1,14 @@
+# Item Magnet: one of Vesper for iOS's own mods (ios/horizon/vesper-mods), compiled into the game by
+# ios/horizon/native_mods.py, which writes the build's Horizon commit into [native] in the app's copy.
+id = "vesper_magnet"
+name = "Item Magnet"
+version = "1.0.0"
+description = "Pulls dropped items and experience within a few blocks to you, so you don't have to walk over every one. Leaves what you throw yourself."
+authors = ["Vesper"]
+api = "0.2"
+side = "server"
+
+[native]
+game = "26.3"
+horizon = "f1bb66f353cf67f2aa4665293fc75c8d91186fc7"
+mixins = "f1bb66f353cf67f2aa4665293fc75c8d91186fc7"
