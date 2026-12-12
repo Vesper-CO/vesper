@@ -24,7 +24,7 @@ enum { VHLeft = 0, VHRight = 1 };
 typedef NS_ENUM(NSInteger, VHRole) { VHRoleNone, VHRoleStick, VHRoleLook, VHRoleButton, VHRolePoint, VHRoleScroll, VHRoleHotbar };
 
 // Sizes at the default control size (1.0), in points; the Controls size setting scales them.
-static const CGFloat kStickRadius = 62, kKnob = 54, kAction = 64, kTop = 40, kLookScale = 2.2, kTapMove = 12;
+static const CGFloat kStickRadius = 62, kKnob = 54, kAction = 64, kTop = 32, kLookScale = 2.2, kTapMove = 12;
 static const NSTimeInterval kHold = 0.32, kTap = 0.28, kDropHold = 0.45, kDropRepeat = 0.22;
 
 static NSString *const kSizeKey = @"VesperControlsSize";
@@ -38,18 +38,113 @@ void VesperHorizonSetControlsSize(double size) {
     [NSUserDefaults.standardUserDefaults setDouble:MIN(1.6, MAX(0.6, size)) forKey:kSizeKey];
 }
 
-// A touch button in the style of phone Minecraft's (square, translucent, a light edge, a white
-// glyph), made modern: rounded, a soft glass shading, a bright press.
+// The buttons' glyphs: 10 x 10 pixel art, '#' drawn. Pixel art like phone Minecraft's buttons,
+// scaled up without smoothing.
+static NSDictionary<NSString *, NSArray<NSString *> *> *Glyphs(void) {
+    static NSDictionary *glyphs;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        glyphs = @{
+            @"jump": @[@"....##....", @"...####...", @"..######..", @".########.", @"....##....",
+                       @"....##....", @"....##....", @"..........", @"##########", @"##########"],
+            @"sneak": @[@"##########", @"##########", @"..........", @"....##....", @"....##....",
+                        @"....##....", @".########.", @"..######..", @"...####...", @"....##...."],
+            @"view": @[@"..........", @"...####...", @"..#....#..", @".#..##..#.", @"#..####..#",
+                       @"#..####..#", @".#..##..#.", @"..#....#..", @"...####...", @".........."],
+            @"chat": @[@"##########", @"#........#", @"#.######.#", @"#........#", @"#.####...#",
+                       @"#........#", @"##########", @"..###.....", @"..##......", @"..#......."],
+            @"menu": @[@"..........", @"##########", @"##########", @"..........", @"##########",
+                       @"##########", @"..........", @"##########", @"##########", @".........."],
+            @"back": @[@"......##..", @".....##...", @"....##....", @"...##.....", @"..##......",
+                       @"..##......", @"...##.....", @"....##....", @".....##...", @"......##.."],
+            @"more": @[@"..........", @"..........", @"..........", @"..........", @"##..##..##",
+                       @"##..##..##", @"..........", @"..........", @"..........", @".........."],
+        };
+    });
+    return glyphs;
+}
+
+// A 16 x 16 pixel button: a dark outline, a light bevel above and left, a shadow below and right
+// (the other way round while pressed), a translucent grey face and the glyph in the middle.
+static CGImageRef ButtonArt(NSString *glyph, BOOL lit) {
+    static NSMutableDictionary *cache;
+    if (!cache) cache = [NSMutableDictionary dictionary];
+    NSString *key = [NSString stringWithFormat:@"%@/%d", glyph, lit];
+    UIImage *done = cache[key];
+    if (done) return done.CGImage;
+    UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat preferredFormat];
+    format.scale = 1;
+    format.opaque = NO;
+    UIGraphicsImageRenderer *r = [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(16, 16) format:format];
+    UIImage *image = [r imageWithActions:^(UIGraphicsImageRendererContext *ctx) {
+        void (^px)(UIColor *, int, int, int, int) = ^(UIColor *c, int x, int y, int w, int h) {
+            [c setFill];
+            UIRectFill(CGRectMake(x, y, w, h));
+        };
+        px([UIColor colorWithWhite:lit ? 0.93 : 0.72 alpha:lit ? 0.80 : 0.46], 1, 1, 14, 14); // face
+        UIColor *light = [UIColor colorWithWhite:1 alpha:lit ? 0.25 : 0.55], *dark = [UIColor colorWithWhite:0 alpha:lit ? 0.35 : 0.28];
+        px(lit ? dark : light, 1, 1, 14, 1); px(lit ? dark : light, 1, 2, 1, 13);   // top, left
+        px(lit ? light : dark, 1, 14, 14, 1); px(lit ? light : dark, 14, 1, 1, 13); // bottom, right
+        UIColor *edge = [UIColor colorWithWhite:0 alpha:0.62];                      // outline
+        px(edge, 1, 0, 14, 1); px(edge, 1, 15, 14, 1); px(edge, 0, 1, 1, 14); px(edge, 15, 1, 1, 14);
+        UIColor *ink = [UIColor colorWithWhite:0.13 alpha:0.92];
+        NSArray<NSString *> *rows = Glyphs()[glyph];
+        for (int y = 0; y < (int)rows.count; y++) {
+            NSString *row = rows[y];
+            for (int x = 0; x < (int)row.length; x++) {
+                if ([row characterAtIndex:x] == '#') px(ink, 3 + x, 3 + y + (lit ? 1 : 0), 1, 1); // pressed: sinks a pixel
+            }
+        }
+    }];
+    cache[key] = image;
+    return image.CGImage;
+}
+
+// The joystick in the same pixel art, drawn by hand so each ring is one even pixel: the base, a
+// 16 x 16 circle (o outline, r light rim, m see-through middle), and the knob, an 8 x 8 bevelled
+// disc (h light edge, f face, s shadow).
+static CGImageRef StickArt(BOOL knob) {
+    static UIImage *images[2];
+    if (images[knob]) return images[knob].CGImage;
+    NSArray<NSString *> *rows = knob ? @[
+        @"..oooo..", @".ohhhho.", @"ohffffso", @"ohffffso", @"ohffffso", @"ohffffso", @".osssso.", @"..oooo..",
+    ] : @[
+        @".....oooooo.....", @"...oorrrrrroo...", @"..orrmmmmmmrro..", @".ormmmmmmmmmmro.",
+        @".ormmmmmmmmmmro.", @"ormmmmmmmmmmmmro", @"ormmmmmmmmmmmmro", @"ormmmmmmmmmmmmro",
+        @"ormmmmmmmmmmmmro", @"ormmmmmmmmmmmmro", @"ormmmmmmmmmmmmro", @".ormmmmmmmmmmro.",
+        @".ormmmmmmmmmmro.", @"..orrmmmmmmrro..", @"...oorrrrrroo...", @".....oooooo.....",
+    ];
+    NSDictionary<NSString *, UIColor *> *colors = @{
+        @"o": [UIColor colorWithWhite:0 alpha:0.62], @"r": [UIColor colorWithWhite:0.85 alpha:0.42],
+        @"m": [UIColor colorWithWhite:0.08 alpha:0.26], @"h": [UIColor colorWithWhite:1 alpha:0.62],
+        @"f": [UIColor colorWithWhite:0.75 alpha:0.66], @"s": [UIColor colorWithWhite:0.25 alpha:0.6],
+    };
+    int n = (int)rows.count;
+    UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat preferredFormat];
+    format.scale = 1;
+    format.opaque = NO;
+    UIGraphicsImageRenderer *r = [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(n, n) format:format];
+    images[knob] = [r imageWithActions:^(UIGraphicsImageRendererContext *ctx) {
+        for (int y = 0; y < n; y++) {
+            for (int x = 0; x < n; x++) {
+                UIColor *c = colors[[rows[y] substringWithRange:NSMakeRange(x, 1)]];
+                if (!c) continue;
+                [c setFill];
+                UIRectFill(CGRectMake(x, y, 1, 1));
+            }
+        }
+    }];
+    return images[knob].CGImage;
+}
+
+// A touch button in phone Minecraft's style: pixel art, square, bevelled, a dark glyph.
 @interface VHButton : UIView
 @property(nonatomic) NSString *name;   // which control
-@property(nonatomic) NSString *symbol; // its SF Symbol
+@property(nonatomic) NSString *symbol; // its glyph (Glyphs above)
 @property(nonatomic) NSString *action; // "key:<n>", "mouse:<n>", "scroll:<±1>"
 @property(nonatomic) BOOL menu;   // also shown while a menu is open
 @property(nonatomic) BOOL toggle; // sneak: stays down until tapped again
 @property(nonatomic) BOOL on, lit;
-@property(nonatomic) UIImageView *icon;
-@property(nonatomic) CAGradientLayer *shade;
-@property(nonatomic) CGFloat drawnSide;
 - (void)paint;
 @end
 
@@ -62,14 +157,8 @@ void VesperHorizonSetControlsSize(double size) {
     self.userInteractionEnabled = NO;
     self.isAccessibilityElement = YES;
     self.accessibilityLabel = name;
-    self.layer.masksToBounds = YES;
-    self.layer.borderWidth = 1.5;
-    self.layer.cornerCurve = kCACornerCurveContinuous;
-    _shade = [CAGradientLayer layer];
-    [self.layer addSublayer:_shade];
-    _icon = [UIImageView new];
-    _icon.contentMode = UIViewContentModeCenter;
-    [self addSubview:_icon];
+    self.layer.magnificationFilter = kCAFilterNearest; // crisp pixels
+    self.layer.contentsGravity = kCAGravityResize;
     [self paint];
     return self;
 }
@@ -77,8 +166,7 @@ void VesperHorizonSetControlsSize(double size) {
 - (void)setSymbol:(NSString *)symbol {
     if ([symbol isEqualToString:_symbol]) return;
     _symbol = symbol;
-    _drawnSide = 0;
-    [self setNeedsLayout];
+    [self paint];
 }
 
 - (void)setLit:(BOOL)lit {
@@ -90,29 +178,8 @@ void VesperHorizonSetControlsSize(double size) {
 - (void)paint {
     [CATransaction begin];
     [CATransaction setDisableActions:YES]; // a press shows at once
-    BOOL lit = _lit || _on;
-    self.backgroundColor = [UIColor colorWithWhite:lit ? 0.92 : 0.08 alpha:lit ? 0.62 : 0.34];
-    _shade.colors = @[(id)[UIColor colorWithWhite:1 alpha:lit ? 0.35 : 0.20].CGColor,
-                      (id)[UIColor colorWithWhite:1 alpha:lit ? 0.10 : 0.04].CGColor];
-    self.layer.borderColor = [UIColor colorWithWhite:1 alpha:lit ? 0.95 : 0.42].CGColor;
-    _icon.tintColor = lit ? [UIColor colorWithWhite:0.1 alpha:1] : [UIColor colorWithWhite:1 alpha:0.95];
+    self.layer.contents = (__bridge id)ButtonArt(_symbol, _lit || _on);
     [CATransaction commit];
-}
-
-- (void)layoutSubviews {
-    [super layoutSubviews];
-    CGFloat side = MIN(self.bounds.size.width, self.bounds.size.height);
-    [CATransaction begin];
-    [CATransaction setDisableActions:YES];
-    _shade.frame = self.bounds;
-    self.layer.cornerRadius = side * 0.24;
-    [CATransaction commit];
-    _icon.frame = self.bounds;
-    if (side != _drawnSide) {
-        _drawnSide = side;
-        UIImageSymbolConfiguration *cfg = [UIImageSymbolConfiguration configurationWithPointSize:side * 0.4 weight:UIImageSymbolWeightBold];
-        _icon.image = [[UIImage systemImageNamed:_symbol withConfiguration:cfg] imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
-    }
 }
 
 @end
@@ -185,32 +252,28 @@ void VesperHorizonSetControlsSize(double size) {
     _stickKeys = [NSMutableSet set];
     _size = VesperHorizonControlsSize() * (UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad ? 1.2 : 1.0);
 
-    // The joystick: a glass ring and its knob.
+    // The joystick: a pixel ring and its knob.
     CGFloat r = kStickRadius * _size, k = kKnob * _size;
     _stickBase = [[UIView alloc] initWithFrame:CGRectMake(0, 0, r * 2, r * 2)];
-    _stickBase.layer.cornerRadius = r;
-    _stickBase.backgroundColor = [UIColor colorWithWhite:0.08 alpha:0.30];
-    _stickBase.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.40].CGColor;
-    _stickBase.layer.borderWidth = 2;
+    _stickBase.layer.contents = (__bridge id)StickArt(NO);
+    _stickBase.layer.magnificationFilter = kCAFilterNearest;
     _stickBase.userInteractionEnabled = NO;
     [self addSubview:_stickBase];
     _stickKnob = [[UIView alloc] initWithFrame:CGRectMake(0, 0, k, k)];
-    _stickKnob.layer.cornerRadius = k / 2;
-    _stickKnob.backgroundColor = [UIColor colorWithWhite:0.92 alpha:0.50];
-    _stickKnob.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.85].CGColor;
-    _stickKnob.layer.borderWidth = 2;
+    _stickKnob.layer.contents = (__bridge id)StickArt(YES);
+    _stickKnob.layer.magnificationFilter = kCAFilterNearest;
     _stickKnob.userInteractionEnabled = NO;
     [self addSubview:_stickKnob];
 
-    // Top, in the middle: three small buttons. Bottom right: jump and sneak, nothing else. The
+    // Top, in the middle: three small buttons, close together. Bottom right: jump and sneak, nothing else. The
     // inventory is the "…" beside the hotbar; hold a hotbar slot to drop what's in it; tap the
     // world to use or hit, hold it to break.
-    [self button:@"View" symbol:@"camera.rotate.fill" action:[NSString stringWithFormat:@"key:%u", VHKeyF5] menu:NO toggle:NO];
-    [self button:@"Chat" symbol:@"bubble.left.fill" action:[NSString stringWithFormat:@"key:%u", VHKeyT] menu:NO toggle:NO];
-    [self button:@"Pause" symbol:@"line.horizontal.3" action:[NSString stringWithFormat:@"key:%u", VHKeyEscape] menu:YES toggle:NO];
-    [self button:@"Jump" symbol:@"arrow.up.to.line" action:[NSString stringWithFormat:@"key:%u", VHKeySpace] menu:NO toggle:NO];
-    [self button:@"Sneak" symbol:@"arrow.down.to.line" action:[NSString stringWithFormat:@"key:%u", VHKeyShift] menu:NO toggle:YES];
-    [self button:@"Inventory" symbol:@"ellipsis" action:[NSString stringWithFormat:@"key:%u", VHKeyE] menu:NO toggle:NO];
+    [self button:@"View" symbol:@"view" action:[NSString stringWithFormat:@"key:%u", VHKeyF5] menu:NO toggle:NO];
+    [self button:@"Chat" symbol:@"chat" action:[NSString stringWithFormat:@"key:%u", VHKeyT] menu:NO toggle:NO];
+    [self button:@"Pause" symbol:@"menu" action:[NSString stringWithFormat:@"key:%u", VHKeyEscape] menu:YES toggle:NO];
+    [self button:@"Jump" symbol:@"jump" action:[NSString stringWithFormat:@"key:%u", VHKeySpace] menu:NO toggle:NO];
+    [self button:@"Sneak" symbol:@"sneak" action:[NSString stringWithFormat:@"key:%u", VHKeyShift] menu:NO toggle:YES];
+    [self button:@"Inventory" symbol:@"more" action:[NSString stringWithFormat:@"key:%u", VHKeyE] menu:NO toggle:NO];
 
     __weak typeof(self) weak = self;
     _modeTimer = [NSTimer scheduledTimerWithTimeInterval:0.2 repeats:YES block:^(NSTimer *t) {
@@ -260,12 +323,12 @@ void VesperHorizonSetControlsSize(double size) {
 
     // Three small buttons side by side at the top, in the middle; in a menu, only the back
     // button, in the top left corner, clear of the menu's title.
-    CGFloat t = kTop * u, gap = 8 * u, x = w / 2 - (3 * t + 2 * gap) / 2;
+    CGFloat t = kTop * u, gap = 4 * u, x = w / 2 - (3 * t + 2 * gap) / 2;
     NSArray *row = @[@"View", @"Chat", @"Pause"];
     for (NSUInteger i = 0; i < row.count; i++) [self named:row[i]].frame = CGRectMake(x + i * (t + gap), top, t, t);
     VHButton *pause = [self named:@"Pause"];
     if (!_captured) pause.frame = CGRectMake(left, top, t, t);
-    pause.symbol = _captured ? @"line.horizontal.3" : @"chevron.left";
+    pause.symbol = _captured ? @"menu" : @"back";
     pause.accessibilityLabel = _captured ? @"Pause" : @"Back";
     [self placeInventory];
 }
