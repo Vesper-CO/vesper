@@ -1,26 +1,32 @@
 import { invoke, pickFile } from '../api.js';
-import { S, mcVersions, refreshInstances } from '../state.js';
+import { S, mcVersions, refreshInstances, byFav, isFav, toggleFav } from '../state.js';
 import { $, esc, ask, modal, toast, errMsg, ICON, LOADER_NAMES, ramLabel, ago, skeleton } from '../util.js';
 import { go, play, syncPlayUI } from '../shell.js';
+import { gooMenu, confetti, successCheck, particles, shake, popNumber, swapText, ARROW } from '../fx.js';
 
-export async function render(el) {
+export async function render(el, created) {
   el.innerHTML = `<div class="page">
     <div class="page-head"><div><h1>Instances</h1><p class="muted">Each instance keeps its own version, loader, mods and settings.</p></div>
-    <div class="actions"><button class="btn" id="imp">Import .mrpack</button><button class="btn primary" id="add">New instance</button></div></div>
+    <div class="actions" id="head-actions"></div></div>
     <div class="grid" id="grid">${skeleton(3)}</div></div>`;
-  $('#add').onclick = () => form(null, () => render(el));
-  $('#imp').onclick = async () => {
+  const imp = async () => {
     const path = await pickFile([{ name: 'Modrinth modpack', extensions: ['mrpack'] }]);
     if (!path) return;
     toast('Importing modpack...');
-    try { const i = await invoke('import_mrpack', { path }); toast(`Imported ${i.name}`, 'ok'); await refreshInstances(); render(el); } catch (e) { toast(errMsg(e), 'error'); }
+    try { const i = await invoke('import_mrpack', { path }); toast(`Imported ${i.name}`, 'ok'); await refreshInstances(); render(el, i.id); } catch (e) { toast(errMsg(e), 'error'); }
   };
+  // the gooey "+" menu: new instance, import a modpack, open Vesper's folder
+  $('#head-actions').append(gooMenu([
+    { id: 'new', label: 'New instance', icon: ICON.plus },
+    { id: 'imp', label: 'Import .mrpack', icon: ICON.file },
+    { id: 'dir', label: 'Open Vesper folder', icon: ICON.folder },
+  ], (id) => { if (id === 'new') form(null, (nid) => render(el, nid)); if (id === 'imp') imp(); if (id === 'dir') invoke('open_data_folder').catch(() => {}); }));
   await refreshInstances();
   const grid = $('#grid');
-  if (!S.instances.length) { grid.outerHTML = `<div class="empty"><b>No instances yet</b><span>Create one to pick a Minecraft version and loader.</span><button class="btn primary" id="add2">New instance</button></div>`; $('#add2').onclick = () => form(null, () => render(el)); return; }
-  grid.innerHTML = S.instances.map((i) => `<div class="card">
+  if (!S.instances.length) { grid.outerHTML = `<div class="empty"><b>No instances yet</b><span>Create one to pick a Minecraft version and loader.</span><button class="btn primary more" id="add2">New instance ${ARROW}</button></div>`; $('#add2').onclick = () => form(null, (nid) => render(el, nid)); return; }
+  grid.innerHTML = byFav(S.instances).map((i) => `<div class="card" data-card="${i.id}">
       <div class="row" style="justify-content:space-between;flex-wrap:nowrap"><h3>${esc(i.name)}</h3>
-        <div class="row" style="gap:0;flex-wrap:nowrap"><button class="icon-btn" data-a="folder" data-id="${i.id}" title="Open folder">${ICON.folder}</button>
+        <div class="row" style="gap:0;flex-wrap:nowrap"><button class="icon-btn heart ${isFav(i.id) ? 'on' : ''}" data-a="fav" data-id="${i.id}" title="Favourite: shown first" aria-pressed="${isFav(i.id)}">${ICON.heart}</button><button class="icon-btn" data-a="folder" data-id="${i.id}" title="Open folder">${ICON.folder}</button>
         <button class="icon-btn" data-a="edit" data-id="${i.id}" title="Edit">${ICON.edit}</button>
         <button class="icon-btn" data-a="del" data-id="${i.id}" title="Delete">${ICON.trash}</button></div></div>
       <div class="chips"><span class="chip accent">${LOADER_NAMES[i.loader]}</span><span class="chip">${esc(i.mc_version)}</span>${i.loader === 'rust' ? '<span class="chip">No Java</span>' : `<span class="chip">${ramLabel(i.ram_mb)}</span>`}</div>
@@ -32,6 +38,13 @@ export async function render(el) {
     const b = e.target.closest('[data-a]'); if (!b) return;
     const id = b.dataset.id, inst = S.instances.find((i) => i.id === id);
     try {
+      if (b.dataset.a === 'fav') {
+        const on = toggleFav(id);
+        b.classList.toggle('on', on); b.setAttribute('aria-pressed', on);
+        b.classList.remove('burst'); void b.offsetWidth; b.classList.toggle('burst', on);
+        if (on) particles(b, '#ff5c86');
+        return;
+      }
       if (b.dataset.a === 'play') play(id);
       if (b.dataset.a === 'folder') await invoke('open_instance_folder', { id });
       if (b.dataset.a === 'edit') form(inst, () => render(el));
@@ -39,6 +52,7 @@ export async function render(el) {
       if (b.dataset.a === 'boost' && await ask(`Install performance mods (such as Sodium and Lithium) into "${inst.name}"? They are free, from Modrinth, and can be removed in Mods and packs.`, 'Install')) {
         toast('Installing performance mods...');
         const r = await invoke('optimize_instance', { id });
+        if (r.installed.length) confetti(b);
         toast(`Installed ${r.installed.length} mod${r.installed.length === 1 ? '' : 's'}${r.unavailable.length ? `. Not available for ${inst.mc_version}: ${r.unavailable.join(', ')}` : ''}`, 'ok');
       }
       if (b.dataset.a === 'hud') {
@@ -54,9 +68,12 @@ export async function render(el) {
         await refreshInstances(); render(el);
       }
       if (b.dataset.a === 'del' && await ask(`Delete "${inst.name}" with all its worlds and mods? This cannot be undone.`, 'Delete')) { await invoke('delete_instance', { id }); toast('Instance deleted', 'ok'); render(el); }
-    } catch (err) { toast(errMsg(err), 'error'); }
+    } catch (err) { toast(errMsg(err), 'error'); shake(b); }
   };
   syncPlayUI();
+  // a new instance lands with confetti and a check mark
+  const made = created && grid.querySelector(`[data-card="${created}"]`);
+  if (made) setTimeout(() => { made.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); confetti(made); successCheck(made); }, 350);
 }
 
 const RUST_NOTE = 'Rust runs Minecraft 26.3 natively, rewritten in Rust with no Java, so memory and Java settings do not apply. Mods come from the Horizon library; resource packs and shaders from Modrinth. You need a graphics card with Vulkan or DirectX 12. The first launch downloads the Rust build and prepares the game from your own Minecraft account, which takes a few minutes.';
@@ -98,7 +115,7 @@ async function form(inst, done) {
       } catch { /* the preview is optional */ }
     }, 150);
   };
-  const ram = () => { $m('#f-ramv').textContent = ramLabel(+$m('#f-ram').value); perfNote(); };
+  const ram = () => { popNumber($m('#f-ramv'), ramLabel(+$m('#f-ram').value)); perfNote(); };
   $m('#f-ram').oninput = ram; $m('#f-perf').onchange = perfNote; ram();
 
   const fillVersions = () => {
@@ -134,12 +151,14 @@ async function form(inst, done) {
   $m('#f-save').onclick = async () => {
     const v = { name: $m('#f-name').value, mc: $m('#f-ver').value, loader: $m('#f-loader').value, lv: $m('#f-lv').value, ram: +$m('#f-ram').value, jvm: $m('#f-jvm').value, perf: $m('#f-perf').value };
     try {
+      let nid;
       if (inst) await invoke('update_instance', { inst: { ...inst, name: v.name.trim() || inst.name, mc_version: v.mc, loader: v.loader, loader_version: v.lv, ram_mb: v.ram, jvm_args: v.jvm, perf: v.perf } });
       else {
         const made = await invoke('create_instance', { name: v.name, mcVersion: v.mc, loader: v.loader, loaderVersion: v.lv, ramMb: v.ram });
         if (v.perf !== 'auto') await invoke('update_instance', { inst: { ...made, perf: v.perf } });
+        nid = made.id;
       }
-      m.close(); await refreshInstances(); done();
-    } catch (e) { toast(errMsg(e), 'error'); }
+      m.close(); await refreshInstances(); done(nid);
+    } catch (e) { toast(errMsg(e), 'error'); shake(m.el); }
   };
 }

@@ -2,16 +2,31 @@
 import { invoke } from './api.js';
 import { S, activeAccount } from './state.js';
 import { $, $$, esc, md, modal, ICON, toast, errMsg, headHtml } from './util.js';
+import { swapText, swapIcon, shake, revealLines, popNumber } from './fx.js';
 
 const NAV = [['home', 'Home'], ['instances', 'Instances'], ['mods', 'Mod Library'], ['hud', 'In-game HUD'], ['accounts', 'Accounts'], ['settings', 'Settings']];
 const COMMUNITY = 'https://discord.gg/FpHGhHCwgU';
 let views = {};
 export const registerViews = (v) => (views = v);
 
+const SIDE_KEY = 'vesper.sidebar';
+const sideIcon = (collapsed) => collapsed ? ICON.expand : ICON.collapse;
+function setCollapsed(on, animate = true) {
+  $('#app').classList.toggle('collapsed', on);
+  localStorage.setItem(SIDE_KEY, on ? '1' : '0');
+  const t = $('#side-toggle');
+  t.setAttribute('aria-label', on ? 'Expand the menu (Ctrl+B)' : 'Collapse the menu (Ctrl+B)'); t.title = t.getAttribute('aria-label');
+  animate ? swapIcon(t, sideIcon(on)) : (t.innerHTML = sideIcon(on));
+}
+
 export function buildNav() {
-  $('#nav').innerHTML = '<span class="nav-ind"></span>' + NAV.map(([id, label]) => `<button class="nav-item" data-nav="${id}">${ICON[id]}<span>${label}</span></button>`).join('');
+  $('#nav').innerHTML = '<span class="nav-ind"></span>' + NAV.map(([id, label]) => `<button class="nav-item" data-nav="${id}" data-label="${label}">${ICON[id]}<span>${label}</span></button>`).join('');
   // not a page: a link that opens the Discord invite in the browser (main.js opens any a[data-ext]); sits above the account chip
-  $('#side-extra').innerHTML = `<a class="nav-item" href="${COMMUNITY}" data-ext="${COMMUNITY}">${ICON.community}<span>Community</span></a>`;
+  $('#side-extra').innerHTML = `<a class="nav-item" href="${COMMUNITY}" data-ext="${COMMUNITY}" data-label="Community">${ICON.community}<span>Community</span></a>`;
+  $('#side-top').innerHTML = '<small>Menu</small><button class="side-toggle" id="side-toggle"></button>';
+  setCollapsed(localStorage.getItem(SIDE_KEY) === '1', false);
+  $('#side-toggle').onclick = () => setCollapsed(!$('#app').classList.contains('collapsed'));
+  document.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b' && !e.target.closest('input,textarea')) { e.preventDefault(); setCollapsed(!$('#app').classList.contains('collapsed')); } });
   $('#nav').addEventListener('click', (e) => { const b = e.target.closest('[data-nav]'); if (b) go(b.dataset.nav); });
   $('#acct-chip').addEventListener('click', () => go('accounts'));
   renderChip();
@@ -24,8 +39,11 @@ export async function go(view) {
   const act = $('.nav-item.active'), ind = $('.nav-ind');
   if (act && ind) { ind.style.height = act.offsetHeight + 'px'; ind.style.transform = `translateY(${act.offsetTop}px)`; }
   const el = $('#view');
+  // let the old page blur out for a moment before the new one rises in
+  const old = $('.page', el);
+  if (old && !matchMedia('(prefers-reduced-motion: reduce)').matches) { old.classList.add('leaving'); await new Promise((r) => setTimeout(r, 130)); if (S.view !== view) return; }
   el.scrollTop = 0;
-  try { await views[view].render(el); } catch (e) { el.innerHTML = `<div class="page"><div class="empty">Something went wrong: ${esc(errMsg(e))}</div></div>`; }
+  try { await views[view].render(el); revealLines($$('.page-head h1, .page-head h1 + p', el), 60); } catch (e) { el.innerHTML = `<div class="page"><div class="empty">Something went wrong: ${esc(errMsg(e))}</div></div>`; }
 }
 
 export function renderChip() {
@@ -40,9 +58,9 @@ let hideTimer;
 export function showProgress({ label, done, total }) {
   const dock = $('#dock');
   let box = $('.progress', dock);
-  if (!box) { dock.innerHTML = '<div class="progress"><div class="row" style="justify-content:space-between"><b></b><small class="muted"></small></div><div class="bar"><i></i></div></div>'; box = $('.progress', dock); }
-  $('b', box).textContent = label;
-  $('small', box).textContent = `${done} / ${total}`;
+  if (!box) { dock.innerHTML = '<div class="progress edge-glow"><div class="row" style="justify-content:space-between"><b></b><small class="muted"></small></div><div class="bar"><i></i></div></div>'; box = $('.progress', dock); }
+  if ($('b', box).textContent !== label) swapText($('b', box), label);
+  popNumber($('small', box), `${done} / ${total}`);
   $('i', box).style.width = `${total ? (done / total) * 100 : 0}%`;
   clearTimeout(hideTimer);
   if (done >= total) hideTimer = setTimeout(() => ($('#dock').innerHTML = ''), 1400);
@@ -66,7 +84,7 @@ export function openConsole(id) {
     if (c === 'close') closeConsole();
     if (c === 'kill') invoke('kill_game', { id });
     if (c === 'clear') { S.logs[id] = []; $('.log').innerHTML = ''; }
-    if (c === 'copy') { await navigator.clipboard.writeText((S.logs[id] || []).map((l) => l.line).join('\n')); toast('Log copied', 'ok'); }
+    if (c === 'copy') { await navigator.clipboard.writeText((S.logs[id] || []).map((l) => l.line).join('\n')); const b = e.target.closest('[data-c]'); swapText(b, 'Copied'); setTimeout(() => swapText(b, 'Copy'), 1400); }
   });
 }
 export const closeConsole = () => { openId = null; $('#console-root').innerHTML = ''; };
@@ -88,15 +106,17 @@ export function syncPlayUI() {
   $$('[data-play]').forEach((b) => {
     const st = S.running[b.dataset.play];
     b.disabled = !!st && st !== 'Running';
-    b.dataset.state = st ? 'busy' : '';
-    if (b.classList.contains('play')) b.lastChild.textContent = st === 'Running' ? 'Running' : st ? 'Starting' : 'Play';
+    b.dataset.state = st && st !== 'Running' ? 'busy' : st ? 'running' : '';
+    b.classList.toggle('edge-glow', !!st && st !== 'Running');
+    if (b.classList.contains('play')) swapText(b.lastElementChild, st === 'Running' ? 'Running' : st ? 'Starting' : 'Play');
   });
   const st = S.running[S.homeInstance];
-  const el = $('#stage'); if (el) el.textContent = st && st !== 'Running' ? st : '';
+  const el = $('#stage');
+  if (el) { swapText(el, st && st !== 'Running' ? st : ''); el.classList.toggle('shimmer-text', !!st && st !== 'Running'); }
 }
 
 export async function play(id) {
-  if (!S.accounts.length) { toast('Sign in with a Microsoft account first.', 'error'); return go('accounts'); }
+  if (!S.accounts.length) { toast('Sign in with a Microsoft account first.', 'error'); $$(`[data-play="${id}"]`).forEach(shake); return setTimeout(() => go('accounts'), 520); }
   if (S.running[id]) return openConsole(id);
   S.logs[id] = [];
   S.running[id] = 'Starting';

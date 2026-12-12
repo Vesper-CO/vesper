@@ -1,6 +1,7 @@
 import { invoke } from '../api.js';
 import { S, refreshInstances } from '../state.js';
 import { $, esc, md, modal, toast, errMsg, fmtNum, skeleton, LOADER_NAMES } from '../util.js';
+import { clearable, checkbox, confetti, shake, swapText, popNumber, ARROW } from '../fx.js';
 import { go } from '../shell.js';
 
 const TYPES = [['mod', 'Mods'], ['resourcepack', 'Resource packs'], ['shader', 'Shaders'], ['modpack', 'Modpacks'], ['installed', 'Installed']];
@@ -21,7 +22,7 @@ const target = () => eligible().find((i) => i.id === S.target) || eligible()[0];
 export async function render(el) {
   await refreshInstances();
   if (!eligible().length) {
-    el.innerHTML = `<div class="page"><div class="page-head"><h1>Mod Library</h1></div><div class="empty"><b>Create an instance first</b><span>Content is installed into an instance, so Vesper can check that it fits its version and loader.</span><button class="btn primary" id="go">Go to Instances</button></div></div>`;
+    el.innerHTML = `<div class="page"><div class="page-head"><h1>Mod Library</h1></div><div class="empty"><b>Create an instance first</b><span>Content is installed into an instance, so Vesper can check that it fits its version and loader.</span><button class="btn primary more" id="go">Go to Instances ${ARROW}</button></div></div>`;
     $('#go').onclick = () => go('instances'); return;
   }
   if (!eligible().some((i) => i.id === S.target)) S.target = eligible()[0].id;
@@ -57,6 +58,7 @@ async function browseHorizon(inst) {
     <p class="muted" id="count"></p><div class="card" id="hbanner" hidden></div><p class="muted" id="hnote" hidden>${NATIVE_NOTE}</p>
     <div class="list" id="hits"></div><div class="row" style="justify-content:center;margin-top:16px"><button class="btn" id="more" hidden>Load more</button></div>`;
   let timer;
+  clearable($('#q'));
   $('#q').oninput = (e) => { clearTimeout(timer); timer = setTimeout(() => { H.q = e.target.value; hsearch(inst, true); }, 350); };
   $('#hsort').onchange = (e) => { H.sort = e.target.value; hsearch(inst, true); };
   const hs = $('#hsub'); if (hs) hs.onchange = (e) => { H.sub = e.target.value; hsearch(inst, true); };
@@ -140,13 +142,18 @@ async function hNative(inst, id, sw) {
 }
 
 async function hInstall(inst, id, btn) {
-  btn.disabled = true; const old = btn.textContent; btn.textContent = 'Installing...';
+  btn.disabled = true; const old = btn.textContent; busy(btn, true);
   try {
     const name = await invoke('horizon_install', { instanceId: inst.id, id });
     toast(`Installed ${name}. It is switched on: start the game to use it.`, 'ok');
     const h = H.hits.find((x) => x.id === id); if (h) { h.installed = true; h.update = false; }
-    btn.textContent = 'Installed';
-  } catch (e) { toast(errMsg(e), 'error'); btn.disabled = false; btn.textContent = old; }
+    busy(btn, false, 'Installed'); confetti(btn);
+  } catch (e) { toast(errMsg(e), 'error'); btn.disabled = false; busy(btn, false, old); shake(btn); }
+}
+// An install button says "Installing" with a shimmer, then swaps softly to the result.
+function busy(btn, on, text) {
+  btn.classList.toggle('installing', on);
+  swapText(btn, on ? 'Installing' : text);
 }
 
 async function openHorizon(inst, id) {
@@ -180,7 +187,7 @@ async function browse(inst) {
       <input type="search" id="q" placeholder="Search ${cf ? 'CurseForge' : 'Modrinth'}" value="${esc(M.q)}" aria-label="Search">
       <select id="cat" aria-label="Category"><option value="">All categories</option></select>
       <select id="sort" aria-label="Sort">${SORTS.map(([k, v]) => `<option value="${k}" ${M.sort === k ? 'selected' : ''}>${v}</option>`).join('')}</select>
-      <label class="row" style="gap:8px;flex-wrap:nowrap"><button class="switch ${M.compat ? 'on' : ''}" id="compat" role="switch" aria-checked="${M.compat}"></button><span>Only compatible</span></label></div>
+      <span class="row">${checkbox('compat', M.compat, 'Only compatible')}</span></div>
     <p class="muted" id="count"></p><div class="list" id="hits"></div><div class="row" style="justify-content:center;margin-top:16px"><button class="btn" id="more" hidden>Load more</button></div>`;
   $('#src').onchange = (e) => { M.source = e.target.value; M.cat = ''; M.offset = 0; M.hits = []; browse(inst); };
   try {
@@ -194,10 +201,11 @@ async function browse(inst) {
     }
   } catch { /* filters optional */ }
   let timer;
+  clearable($('#q'));
   $('#q').oninput = (e) => { clearTimeout(timer); timer = setTimeout(() => { M.q = e.target.value; search(inst, true); }, 350); };
   $('#cat').onchange = (e) => { M.cat = e.target.value; search(inst, true); };
   $('#sort').onchange = (e) => { M.sort = e.target.value; search(inst, true); };
-  $('#compat').onclick = (e) => { M.compat = !M.compat; e.target.classList.toggle('on', M.compat); e.target.setAttribute('aria-checked', M.compat); search(inst, true); };
+  $('#compat').onclick = () => { M.compat = !M.compat; $('#compat').classList.toggle('on', M.compat); $('#compat').setAttribute('aria-checked', M.compat); search(inst, true); };
   $('#more').onclick = () => search(inst, false);
   $('#hits').onclick = (e) => {
     const card = e.target.closest('[data-p]'); if (!card) return;
@@ -224,7 +232,7 @@ async function search(inst, reset) {
 
 function paint() {
   const box = $('#hits'); if (!box) return;
-  $('#count').textContent = M.total ? `${fmtNum(M.total)} results` : '';
+  popNumber($('#count'), M.total ? `${fmtNum(M.total)} results` : '');
   box.innerHTML = M.hits.length ? M.hits.map((h) => `<div class="mod" data-p="${esc(h.project_id)}" tabindex="0">
       ${h.icon_url ? `<img class="icon" loading="lazy" alt="" src="${esc(h.icon_url)}">` : '<div class="icon"></div>'}
       <div style="min-width:0"><div class="t">${esc(h.title)} <small class="muted">by ${esc(h.author)}</small></div><p>${esc(h.description)}</p>
@@ -235,7 +243,7 @@ function paint() {
 }
 
 async function quickInstall(inst, pid, btn, versionId) {
-  btn.disabled = true; const old = btn.textContent; btn.textContent = 'Installing...';
+  btn.disabled = true; const old = btn.textContent; busy(btn, true);
   try {
     const cf = M.source === 'curseforge';
     if (M.type === 'modpack' && cf) {
@@ -251,8 +259,8 @@ async function quickInstall(inst, pid, btn, versionId) {
         : await invoke('modrinth_install', { instanceId: inst.id, projectId: pid, versionId: versionId ?? null });
       toast(names.length > 1 ? `Installed ${names[names.length - 1]} and ${names.length - 1} required ${names.length === 2 ? 'dependency' : 'dependencies'}` : `Installed ${names[0] ?? 'content'}`, 'ok');
     }
-    btn.textContent = 'Installed';
-  } catch (e) { toast(errMsg(e), 'error'); btn.disabled = false; btn.textContent = old; }
+    busy(btn, false, 'Installed'); confetti(btn);
+  } catch (e) { toast(errMsg(e), 'error'); btn.disabled = false; busy(btn, false, old); shake(btn); }
 }
 
 async function openProject(pid) {

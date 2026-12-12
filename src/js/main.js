@@ -14,13 +14,18 @@ registerViews({ home, instances, mods, hud, accounts, settings });
 // The background is decoration: if it ever fails, the app must still work.
 try { startBackground(document.getElementById('bg')); } catch (e) { console.warn('background disabled', e); }
 
-// Cursor spotlight and gentle tilt on cards.
+// Cursor spotlight, glare and a gentle 3D tilt on cards. Updates are batched into one frame,
+// and the CSS transition eases the card towards the cursor, so it glides instead of snapping.
 const HOVERABLE = '.card,.mod,.news-card';
+let tiltEl = null, tiltEv = null, tiltRaf = 0;
 document.addEventListener('pointermove', (e) => {
-  const el = e.target.closest?.(HOVERABLE); if (!el) return;
-  const r = el.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
-  el.style.setProperty('--mx', x + 'px'); el.style.setProperty('--my', y + 'px');
-  if (r.width < 520) { el.style.setProperty('--ry', ((x / r.width - 0.5) * 9).toFixed(2) + 'deg'); el.style.setProperty('--rx', ((0.5 - y / r.height) * 9).toFixed(2) + 'deg'); }
+  tiltEl = e.target.closest?.(HOVERABLE); tiltEv = e;
+  if (tiltEl && !tiltRaf) tiltRaf = requestAnimationFrame(() => {
+    tiltRaf = 0; const el = tiltEl; if (!el) return;
+    const r = el.getBoundingClientRect(), x = tiltEv.clientX - r.left, y = tiltEv.clientY - r.top;
+    el.style.setProperty('--mx', x + 'px'); el.style.setProperty('--my', y + 'px');
+    if (r.width < 520) { el.style.setProperty('--ry', ((x / r.width - 0.5) * 8).toFixed(2) + 'deg'); el.style.setProperty('--rx', ((0.5 - y / r.height) * 8).toFixed(2) + 'deg'); }
+  });
 });
 document.addEventListener('pointerout', (e) => {
   const el = e.target.closest?.(HOVERABLE);
