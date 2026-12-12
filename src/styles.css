@@ -86,7 +86,7 @@ button { font: inherit; color: inherit; cursor: pointer; border: 0; background: 
 h1 { font-size: 28px; font-weight: 750; letter-spacing: -.4px; }
 h2 { font-size: 16px; font-weight: 650; margin: 30px 0 12px; }
 .muted { color: var(--muted); }
-.page-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; margin: 14px 0 18px; flex-wrap: wrap; }
+.page-head { position: relative; z-index: 6; /* its menus and tooltips show above the cards */ display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; margin: 14px 0 18px; flex-wrap: wrap; }
 .page-head .actions { display: flex; gap: 8px; }
 .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; } .grow { flex: 1; min-width: 160px; }
 
@@ -323,13 +323,13 @@ input[type=color] { width: 100%; height: 34px; padding: 2px; border-radius: 9px;
 .morph-menu .fav { color: #ff6b8b; font-size: 12px; }
 
 /* gooey "+" menu */
-.goo-menu { --size: 44px; --gap: 54px; position: relative; width: var(--size); height: var(--size); flex: none; }
+.goo-menu { --size: 44px; --gap: 54px; position: relative; z-index: 6; width: var(--size); height: var(--size); flex: none; }
 .goo-bg, .goo-fg { position: absolute; inset: 0; }
 .goo-bg { filter: url(#goo); }
 .goo-bg i, .goo-fg button { position: absolute; right: 0; top: 0; width: var(--size); height: var(--size); border-radius: 50%; transition: transform .6s var(--spring); transition-delay: calc((var(--n) - var(--i, 0)) * 30ms); }
-.goo-bg i { background: var(--accent); }
+.goo-bg i { background: rgb(var(--btn-rgb)); } /* the same colour as Play and the other main buttons */
 .goo-menu.open .goo-bg i, .goo-menu.open .goo-fg .goo-opt { transform: translateX(calc(var(--i) * var(--gap) * -1)); transition-delay: calc(var(--i, 0) * 45ms); }
-.goo-fg button { display: grid; place-items: center; color: var(--accent-ink); }
+.goo-fg button { display: grid; place-items: center; color: var(--accent-ink); background: var(--btn-grad); }
 .goo-fg svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .goo-opt svg { opacity: 0; transform: scale(.4); transition: opacity .25s, transform .4s var(--spring); }
 .goo-menu.open .goo-opt svg { opacity: 1; transform: none; transition-delay: calc(var(--i) * 45ms + 120ms); }
