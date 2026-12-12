@@ -3,6 +3,9 @@
 #import <stdio.h>
 #import <stdlib.h>
 #import "VesperHorizon.h"
+#ifdef VESPER_HORIZON
+#import "VesperHorizonControls.h"
+#endif
 
 #ifdef VESPER_HORIZON
 // ios/horizon/vesper-horizon/lib.rs
@@ -71,6 +74,7 @@ static void StartHorizon(NSArray<NSString *> *args, NSString *logs) {
     *_NSGetArgc() = argc;
 
     UIApplication.sharedApplication.idleTimerDisabled = YES;
+    [VesperHorizonControls attachWhenReady]; // its timer fires inside the game's run loop
     int code = vesper_horizon_main(); // runs the main run loop while the game plays
     fprintf(stderr, "Vesper: Horizon ended (%d)\n", code);
     UIApplication.sharedApplication.idleTimerDisabled = NO;

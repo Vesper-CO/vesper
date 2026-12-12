@@ -519,7 +519,7 @@ function horizonHTML() {
       <select data-hz-opt="distance" aria-label="Render distance">${dist}</select>
       <label class="row gap small"><input type="checkbox" data-hz-opt="creative"${o.creative ? ' checked' : ''}> Creative</label>
     </div>
-    <p class="muted small">Test build: the world opens straight away, but touch controls aren't in yet. To get back to Vesper, close the app from the app switcher.</p>
+    <p class="muted small">Test build: the world opens straight away. Left stick moves (push past the edge to sprint); drag elsewhere to look, tap to place or use, hold to break. In menus, tap to click. To get back to Vesper, close the app from the app switcher.</p>
     <div class="row gap wrap">
       <button class="btn primary grow" data-hz="play"${horizon.running ? ' disabled' : ''}>Play</button>
       <button class="btn sm" data-hz="folder">Open folder</button>

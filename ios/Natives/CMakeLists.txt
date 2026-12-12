@@ -37,6 +37,7 @@ set(HORIZON_DIR "${CMAKE_CURRENT_LIST_DIR}/../build/horizon")
 if(EXISTS "${HORIZON_DIR}/libvesper_horizon.a")
   message(STATUS "Horizon: linking ${HORIZON_DIR}/libvesper_horizon.a")
   target_compile_definitions(Vesper PRIVATE VESPER_HORIZON=1)
+  target_sources(Vesper PRIVATE vesper/VesperHorizonControls.m)
   # What rustc said the library needs (--print native-static-libs), then what its crates
   # reach at run time without saying so.
   file(READ "${HORIZON_DIR}/link-flags.txt" HORIZON_LINK_FLAGS)
