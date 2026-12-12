@@ -14,5 +14,6 @@ NSDictionary *VesperHorizonStatus(void);
 
 // Starts the game on the main run loop shortly after it returns. Horizon's window covers
 // Vesper's; the game runs until the app is closed. opts: world (name), distance (2..32),
-// creative (bool). Returns an error message, or nil when the game is starting.
+// creative (bool), session_file (path of the account's session JSON; offline without it).
+// Returns an error message, or nil when the game is starting.
 NSString *VesperHorizonPlay(NSDictionary *opts);
