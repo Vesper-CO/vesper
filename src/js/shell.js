@@ -53,7 +53,8 @@ export async function go(view) {
 // ----- changelog: what changed in each update, behind the "What's new" button -----
 const SEEN_KEY = 'vesper.changelogSeen';
 const appVersion = () => window.__TAURI__?.app?.getVersion?.().catch(() => '') ?? Promise.resolve('');
-const newer = (a, b) => { const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); return false; };
+// '0.2.5-fix' compares as 0.2.5
+const newer = (a, b) => { const x = a.split('.').map((n) => parseInt(n, 10)), y = b.split('.').map((n) => parseInt(n, 10)); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); return false; };
 const fmtDate = (d) => d ? new Date(d + 'T12:00:00').toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' }) : '';
 async function openChangelog() {
   const cur = await appVersion();
