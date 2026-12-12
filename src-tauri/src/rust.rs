@@ -83,6 +83,8 @@ struct State {
     vesper: bool,
 }
 fn state_path() -> PathBuf { paths::rust().join("state.json") }
+/// The build Play uses now (its prepared resources are `prepared/<build>`).
+pub fn current_build() -> String { load_state().build }
 fn load_state() -> State {
     std::fs::read(state_path()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
 }

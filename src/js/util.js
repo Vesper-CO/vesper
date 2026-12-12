@@ -48,10 +48,10 @@ export function toast(msg, kind = 'info') {
   setTimeout(() => el.remove(), 4400); // it leaves faster than it arrives
 }
 
-export function modal(html, { wide = false } = {}) {
+export function modal(html, { wide = false, onClose = null } = {}) {
   const root = $('#modal-root');
   root.innerHTML = `<div class="scrim"><div class="modal ${wide ? 'wide' : ''}" role="dialog">${html}</div></div>`;
-  const close = () => { root.innerHTML = ''; document.removeEventListener('keydown', onKey); };
+  const close = () => { root.innerHTML = ''; document.removeEventListener('keydown', onKey); if (onClose) onClose(); };
   const onKey = (e) => e.key === 'Escape' && close();
   document.addEventListener('keydown', onKey);
   $('.scrim', root).addEventListener('mousedown', (e) => e.target.classList.contains('scrim') && close());
