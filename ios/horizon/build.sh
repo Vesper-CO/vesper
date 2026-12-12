@@ -7,7 +7,8 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 IOS="$(cd "$HERE/.." && pwd)"
-# The same commit as the nightly desktop Vesper plays, so resources prepared on a PC fit.
+# The same commit as the nightly desktop Vesper plays, so resources prepared on a PC fit. The Monday
+# workflow (ios-horizon-update.yml) moves it to each newer Horizon release that builds.
 HORIZON_SHA="${HORIZON_SHA:-f1bb66f353cf67f2aa4665293fc75c8d91186fc7}"
 SRC="${HORIZON_DIR:-$IOS/build/horizon-src}"
 OUT="$IOS/build/horizon"

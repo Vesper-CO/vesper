@@ -23,9 +23,17 @@ on:
         default: fast
         type: choice
         options: [fast, release]
+  # The Monday Horizon update (ios-horizon-update.yml) builds a newer Horizon commit through this.
+  workflow_call:
+    inputs:
+      horizon_sha:
+        description: 'The Horizon commit to build instead of the one ios/horizon/build.sh pins'
+        required: false
+        default: ''
+        type: string
 
 concurrency:
-  group: vesper-ios-ipa-${{ github.ref }}-${{ inputs.runner || 'macos-15' }}-${{ inputs.horizon_profile || 'fast' }}
+  group: vesper-ios-ipa-${{ github.ref }}-${{ inputs.runner || 'macos-15' }}-${{ inputs.horizon_profile || 'fast' }}-${{ inputs.horizon_sha || 'pinned' }}
   cancel-in-progress: true
 
 jobs:
@@ -83,6 +91,7 @@ jobs:
       - name: Build Horizon (Java Edition)
         env:
           HORIZON_PROFILE: ${{ inputs.horizon_profile || 'fast' }}
+          HORIZON_SHA: ${{ inputs.horizon_sha || '' }}
         run: |
           make horizon
           ls -la build/horizon
