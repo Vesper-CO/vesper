@@ -79,6 +79,10 @@ static void StartHorizon(NSArray<NSString *> *args, NSString *logs) {
     setenv("HORIZON_COSMETICS", "0", 1);
     setenv("HORIZON_NO_DISCORD", "1", 1);
     setenv("HORIZON_HOME", logs.fileSystemRepresentation, 1);
+    // iOS draws with Metal only. Horizon asks for Metal on macOS alone (Vulkan, then OpenGL,
+    // elsewhere: neither exists on iOS, so no window ever appeared); WGPU_BACKEND makes it use
+    // the backend named (device.rs backend_order and Backends::with_env). Metal is built in.
+    setenv("WGPU_BACKEND", "metal", 1);
 
     // Horizon reads its command line as the process's (Rust's std asks _NSGetArgv).
     int argc = (int)args.count;
