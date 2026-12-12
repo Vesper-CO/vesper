@@ -3,6 +3,7 @@
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import "VesperBridge.h"
 #import "VesperPacks.h"
+#import "VesperHorizonMods.h"
 #import "VesperHorizon.h"
 #import "VesperAccount.h"
 #import "VesperShare.h"
@@ -235,6 +236,20 @@ static NSError *VError(NSString *msg) {
         reply(@{@"text": VesperHorizonLogTail()}, nil);
     } else if ([cmd isEqualToString:@"horizon_play"]) {
         [self horizonPlay:a reply:reply];
+    } else if ([cmd isEqualToString:@"hzmods_search"]) {
+        [VesperHorizonMods search:a reply:reply];
+    } else if ([cmd isEqualToString:@"hzmods_project"]) {
+        [VesperHorizonMods project:str(@"id") reply:reply];
+    } else if ([cmd isEqualToString:@"hzmods_install"]) {
+        [VesperHorizonMods install:str(@"id") reply:reply];
+    } else if ([cmd isEqualToString:@"hzmods_installed"]) {
+        [VesperHorizonMods installed:reply];
+    } else if ([cmd isEqualToString:@"hzmods_toggle"]) {
+        [VesperHorizonMods toggle:str(@"id") reply:reply];
+    } else if ([cmd isEqualToString:@"hzmods_remove"]) {
+        [VesperHorizonMods remove:str(@"id") reply:reply];
+    } else if ([cmd isEqualToString:@"hzmods_update_all"]) {
+        [VesperHorizonMods updateAll:reply];
     } else if ([cmd isEqualToString:@"share_browse"]) {
         __weak VesperHomeViewController *weakSelf = self;
         VesperShareBrowse(^(NSArray<NSDictionary *> *computers) { [weakSelf emit:@"share-found" payload:computers]; });

@@ -14,6 +14,7 @@ path = "lib.rs"
 horizon-game = { path = "../horizon-game" }
 horizon-guest-stack = { path = "../horizon-guest-stack" }
 libc = "0.2"
+minisign-verify = "0.3"
 vesper-target = { path = "../vesper-target" }
 # Patched by prepare.py: winit::platform::ios::vesper takes the on-screen controls' input.
 winit = { version = "0.30", default-features = false }

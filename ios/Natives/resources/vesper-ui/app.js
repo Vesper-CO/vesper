@@ -369,7 +369,7 @@ function libHTML(x, i) {
 }
 
 async function loadLibrary() {
-  if (isJava()) return;
+  if (isJava()) return hzLoadInstalled();
   try {
     state.lib = await invoke('library');
   } catch (e) {
@@ -511,6 +511,7 @@ function setEd(ed, first = false) {
   if (ed !== 'java') refreshCount();
   else refreshBadge();
   search(true);
+  if (ed === 'java') hzSearch(true);
   const page = $$('.page').find((p) => !p.hidden)?.dataset.page;
   if (!first && page === 'library') loadLibrary();
 }
@@ -625,6 +626,196 @@ async function refreshHorizon() {
   await refreshAccount();
   renderHorizon();
 }
+// ---------- Horizon's mod library (Java mode) ----------
+const HZ_GROUPS = [['mods', 'Mods'], ['packs', 'Packs'], ['native', 'Native']];
+const HZ_SORTS = [['relevance', 'Popular'], ['downloads', 'Most downloaded'], ['stars', 'Most stars'], ['updated', 'Recently updated'], ['name', 'Name']];
+const HZ_KIND = { mod: 'Mod', 'native-mod': 'Native mod', resourcepack: 'Resource pack', shader: 'Shader', shaderpack: 'Shader pack', datapack: 'Data pack' };
+const hz = { group: 'mods', sort: 'relevance', query: '', offset: 0, total: 0, hits: [], seq: 0, installed: [] };
+
+function hzRenderControls() {
+  $('#hz-groups').innerHTML = HZ_GROUPS.map(([k, n]) => `<button class="chip ${k === hz.group ? 'on' : ''}" data-g="${k}">${n}</button>`).join('');
+  $('#hz-sort span').textContent = HZ_SORTS.find(([v]) => v === hz.sort)[1];
+}
+function hzWhy(p) {
+  return { native: 'Native mods are compiled into the game; the iPhone build has none yet.', code: 'Has code the game no longer runs.',
+    version: 'No version for this game yet.', other: "Vesper can't install this kind yet." }[p.support] || '';
+}
+function hzButton(p, i, where) {
+  if (p.support !== 'ok' && !p.installed) return `<button class="btn sm grow" disabled>${p.support === 'native' ? 'Not on iPhone yet' : 'Unavailable'}</button>`;
+  if (p.update) return `<button class="btn primary sm grow" data-hz-act="install" data-i="${i}" data-w="${where}">${ICON.get}Update to ${esc(p.version)}</button>`;
+  if (p.installed) {
+    if (p.on !== undefined) return `<button class="btn sm grow" data-hz-act="toggle" data-i="${i}" data-w="${where}" aria-pressed="${p.on}"><span class="hz-sw${p.on ? ' on' : ''}"></span>${p.on ? 'On' : 'Off'}</button>`;
+    return `<button class="btn sm grow" disabled>Installed · pick it in the game</button>`;
+  }
+  return `<button class="btn primary sm grow" data-hz-act="install" data-i="${i}" data-w="${where}">${ICON.get}Get${p.size ? ' · ' + size(p.size) : ''}</button>`;
+}
+function hzItemHTML(p, i, where) {
+  const tags = [`<span class="tag">${esc(HZ_KIND[p.kind] || p.kind)}</span>`];
+  if (p.installed) tags.push('<span class="tag ok">Installed</span>');
+  if (p.support === 'native') tags.push('<span class="tag warn">Needs a native build</span>');
+  const sub = where === 'lib'
+    ? `Version ${esc(p.version || '')}`
+    : `${esc((p.authors || []).join(', '))}${p.downloads ? ` · ${num(p.downloads)} downloads` : ''}${p.updated ? ' · ' + ago(p.updated) : ''}`;
+  const why = p.support !== 'ok' && !p.installed ? `<div class="desc muted small">${esc(hzWhy(p))}</div>` : '';
+  return `<article class="item" data-i="${i}" data-w="${where}">
+    ${p.icon ? `<img class="ic" src="${esc(p.icon)}" alt="" loading="lazy">` : `<div class="ic">${ICON.pack}</div>`}
+    <div class="meta">
+      <div class="name">${esc(p.name || p.title)}</div>
+      <div class="sub">${sub}</div>
+      <div class="desc">${esc(p.summary || '')}</div>${why}
+      <div class="tags">${tags.join('')}</div>
+    </div>
+    <div class="actions">${hzButton(p, i, where)}${where === 'lib' ? `<button class="btn sm" data-hz-act="remove" data-i="${i}" data-w="lib">Remove</button>` : ''}<button class="btn sm" data-hz-act="info" data-i="${i}" data-w="${where}" aria-label="Details">${ICON.more}</button></div>
+  </article>`;
+}
+async function hzSearch(reset) {
+  if (!isJava()) return;
+  const seq = ++hz.seq;
+  if (reset) {
+    hz.offset = 0;
+    hz.hits = [];
+    $('#hz-results').innerHTML = '<div class="skel"></div>'.repeat(4);
+    $('#hz-more').hidden = true;
+  }
+  $('#hz-more').disabled = true;
+  try {
+    const r = await invoke('hzmods_search', { query: hz.query, group: hz.group, sort: hz.sort, offset: hz.offset });
+    if (seq !== hz.seq) return;
+    const from = hz.hits.length;
+    hz.hits.push(...r.hits);
+    hz.total = r.total || 0;
+    hz.offset += r.hits.length;
+    const list = $('#hz-results');
+    FX.digits($('#hz-count'), hz.total ? `${num(hz.total)} ${hz.group === 'packs' ? 'packs' : 'mods'}` : '');
+    if (!hz.hits.length) {
+      list.innerHTML = `<div class="empty">${ICON.empty}<b>Nothing found</b><span class="small">Try other words, or another group.</span></div>`;
+    } else if (from === 0) {
+      list.innerHTML = hz.hits.map((p, i) => hzItemHTML(p, i, 'disc')).join('');
+      FX.reveal(list);
+    } else {
+      list.insertAdjacentHTML('beforeend', hz.hits.slice(from).map((p, i) => hzItemHTML(p, from + i, 'disc')).join(''));
+      FX.reveal(list, from);
+    }
+    $('#hz-more').hidden = hz.hits.length >= hz.total;
+  } catch (e) {
+    if (seq !== hz.seq) return;
+    $('#hz-results').innerHTML = `<div class="empty">${ICON.empty}<b>Couldn't reach the mod library</b><span class="small">${esc(e)}</span><button class="btn sm" id="hz-retry">Try again</button></div>`;
+    $('#hz-retry').onclick = () => hzSearch(true);
+  } finally {
+    $('#hz-more').disabled = false;
+  }
+}
+async function hzLoadInstalled() {
+  if (!isJava()) return;
+  try { hz.installed = await invoke('hzmods_installed'); } catch (e) { return fail(e); }
+  const el = $('#hz-installed');
+  el.innerHTML = hz.installed.length
+    ? hz.installed.map((p, i) => hzItemHTML({ ...p, name: p.title, installed: true, support: 'ok' }, i, 'lib')).join('')
+    : `<div class="empty">${ICON.empty}<b>No mods yet</b><span class="small">Get mods and packs from the mod library in Discover.</span><button class="btn primary sm" id="hz-go">Browse mods</button></div>`;
+  FX.reveal(el);
+  $('#hz-update-all').hidden = !hz.installed.some((p) => p.update);
+  const go = $('#hz-go');
+  if (go) go.onclick = () => show('discover');
+}
+const hzEntry = (b) => (b.dataset.w === 'lib' ? { ...hz.installed[+b.dataset.i], name: hz.installed[+b.dataset.i]?.title } : hz.hits[+b.dataset.i]);
+function hzReplace(id, fresh) {
+  hz.hits = hz.hits.map((h) => (h.id === id ? { ...h, ...fresh } : h));
+  $$('#hz-results .item').forEach((el) => {
+    const i = +el.dataset.i;
+    if (hz.hits[i] && hz.hits[i].id === id) el.outerHTML = hzItemHTML(hz.hits[i], i, 'disc');
+  });
+}
+async function hzInstall(p, btn) {
+  const was = btn ? btn.innerHTML : '';
+  if (btn) { btn.disabled = true; btn.innerHTML = 'Checking…'; }
+  try {
+    const fresh = await invoke('hzmods_install', { id: p.id });
+    FX.haptic('success');
+    toast(`${p.name} is installed${fresh.on !== undefined ? ' and on' : '. Pick it in the game under Options'}.`, false, 'ok');
+    hzReplace(p.id, fresh);
+    if (!$('#hz-installed').closest('.page').hidden) hzLoadInstalled();
+  } catch (e) {
+    if (btn) { btn.disabled = false; btn.innerHTML = was; FX.shake(btn); }
+    fail(e);
+  }
+}
+async function hzInfo(p) {
+  openSheet(`<h2>${esc(p.name)}</h2><div class="skel"></div>`);
+  let d;
+  try { d = await invoke('hzmods_project', { id: p.id }); } catch (e) { closeSheet(); return fail(e); }
+  const facts = [HZ_KIND[d.kind] || d.kind, d.version && `Version ${d.version}`, d.size && size(d.size), d.license, d.signed && 'Signed by its author'].filter(Boolean);
+  openSheet(`<div class="head">${d.icon ? `<img src="${esc(d.icon)}" alt="">` : `<div class="ic">${ICON.pack}</div>`}<div><h2>${esc(d.name)}</h2><div class="muted small">${esc((d.authors || []).join(', '))}</div></div></div>
+    <div class="tags">${facts.map((f) => `<span class="tag">${esc(f)}</span>`).join('')}</div>
+    ${d.support !== 'ok' && !d.installed ? `<p class="muted small">${esc(hzWhy(d))}</p>` : ''}
+    <div class="hz-desc">${esc(d.description || d.summary || '')}</div>
+    ${d.changelog ? `<h3>What's new</h3><div class="hz-desc muted">${esc(d.changelog)}</div>` : ''}
+    <div class="actions">${d.support === 'ok' && (!d.installed || d.update) ? `<button class="btn primary wide" id="hz-sheet-get">${ICON.get}${d.update ? 'Update' : 'Get'}${d.size ? ' · ' + size(d.size) : ''}</button>` : ''}
+      <div class="row gap wrap"><button class="btn sm" id="hz-sheet-page">Library page${FX.icons.arrow}</button>${d.source ? `<button class="btn sm" id="hz-sheet-src">Source${FX.icons.arrow}</button>` : ''}</div></div>`);
+  const get = $('#hz-sheet-get');
+  if (get) get.onclick = async () => { await hzInstall(d, get); closeSheet(); };
+  $('#hz-sheet-page').onclick = () => openUrl(d.page);
+  const src = $('#hz-sheet-src');
+  if (src) src.onclick = () => openUrl(d.source);
+}
+$('#hz-groups').addEventListener('click', (e) => {
+  const b = e.target.closest('.chip');
+  if (!b || b.dataset.g === hz.group) return;
+  hz.group = b.dataset.g;
+  FX.haptic('select');
+  hzRenderControls();
+  hzSearch(true);
+});
+let hzTimer;
+$('#hz-q').addEventListener('input', (e) => {
+  clearTimeout(hzTimer);
+  hzTimer = setTimeout(() => { hz.query = e.target.value; hzSearch(true); }, 300);
+});
+$('#hz-q').addEventListener('keydown', (e) => { if (e.key === 'Enter') e.target.blur(); });
+$('#hz-sort').addEventListener('click', async (e) => {
+  const v = await FX.menu(e.currentTarget, HZ_SORTS, hz.sort);
+  if (v && v !== hz.sort) { hz.sort = v; hzRenderControls(); hzSearch(true); }
+});
+$('#hz-more').addEventListener('click', () => hzSearch(false));
+$('#hz-update-all').addEventListener('click', async (e) => {
+  const b = e.currentTarget;
+  b.disabled = true;
+  try {
+    const r = await invoke('hzmods_update_all');
+    toast(r.error ? `Updated ${r.updated}. ${r.error}` : `Updated ${r.updated}.`, !!r.error, r.error ? '' : 'ok');
+  } catch (err) { fail(err); }
+  b.disabled = false;
+  hzLoadInstalled();
+});
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-hz-act]');
+  if (!b) return;
+  const p = hzEntry(b);
+  if (!p) return;
+  const act = b.dataset.hzAct;
+  if (act === 'info') return hzInfo(p);
+  if (act === 'install') return hzInstall(p, b);
+  if (act === 'toggle') {
+    try {
+      const r = await invoke('hzmods_toggle', { id: p.id });
+      FX.haptic('select');
+      if (b.dataset.w === 'lib') { hz.installed[+b.dataset.i].on = r.on; } else { hzReplace(p.id, { on: r.on }); }
+      b.setAttribute('aria-pressed', r.on);
+      b.innerHTML = `<span class="hz-sw${r.on ? ' on' : ''}"></span>${r.on ? 'On' : 'Off'}`;
+      toast(`${p.name} is ${r.on ? 'on' : 'off'} the next time the game starts.`);
+    } catch (err) { fail(err); }
+    return;
+  }
+  if (act === 'remove') {
+    try {
+      await invoke('hzmods_remove', { id: p.id });
+      toast(`Removed ${p.name}.`);
+      hzReplace(p.id, { installed: false, update: false, on: undefined });
+      hzLoadInstalled();
+    } catch (err) { fail(err); }
+  }
+});
+hzRenderControls();
+
 // ---------- Horizon's log, for a bug report ----------
 function logSheet(title, text) {
   openSheet(`<h2>${esc(title)}</h2>
@@ -827,6 +1018,20 @@ async function mockInvoke(cmd, args) {
     return { hits, total: 240, index: args.index };
   }
   if (cmd === 'cf_project') return { ...(await mockInvoke('cf_search', { index: 0 })).hits[0], screenshots: [], files: [{ id: 1, fileName: 'PrizmaVisuals 1.3.10.mcpack', url: 'x', size: 5e6, date: new Date().toISOString(), versions: ['1.21.120'] }] };
+  if (cmd === 'hzmods_search') {
+    const kinds = args.group === 'packs' ? ['shader', 'resourcepack'] : args.group === 'native' ? ['native-mod'] : ['mod'];
+    const hits = Array.from({ length: 6 }, (_, i) => ({
+      id: 'sample' + i, kind: kinds[i % kinds.length], name: ['Copper Golems+', 'Better Lanterns', 'Alvorada', 'Cozy Biomes', 'Quick Stack', 'Night Skies'][i],
+      summary: 'A sample project shown only when Vesper runs in a plain browser.', authors: ['someone'], icon: '', downloads: 1200 * (i + 1),
+      updated: '2026-12-01', version: '1.' + i + '.0', size: 120000 * (i + 1), support: kinds[0] === 'native-mod' ? 'native' : 'ok',
+      installed: i === 1, update: false, ...(i === 1 ? { on: true } : {}),
+    }));
+    return { hits, total: hits.length, categories: [] };
+  }
+  if (cmd === 'hzmods_installed') return [{ id: 'sample1', title: 'Better Lanterns', version: '1.1.0', kind: 'mod', icon: '', on: true, update: true, summary: 'A sample project.' }];
+  if (cmd === 'hzmods_project') return { id: args.id, name: 'Better Lanterns', kind: 'mod', authors: ['someone'], version: '1.1.0', size: 240000, license: 'MIT', signed: true, description: 'A sample description.\nLine two.', support: 'ok', installed: false, page: 'https://playhorizon.dev/mods/sample', source: '' };
+  if (cmd === 'hzmods_install') return { on: true, installed: true };
+  if (cmd === 'hzmods_toggle') return { on: false };
   if (cmd === 'library') return [
     { file: 'PrizmaVisuals.mcpack', size: 5.1e6, ext: 'mcpack', kind: 'Resource pack', title: 'Prizma Visuals', description: 'Vibrant Visuals PBR pack', version: '1.3.10', min_engine: '1.21.120', packs: [], vibrant: true, shader_bin: false, scripts: false, icon, warnings: ['Vibrant Visuals pack: needs Minecraft 1.21.120+ and an A12 chip or newer, with Vibrant Visuals turned on in Video settings.'] },
     { file: 'Newb X.mcpack', size: 2.1e6, ext: 'mcpack', kind: 'Resource pack', title: 'Newb X Legacy', description: '', version: '15.50', min_engine: '', packs: [], vibrant: false, shader_bin: true, scripts: false, icon: null, warnings: ['Contains RenderDragon shader files (material.bin). Minecraft on stock iOS ignores them: they only work with a jailbreak or a patched game.'] },

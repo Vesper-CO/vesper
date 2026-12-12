@@ -176,6 +176,15 @@ pre.log { max-height: 50vh; overflow: auto; margin: 0; padding: 10px 12px; borde
 /* Play gets its own row, so Starting… always fits */
 .hz-play { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
+/* Java mode: Horizon's mod library */
+h2.sec { font-size: 19px; font-weight: 750; margin-top: 10px; }
+.hz-lib { display: grid; gap: 10px; }
+.hz-sw { position: relative; width: 46px; height: 28px; border-radius: 99px; background: var(--glass2); border: 1px solid var(--line); flex: none; transition: background .2s; }
+.hz-sw::after { content: ''; position: absolute; top: 2px; left: 2px; width: 22px; height: 22px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.35); transition: transform .22s var(--spring, ease); }
+.hz-sw.on { background: var(--ok); border-color: transparent; }
+.hz-sw.on::after { transform: translateX(18px); }
+.hz-desc { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; line-height: 1.45; max-height: 40vh; overflow-y: auto; }
+
 /* Sheets end above the native tab bar, so their last button can be reached */
 .native-bar .sheet { padding-bottom: calc(var(--sb) + var(--bar, 49px) + 30px); }
 

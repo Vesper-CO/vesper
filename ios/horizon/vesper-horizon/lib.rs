@@ -160,6 +160,41 @@ pub extern "C" fn vesper_horizon_text(text: *const std::ffi::c_char) {
     }
 }
 
+/// Whether `signature` (a minisign signature file's text) signs `data` with `key` (a minisign
+/// public key, base64), for Horizon mod library downloads (VesperHorizonMods.m) from projects
+/// that sign their files. Anything unreadable is a failed check.
+#[unsafe(no_mangle)]
+pub extern "C" fn vesper_minisign_verify(
+    data: *const u8,
+    len: usize,
+    key: *const std::ffi::c_char,
+    signature: *const std::ffi::c_char,
+) -> bool {
+    if data.is_null() || key.is_null() || signature.is_null() {
+        return false;
+    }
+    // SAFETY: the caller passes `len` readable bytes and two NUL-terminated strings, all live
+    // for the call.
+    let (data, key, signature) = unsafe {
+        (
+            std::slice::from_raw_parts(data, len),
+            std::ffi::CStr::from_ptr(key),
+            std::ffi::CStr::from_ptr(signature),
+        )
+    };
+    minisign_ok(data, key.to_str().unwrap_or(""), signature.to_str().unwrap_or(""))
+}
+
+fn minisign_ok(data: &[u8], key: &str, signature: &str) -> bool {
+    let Ok(key) = minisign_verify::PublicKey::from_base64(key.trim()) else {
+        return false;
+    };
+    let Ok(signature) = minisign_verify::Signature::decode(signature) else {
+        return false;
+    };
+    key.verify(data, &signature, true).is_ok()
+}
+
 /// What the crosshair is on, 0 nothing, 1 a block, 2 an entity (vesper-target, set by Horizon
 /// each client tick), for a tap to hit or use.
 #[unsafe(no_mangle)]

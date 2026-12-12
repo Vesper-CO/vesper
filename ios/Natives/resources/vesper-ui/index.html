@@ -27,6 +27,21 @@
       <h1>Discover</h1>
       <p class="muted lead only-b">Bedrock add-ons, texture packs, Vibrant Visuals packs, maps and skins from CurseForge.</p>
       <div class="list only-j java-soon"></div>
+      <div class="only-j hz-lib">
+        <h2 class="sec">Mod library</h2>
+        <p class="muted small">Horizon's own mods, resource packs and shader packs. Vesper checks every file against the library (size, checksum and the author's signature) before it reaches the game.</p>
+        <div class="search">
+          <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input id="hz-q" type="search" placeholder="Search mods" autocomplete="off" autocorrect="off" enterkeyhint="search">
+        </div>
+        <div class="chips scroll" id="hz-groups"></div>
+        <div class="row between">
+          <span class="muted small" id="hz-count"></span>
+          <button class="btn sm fx-select" id="hz-sort" aria-label="Sort" aria-haspopup="menu"><span>Popular</span><svg viewBox="0 0 24 24" class="fx-chev"><path d="m7 10 5 5 5-5"/></svg></button>
+        </div>
+        <div class="list" id="hz-results"></div>
+        <button class="btn wide" id="hz-more" hidden>Load more</button>
+      </div>
       <div class="search only-b">
         <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
         <input id="q" type="search" placeholder="Search packs" autocomplete="off" autocorrect="off" enterkeyhint="search">
@@ -46,6 +61,13 @@
       <h1>Library</h1>
       <p class="muted lead only-b">Packs you've downloaded. Tap <b>Open in Minecraft</b> and choose Minecraft in the share sheet to import.</p>
       <div class="list only-j java-soon"></div>
+      <div class="only-j hz-lib">
+        <div class="row between">
+          <h2 class="sec">Installed mods</h2>
+          <button class="btn sm" id="hz-update-all" hidden>Update all</button>
+        </div>
+        <div class="list" id="hz-installed"></div>
+      </div>
       <div class="row gap only-b">
         <button class="btn" id="files-btn">
           <svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>Show in Files
