@@ -66,7 +66,7 @@ async function sendToPhone() {
     ${info.address ? `<p class="muted" style="text-align:center;margin-top:0">Not listed on the phone? Type <b>${esc(info.address)}</b> there instead.</p>` : ''}
     <p id="ps-state">Waiting for your iPhone… (${info.files.toLocaleString()} files, ${mb(info.bytes)})</p>
     <div class="bar" id="ps-bar" hidden><i style="width:0%"></i></div>
-    <p class="muted" style="font-size:12.5px">The phone and this computer must be on the same Wi-Fi. If Windows asks whether Vesper may use the network, allow private networks.</p>
+    <p class="muted" style="font-size:12.5px">The phone and this computer must be on the same Wi-Fi. If Windows asks whether Vesper may use the network, allow it, and tick <b>Public networks</b> too if your Wi-Fi is set to Public, or the iPhone won't find this computer.</p>
     <div class="foot"><button class="btn" id="ps-stop">Stop sharing</button></div>`, { onClose: () => { invoke('phone_share_stop').catch(() => {}); if (un) un(); } });
   const state = $('#ps-state', m.el);
   const bar = $('#ps-bar', m.el);
