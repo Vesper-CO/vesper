@@ -137,6 +137,29 @@ if os.path.exists('crates/horizon-mod-package/src/runtime_leases.rs'):
     edit('crates/horizon-mod-package/src/runtime_leases.rs', leases)
 
 
+# horizon-client and horizon-game: older Horizon enters and acquires the holder on every OS;
+# newer Horizon does it only on the desktops, as here.
+DESKTOP = '#[cfg(any(target_os = "linux", target_os = "macos", windows))]'
+
+
+def entry(s):
+    s = rep(s, '    horizon_mod_package::holder::enter();\n',
+            '    ' + DESKTOP + '\n    horizon_mod_package::holder::enter();\n')
+    s = rep(s, '    let capture = horizon_mod_package::holder::acquire(&launch);\n',
+            '    ' + DESKTOP + '\n    let capture = horizon_mod_package::holder::acquire(&launch);\n'
+            '    #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]\n    let capture = None;\n')
+    return s
+
+
+def game_lib(s):
+    return rep(s, '    let startup = horizon_client::entry::prepare();\n    std::hint::black_box(&horizon_mod_package::holder::CAPABILITY);\n',
+               '    let startup = horizon_client::entry::prepare();\n    ' + DESKTOP + '\n    std::hint::black_box(&horizon_mod_package::holder::CAPABILITY);\n')
+
+
+edit('crates/horizon-client/src/entry.rs', entry)
+edit('crates/horizon-game/src/lib.rs', game_lib)
+
+
 # ---------- 3. winit, attached to Vesper's running app ----------
 def vendor_winit(src):
     dst = 'third_party/winit'
