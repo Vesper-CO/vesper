@@ -115,6 +115,28 @@ def guest_stack(s):
 edit('crates/horizon-guest-stack/src/lib.rs', guest_stack)
 
 
+# horizon-mod-package: the launcher's holder exists only on desktops; with none, a game started
+# by itself leases nothing (older Horizon called the holder here on every OS).
+HOLDER = 'all(feature = "runtime-process", any(target_os = "linux", target_os = "macos", windows))'
+
+
+def leases(s):
+    a = '    let units = crate::holder::lease_paths(executable, selection, data, directory)?;\n'
+    if a not in s or 'Vesper: no holder' in s:
+        return s
+    return s.replace(a, '    #[cfg(not(' + HOLDER + '))]\n'
+                        '    let units: Vec<(std::path::PathBuf, ())> = {\n'
+                        '        // Vesper: no holder off the desktops, so nothing to lease.\n'
+                        '        let _ = (executable, selection, data, directory);\n'
+                        '        Vec::new()\n'
+                        '    };\n'
+                        '    #[cfg(' + HOLDER + ')]\n' + a, 1)
+
+
+if os.path.exists('crates/horizon-mod-package/src/runtime_leases.rs'):
+    edit('crates/horizon-mod-package/src/runtime_leases.rs', leases)
+
+
 # ---------- 3. winit, attached to Vesper's running app ----------
 def vendor_winit(src):
     dst = 'third_party/winit'
