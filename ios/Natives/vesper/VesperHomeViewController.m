@@ -1,8 +1,10 @@
 #import <WebKit/WebKit.h>
+#import <SafariServices/SafariServices.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import "VesperBridge.h"
 #import "VesperPacks.h"
 #import "VesperHorizon.h"
+#import "VesperAccount.h"
 
 #if __has_include("VesperSecrets.h")
 #import "VesperSecrets.h" // written by CI: #define VESPER_CF_KEY "..."
@@ -207,8 +209,39 @@ static NSError *VError(NSString *msg) {
     } else if ([cmd isEqualToString:@"horizon_status"]) {
         reply(VesperHorizonStatus(), nil);
     } else if ([cmd isEqualToString:@"horizon_play"]) {
-        NSString *error = VesperHorizonPlay(a);
-        reply(error ? nil : @{}, error);
+        [self horizonPlay:a reply:reply];
+    } else if ([cmd isEqualToString:@"account_status"]) {
+        reply(VesperAccountStatus(), nil);
+    } else if ([cmd isEqualToString:@"account_login_start"]) {
+        VesperAccountLoginStart(reply);
+    } else if ([cmd isEqualToString:@"account_login_finish"]) {
+        VesperAccountLoginFinish(str(@"device_code") ?: @"", [a[@"interval"] integerValue], [a[@"expires_in"] integerValue], reply);
+    } else if ([cmd isEqualToString:@"account_login_cancel"]) {
+        VesperAccountLoginCancel();
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if ([self.presentedViewController isKindOfClass:SFSafariViewController.class]) [self dismissViewControllerAnimated:YES completion:nil];
+        });
+        reply(@{}, nil);
+    } else if ([cmd isEqualToString:@"account_sign_out"]) {
+        VesperAccountSignOut();
+        reply(VesperAccountStatus(), nil);
+    } else if ([cmd isEqualToString:@"account_open_link"]) {
+        // microsoft.com/link with the code filled in, in an in-app browser so Vesper stays in front.
+        NSString *code = str(@"code") ?: @"";
+        if (code.length) UIPasteboard.generalPasteboard.string = code;
+        NSURLComponents *u = [NSURLComponents componentsWithString:@"https://www.microsoft.com/link"];
+        if (code.length) u.queryItems = @[[NSURLQueryItem queryItemWithName:@"otc" value:code]];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            SFSafariViewController *web = [[SFSafariViewController alloc] initWithURL:u.URL];
+            web.preferredControlTintColor = [UIColor colorWithRed:0x8f / 255.0 green:0x7c / 255.0 blue:1 alpha:1];
+            [self presentViewController:web animated:YES completion:nil];
+            reply(@{}, nil);
+        });
+    } else if ([cmd isEqualToString:@"account_close_link"]) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if ([self.presentedViewController isKindOfClass:SFSafariViewController.class]) [self dismissViewControllerAnimated:YES completion:nil];
+            reply(@{}, nil);
+        });
     } else if ([cmd isEqualToString:@"horizon_reveal"]) {
         [self reveal:VesperHorizonStatus()[@"folder"] reply:reply];
     } else if ([cmd isEqualToString:@"open_url"]) {
@@ -247,6 +280,36 @@ static NSError *VError(NSString *msg) {
 }
 
 #pragma mark http
+
+// Play: with the signed-in account when there is one (offline: true skips it), else offline.
+- (void)horizonPlay:(NSDictionary *)a reply:(VesperReply)reply {
+    NSMutableDictionary *opts = [a mutableCopy];
+    [opts removeObjectForKey:@"session_file"]; // only set here, never from the page
+    if ([a[@"offline"] boolValue] || ![VesperAccountStatus()[@"signedIn"] boolValue]) {
+        NSString *error = VesperHorizonPlay(opts);
+        return reply(error ? nil : @{@"online": @NO}, error);
+    }
+    VesperAccountSession(^(NSDictionary *session, NSString *error) {
+        if (!session) return reply(nil, error);
+        // Library/Application Support is private to the app (Documents shows in Files).
+        NSString *dir = [NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, YES).firstObject
+            stringByAppendingPathComponent:@"Vesper"];
+        [NSFileManager.defaultManager createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
+        NSString *path = [dir stringByAppendingPathComponent:@"horizon-session.json"];
+        NSData *json = [NSJSONSerialization dataWithJSONObject:session options:0 error:nil];
+        NSError *writeError;
+        if (!json || ![json writeToFile:path options:NSDataWritingAtomic | NSDataWritingFileProtectionComplete error:&writeError]) {
+            return reply(nil, writeError.localizedDescription ?: @"Couldn't hand the account to the game.");
+        }
+        [NSFileManager.defaultManager setAttributes:@{NSFilePosixPermissions: @0600} ofItemAtPath:path error:nil];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            opts[@"session_file"] = path;
+            NSString *playError = VesperHorizonPlay(opts);
+            if (playError) [NSFileManager.defaultManager removeItemAtPath:path error:nil];
+            reply(playError ? nil : @{@"online": @YES, @"name": session[@"name"] ?: @""}, playError);
+        });
+    });
+}
 
 - (void)httpJSON:(NSString *)urlString curseforge:(BOOL)cf text:(BOOL)text reply:(VesperReply)reply {
     NSURLComponents *comp = [NSURLComponents componentsWithString:urlString ?: @""];

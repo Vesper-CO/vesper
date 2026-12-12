@@ -105,6 +105,10 @@ NSString *VesperHorizonPlay(NSDictionary *opts) {
         @"--render-distance", [NSString stringWithFormat:@"%ld", (long)distance],
         nil];
     if ([opts[@"creative"] boolValue]) [args addObject:@"--creative"];
+    // Set by VesperHomeViewController only (never from the page): the signed-in account, a
+    // one-time file that Horizon reads and deletes. Without it Horizon plays offline.
+    NSString *session = [opts[@"session_file"] isKindOfClass:NSString.class] ? opts[@"session_file"] : nil;
+    if (session.length) [args addObjectsFromArray:@[@"--session-file", session]];
 
     started = YES;
     // From a run loop timer, not a GCD block: the game runs the main run loop inside this call,

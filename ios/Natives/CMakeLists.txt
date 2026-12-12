@@ -21,12 +21,15 @@ add_executable(Vesper
   vesper/VesperHomeViewController.m
   vesper/VesperPacks.m
   vesper/VesperHorizon.m
+  vesper/VesperAccount.m
 )
 
 target_link_libraries(Vesper
   "-F'${CMAKE_CURRENT_LIST_DIR}/resources/Frameworks'"
   "-framework CoreGraphics"
   "-framework Foundation"
+  "-framework SafariServices"
+  "-framework Security"
   "-framework UIKit"
   "-framework UniformTypeIdentifiers"
   "-framework UnzipKit"

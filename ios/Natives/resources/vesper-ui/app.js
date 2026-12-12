@@ -478,6 +478,54 @@ $('#edswitch').addEventListener('click', (e) => {
 // ---------- Java: Horizon (Minecraft: Java Edition in Rust, linked into the app) ----------
 const HORIZON_URL = 'https://github.com/horizon-rust/horizon';
 let horizon = null; // { available, ready, folder, running } from the app; null in a browser
+let account = { signedIn: false }; // { signedIn, name, uuid, skin } from the app (never a token)
+let login = null; // { user_code, device_code, ... } while signing in
+function accountHTML() {
+  if (!window.__VESPER_APP__) return '';
+  if (login) {
+    return `<div class="card">
+      <h3>Sign in with Microsoft</h3>
+      <p class="muted small">Enter this code on Microsoft's page (it's copied for you), sign in with the account that owns Minecraft: Java Edition, then come back here.</p>
+      <div class="code-box" style="font:700 28px/1.2 ui-monospace,monospace;letter-spacing:.12em;text-align:center;padding:10px 0">${esc(login.user_code)}</div>
+      <div class="row gap wrap">
+        <button class="btn primary grow" data-acc="open">Open Microsoft</button>
+        <button class="btn sm" data-acc="cancel">Cancel</button>
+      </div>
+      <p class="muted small">Waiting for Microsoft…</p>
+    </div>`;
+  }
+  if (account.signedIn) {
+    return `<div class="card">
+      <div class="row between"><div><h3>${esc(account.name || 'Player')}</h3><div class="muted small">Microsoft account · Java Edition</div></div>
+      <button class="btn sm" data-acc="out">Sign out</button></div>
+    </div>`;
+  }
+  return `<div class="card">
+    <h3>Microsoft account</h3>
+    <p class="muted small">Sign in to play as yourself, with your name and skin, and to join online servers. Without it you play offline.</p>
+    <button class="btn primary" data-acc="in">Sign in with Microsoft</button>
+  </div>`;
+}
+async function refreshAccount() {
+  if (!window.__VESPER_APP__) return;
+  try { account = await invoke('account_status'); } catch { account = { signedIn: false }; }
+}
+async function signIn() {
+  const c = await invoke('account_login_start');
+  login = c;
+  renderHorizon();
+  invoke('account_open_link', { code: c.user_code }).catch(() => {});
+  try {
+    account = await invoke('account_login_finish', { device_code: c.device_code, interval: c.interval, expires_in: c.expires_in });
+    toast(`Signed in as ${account.name}.`);
+  } catch (e) {
+    if (!/cancelled/i.test(String(e?.message || e))) fail(e);
+  } finally {
+    login = null;
+    invoke('account_close_link').catch(() => {});
+    renderHorizon();
+  }
+}
 const horizonOpts = () => ({
   world: store.get('hzWorld') || 'Vesper',
   distance: Number(store.get('hzDistance') || 8),
@@ -495,7 +543,7 @@ function horizonHTML() {
     </div>`;
   }
   if (!horizon.ready) {
-    return `<div class="card soon">
+    return `${accountHTML()}<div class="card soon">
       <h3>Set up Java Edition</h3>
       <p class="muted">Java Edition runs on <b>Horizon</b>, Minecraft: Java Edition in Rust, with no JIT. It needs the game's resources, made from your own copy of Minecraft: Java Edition on a computer.</p>
       <ol class="steps">
@@ -510,8 +558,9 @@ function horizonHTML() {
     </div>`;
   }
   const o = horizonOpts();
+  const acc = accountHTML();
   const dist = [4, 6, 8, 10, 12, 16].map((d) => `<option value="${d}"${d === o.distance ? ' selected' : ''}>${d} chunks</option>`).join('');
-  return `<div class="card soon">
+  return `${acc}<div class="card soon">
     <h3>Java Edition</h3>
     <p class="muted small">Horizon ${horizon.running ? 'is running.' : 'is ready. Saves, options and logs are in Files › Vesper › Horizon.'}</p>
     <input type="text" data-hz-opt="world" value="${esc(o.world)}" placeholder="World name" maxlength="64" autocapitalize="off" autocorrect="off">
@@ -521,7 +570,8 @@ function horizonHTML() {
     </div>
     <p class="muted small">Test build: the world opens straight away. Left stick moves (push past the edge to sprint); drag elsewhere to look, tap to place or use, hold to break. In menus, tap to click. To get back to Vesper, close the app from the app switcher.</p>
     <div class="row gap wrap">
-      <button class="btn primary grow" data-hz="play"${horizon.running ? ' disabled' : ''}>Play</button>
+      <button class="btn primary grow" data-hz="play"${horizon.running ? ' disabled' : ''}>${account.signedIn ? `Play as ${esc(account.name || 'Player')}` : 'Play offline'}</button>
+      ${account.signedIn ? `<button class="btn sm" data-hz="offline"${horizon.running ? ' disabled' : ''}>Offline</button>` : ''}
       <button class="btn sm" data-hz="folder">Open folder</button>
     </div>
   </div>`;
@@ -532,6 +582,7 @@ function renderHorizon() {
 async function refreshHorizon() {
   if (!window.__VESPER_APP__) return renderHorizon();
   try { horizon = await invoke('horizon_status'); } catch { horizon = null; }
+  await refreshAccount();
   renderHorizon();
 }
 function javaSoonSheet() {
@@ -552,6 +603,17 @@ document.addEventListener('click', async (e) => {
     closeSheet();
     return setEd('bedrock');
   }
+  const ab = e.target.closest('[data-acc]');
+  if (ab) {
+    const act = ab.dataset.acc;
+    try {
+      if (act === 'in') { ab.disabled = true; await signIn(); }
+      else if (act === 'open') await invoke('account_open_link', { code: login ? login.user_code : '' });
+      else if (act === 'cancel') await invoke('account_login_cancel');
+      else if (act === 'out') { account = await invoke('account_sign_out'); renderHorizon(); toast('Signed out.'); }
+    } catch (err) { ab.disabled = false; fail(err); }
+    return;
+  }
   const b = e.target.closest('[data-hz]');
   if (!b) return;
   const act = b.dataset.hz;
@@ -562,10 +624,10 @@ document.addEventListener('click', async (e) => {
       toast(ok ? 'Resources found. Ready to play.' : 'No resources yet: Horizon/resources needs horizon-resources.json.', !ok);
     } else if (act === 'folder') {
       await invoke('horizon_reveal');
-    } else if (act === 'play') {
+    } else if (act === 'play' || act === 'offline') {
       b.disabled = true;
-      await invoke('horizon_play', horizonOpts());
-      toast('Starting Java Edition…');
+      const r = await invoke('horizon_play', { ...horizonOpts(), offline: act === 'offline' });
+      toast(r && r.online ? `Starting Java Edition as ${r.name}…` : 'Starting Java Edition offline…');
     }
   } catch (err) {
     b.disabled = false;
