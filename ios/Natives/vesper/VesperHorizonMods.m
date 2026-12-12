@@ -1,0 +1,550 @@
+#import "VesperHorizonMods.h"
+#import <CommonCrypto/CommonDigest.h>
+
+#ifdef VESPER_HORIZON
+// ios/horizon/vesper-horizon/lib.rs
+extern bool vesper_minisign_verify(const uint8_t *data, size_t len, const char *key, const char *signature);
+#endif
+
+// The Minecraft version of the Horizon this app is built with (ios/horizon/build.sh's
+// HORIZON_SHA: horizon-core's VANILLA_VERSION). Library versions are made for one version each.
+static NSString *const kGame = @"26.3";
+
+// The library is on GitHub (its Pages site and releases); Horizon mirrors both on
+// dl.playhorizon.dev, used when GitHub can't be reached. The mirror's index still lists GitHub
+// addresses, so they are rewritten to the mirror's.
+static NSString *const kIndexGitHub = @"https://horizon-rust.github.io/horizon-mods/index.json";
+static NSString *const kIndexMirror = @"https://dl.playhorizon.dev/mods/pages/index.json";
+static NSArray<NSArray<NSString *> *> *Mirrors(void) {
+    return @[
+        @[@"https://github.com/horizon-rust/horizon-mods/releases/download/", @"https://dl.playhorizon.dev/mods/releases/"],
+        @[@"https://horizon-rust.github.io/horizon-mods/", @"https://dl.playhorizon.dev/mods/pages/"],
+    ];
+}
+static const NSUInteger kMaxIndex = 16 << 20;
+static const unsigned long long kMaxFile = 64 << 20;
+static const NSTimeInterval kFresh = 600;
+static const NSUInteger kPage = 20;
+
+typedef NS_ENUM(NSInteger, VHMPlace) { VHMPlaceNone, VHMPlaceMod, VHMPlaceResource, VHMPlaceShader };
+
+#pragma mark - small helpers
+
+static NSString *Str(id v) { return [v isKindOfClass:NSString.class] ? v : @""; }
+static NSArray *Arr(id v) { return [v isKindOfClass:NSArray.class] ? v : @[]; }
+static NSDictionary *Dict(id v) { return [v isKindOfClass:NSDictionary.class] ? v : @{}; }
+static unsigned long long Num(id v) { return [v respondsToSelector:@selector(unsignedLongLongValue)] ? [v unsignedLongLongValue] : 0; }
+
+static void Main(void (^block)(void)) { dispatch_async(dispatch_get_main_queue(), block); }
+
+static NSString *Documents(void) {
+    return NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
+}
+static NSString *GameDir(void) { return [Documents() stringByAppendingPathComponent:@"Horizon/game"]; }
+static NSString *SupportDir(void) {
+    NSString *d = [NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, YES).firstObject
+        stringByAppendingPathComponent:@"Vesper"];
+    [NSFileManager.defaultManager createDirectoryAtPath:d withIntermediateDirectories:YES attributes:nil error:nil];
+    return d;
+}
+static NSString *CachePath(void) {
+    NSString *d = NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES).firstObject;
+    return [d stringByAppendingPathComponent:@"vesper-horizon-index.json"];
+}
+
+static NSString *Hex(NSData *data) {
+    unsigned char digest[CC_SHA256_DIGEST_LENGTH];
+    CC_SHA256(data.bytes, (CC_LONG)data.length, digest);
+    NSMutableString *s = [NSMutableString stringWithCapacity:64];
+    for (int i = 0; i < CC_SHA256_DIGEST_LENGTH; i++) [s appendFormat:@"%02x", digest[i]];
+    return s;
+}
+
+static BOOL IsHex64(NSString *s) {
+    if (s.length != 64) return NO;
+    NSCharacterSet *bad = [[NSCharacterSet characterSetWithCharactersInString:@"0123456789abcdefABCDEF"] invertedSet];
+    return [s rangeOfCharacterFromSet:bad].location == NSNotFound;
+}
+
+/// A plain file name: no folders, nothing hidden, nothing odd.
+static BOOL SafeName(NSString *name) {
+    if (name.length == 0 || name.length > 200 || [name hasPrefix:@"."]) return NO;
+    if ([name containsString:@"/"] || [name containsString:@"\\"] || [name containsString:@".."]) return NO;
+    return [name rangeOfCharacterFromSet:NSCharacterSet.controlCharacterSet].location == NSNotFound;
+}
+
+static NSString *Mirror(NSString *url) {
+    for (NSArray<NSString *> *m in Mirrors()) {
+        if ([url hasPrefix:m[0]]) return [m[1] stringByAppendingString:[url substringFromIndex:m[0].length]];
+    }
+    return url;
+}
+
+/// Files come from GitHub's or GitLab's release servers, as the library promises, or from
+/// Horizon's mirror of its releases.
+static BOOL TrustedURL(NSString *url) {
+    BOOL release = ([url hasPrefix:@"https://github.com/"] && [url containsString:@"/releases/download/"])
+        || ([url hasPrefix:@"https://gitlab.com/"] && [url containsString:@"/-/releases/"] && [url containsString:@"/downloads/"])
+        || [url hasPrefix:@"https://dl.playhorizon.dev/mods/releases/"];
+    return release && ![url containsString:@".."] && ![url containsString:@"?"] && ![url containsString:@"#"];
+}
+
+#pragma mark - the library
+
+static NSArray<NSDictionary *> *gProjects;
+static NSArray<NSDictionary *> *gRevoked;
+static CFAbsoluteTime gLoadedAt;
+
+// gProjects and gRevoked are read and written on the main thread only.
+static BOOL Parse(NSData *data, BOOL fromMirror) {
+    NSDictionary *index = Dict([NSJSONSerialization JSONObjectWithData:data options:0 error:nil]);
+    NSArray *projects = Arr(index[@"projects"]);
+    if (!projects.count) return NO;
+    NSMutableArray *out = [NSMutableArray arrayWithCapacity:projects.count];
+    for (id raw in projects) {
+        NSDictionary *p = Dict(raw);
+        if (!Str(p[@"id"]).length || !Str(p[@"kind"]).length || !Str(p[@"name"]).length) continue;
+        if (fromMirror) {
+            NSMutableDictionary *m = [p mutableCopy];
+            if (Str(p[@"icon"]).length) m[@"icon"] = Mirror(p[@"icon"]);
+            NSMutableArray *versions = [NSMutableArray array];
+            for (id v in Arr(p[@"versions"])) {
+                NSMutableDictionary *mv = [Dict(v) mutableCopy];
+                NSMutableDictionary *file = [Dict(mv[@"file"]) mutableCopy];
+                if (Str(file[@"url"]).length) file[@"url"] = Mirror(file[@"url"]);
+                mv[@"file"] = file;
+                [versions addObject:mv];
+            }
+            m[@"versions"] = versions;
+            p = m;
+        }
+        [out addObject:p];
+    }
+    NSMutableArray *revoked = [NSMutableArray array];
+    for (id r in Arr(index[@"revoked"])) if (Str(Dict(r)[@"id"]).length) [revoked addObject:Dict(r)];
+    gProjects = out;
+    gRevoked = revoked;
+    gLoadedAt = CFAbsoluteTimeGetCurrent();
+    return YES;
+}
+
+static void Fetch(NSString *url, unsigned long long limit, void (^done)(NSData *data, NSString *error)) {
+    NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:url]];
+    req.timeoutInterval = 60;
+    req.cachePolicy = NSURLRequestReloadIgnoringLocalCacheData;
+    [[NSURLSession.sharedSession dataTaskWithRequest:req completionHandler:^(NSData *data, NSURLResponse *resp, NSError *error) {
+        NSInteger status = [resp isKindOfClass:NSHTTPURLResponse.class] ? [(NSHTTPURLResponse *)resp statusCode] : 0;
+        if (error || !data) return done(nil, error.localizedDescription ?: @"Download failed.");
+        if (status < 200 || status >= 300) return done(nil, [NSString stringWithFormat:@"The server answered %ld.", (long)status]);
+        if (data.length > limit) return done(nil, @"The download is larger than expected.");
+        done(data, nil);
+    }] resume];
+}
+
+/// The library, from memory when fresh, else from GitHub, else the mirror, else the last copy
+/// saved. Call on the main thread; `done` runs on the main thread.
+static void Library(void (^done)(NSString *error)) {
+    if (gProjects && CFAbsoluteTimeGetCurrent() - gLoadedAt < kFresh) return done(nil);
+    void (^use)(NSData *, BOOL, BOOL) = ^(NSData *data, BOOL mirror, BOOL save) {
+        // On the main thread.
+        if (!Parse(data, mirror)) return done(@"Horizon's mod library couldn't be read.");
+        if (save) {
+            [@{@"mirror": @(mirror), @"index": [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] ?: @""}
+                writeToFile:CachePath() atomically:YES];
+        }
+        done(nil);
+    };
+    Fetch(kIndexGitHub, kMaxIndex, ^(NSData *data, NSString *error) {
+        if (data) return Main(^{ use(data, NO, YES); });
+        Fetch(kIndexMirror, kMaxIndex, ^(NSData *mdata, NSString *merror) {
+            if (mdata) return Main(^{ use(mdata, YES, YES); });
+            Main(^{
+                NSDictionary *cached = [NSDictionary dictionaryWithContentsOfFile:CachePath()];
+                NSData *text = [Str(cached[@"index"]) dataUsingEncoding:NSUTF8StringEncoding];
+                if (text.length) return use(text, [cached[@"mirror"] boolValue], NO);
+                done([NSString stringWithFormat:@"Couldn't reach Horizon's mod library: %@", error ?: merror ?: @"no answer"]);
+            });
+        });
+    });
+}
+
+static NSDictionary *Find(NSString *projectId) {
+    for (NSDictionary *p in gProjects) if ([p[@"id"] isEqualToString:projectId]) return p;
+    return nil;
+}
+
+static BOOL Revoked(NSString *projectId, NSString *sha) {
+    for (NSDictionary *r in gRevoked) {
+        if (![r[@"id"] isEqualToString:projectId]) continue;
+        NSString *h = Str(r[@"sha256"]);
+        if (!h.length || [h caseInsensitiveCompare:sha] == NSOrderedSame) return YES;
+    }
+    return NO;
+}
+
+/// The newest version made for this game that was not taken down; a pack that names no game fits any.
+static NSDictionary *Pick(NSDictionary *p) {
+    BOOL any = ![p[@"kind"] isEqualToString:@"mod"] && ![p[@"kind"] isEqualToString:@"native-mod"];
+    for (id raw in Arr(p[@"versions"])) {
+        NSDictionary *v = Dict(raw);
+        NSString *game = Str(v[@"game"]);
+        if (([game isEqualToString:kGame] || (any && !game.length)) && !Revoked(p[@"id"], Str(Dict(v[@"file"])[@"sha256"]))) return v;
+    }
+    return nil;
+}
+
+/// A .hmod with code is not run by the game any more; only content (capability "registries") is.
+static BOOL HasCode(NSDictionary *v) {
+    if (![Str(Dict(v[@"file"])[@"name"]) hasSuffix:@".hmod"]) return NO;
+    for (id c in Arr(v[@"capabilities"])) if (![c isEqual:@"registries"]) return YES;
+    return NO;
+}
+
+static VHMPlace PlaceFor(NSString *kind, NSString *file) {
+    if ([kind isEqualToString:@"mod"] && [file hasSuffix:@".hmod"]) return VHMPlaceMod;
+    if ([kind isEqualToString:@"resourcepack"] && [file hasSuffix:@".zip"]) return VHMPlaceResource;
+    if ([kind isEqualToString:@"shader"] && [file hasSuffix:@".hshader"]) return VHMPlaceShader;
+    if ([kind isEqualToString:@"shaderpack"] && [file hasSuffix:@".zip"]) return VHMPlaceShader;
+    return VHMPlaceNone;
+}
+
+static VHMPlace KindPlace(NSString *kind) {
+    if ([kind isEqualToString:@"resourcepack"]) return VHMPlaceResource;
+    if ([kind isEqualToString:@"shader"] || [kind isEqualToString:@"shaderpack"]) return VHMPlaceShader;
+    return VHMPlaceMod;
+}
+
+static NSString *DirFor(VHMPlace place) {
+    switch (place) {
+        case VHMPlaceResource: return [GameDir() stringByAppendingPathComponent:@"resourcepacks"];
+        case VHMPlaceShader: return [GameDir() stringByAppendingPathComponent:@"shaderpacks"];
+        default: return [GameDir() stringByAppendingPathComponent:@"horizon-mods"];
+    }
+}
+
+/// "ok" (installable), "native" (a native mod: not in the iPhone build), "code" (a code mod the
+/// game no longer runs), "version" (nothing for this game version), "other" (a kind not
+/// installed here: modpacks, worlds, data packs).
+static NSString *Support(NSDictionary *p) {
+    NSString *kind = p[@"kind"];
+    if ([kind isEqualToString:@"native-mod"]) return @"native";
+    if (![@[@"mod", @"resourcepack", @"shader", @"shaderpack"] containsObject:kind]) return @"other";
+    NSDictionary *v = Pick(p);
+    if (!v) return @"version";
+    if (HasCode(v)) return @"code";
+    if (PlaceFor(kind, Str(Dict(v[@"file"])[@"name"])) == VHMPlaceNone) return @"other";
+    return @"ok";
+}
+
+#pragma mark - what is installed
+
+static NSString *ManifestPath(void) { return [SupportDir() stringByAppendingPathComponent:@"horizon-mods.json"]; }
+
+static NSMutableArray<NSDictionary *> *ReadItems(void) {
+    NSData *data = [NSData dataWithContentsOfFile:ManifestPath()];
+    NSArray *items = data ? Arr([NSJSONSerialization JSONObjectWithData:data options:0 error:nil]) : @[];
+    NSMutableArray *out = [NSMutableArray array];
+    for (id i in items) if (Str(Dict(i)[@"id"]).length && SafeName(Str(Dict(i)[@"filename"]))) [out addObject:Dict(i)];
+    return out;
+}
+
+static BOOL WriteItems(NSArray *items) {
+    NSData *data = [NSJSONSerialization dataWithJSONObject:items options:NSJSONWritingPrettyPrinted error:nil];
+    return data && [data writeToFile:ManifestPath() atomically:YES];
+}
+
+static NSDictionary *ItemFor(NSArray *items, NSString *projectId) {
+    for (NSDictionary *i in items) if ([i[@"id"] isEqualToString:projectId]) return i;
+    return nil;
+}
+
+// The game keeps which content mods are on in horizon-mods.txt, one "mod.<id>:true" line each;
+// a mod with no line is off.
+static NSString *SettingsPath(void) { return [GameDir() stringByAppendingPathComponent:@"horizon-mods.txt"]; }
+
+static BOOL IsEnabled(NSString *projectId) {
+    NSString *want = [NSString stringWithFormat:@"mod.%@:true", projectId];
+    NSString *text = [NSString stringWithContentsOfFile:SettingsPath() encoding:NSUTF8StringEncoding error:nil];
+    for (NSString *line in [text componentsSeparatedByString:@"\n"]) {
+        if ([[line stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet] isEqualToString:want]) return YES;
+    }
+    return NO;
+}
+
+static BOOL SetEnabled(NSString *projectId, BOOL on) {
+    NSString *key = [NSString stringWithFormat:@"mod.%@:", projectId];
+    NSString *text = [NSString stringWithContentsOfFile:SettingsPath() encoding:NSUTF8StringEncoding error:nil] ?: @"";
+    NSMutableArray *lines = [NSMutableArray array];
+    for (NSString *line in [text componentsSeparatedByString:@"\n"]) {
+        if (!line.length) continue;
+        NSString *trim = [line stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
+        if (![trim hasPrefix:key]) [lines addObject:line];
+    }
+    if (on) [lines addObject:[key stringByAppendingString:@"true"]];
+    NSString *out = lines.count ? [[lines componentsJoinedByString:@"\n"] stringByAppendingString:@"\n"] : @"";
+    [NSFileManager.defaultManager createDirectoryAtPath:GameDir() withIntermediateDirectories:YES attributes:nil error:nil];
+    return [out writeToFile:SettingsPath() atomically:YES encoding:NSUTF8StringEncoding error:nil];
+}
+
+#pragma mark - downloads
+
+static void DownloadChecked(NSDictionary *p, NSDictionary *v, void (^done)(NSData *data, NSString *error)) {
+    NSDictionary *f = Dict(v[@"file"]);
+    NSString *name = Str(f[@"name"]), *url = Str(f[@"url"]), *sha = Str(f[@"sha256"]).lowercaseString;
+    unsigned long long size = Num(f[@"size"]);
+    if (!TrustedURL(url)) return done(nil, @"The library lists a download that isn't on a release server Vesper trusts, so it wasn't installed.");
+    if (!SafeName(name) || PlaceFor(p[@"kind"], name) == VHMPlaceNone) return done(nil, [NSString stringWithFormat:@"Unexpected file: %@", name]);
+    if (size == 0 || size > kMaxFile || !IsHex64(sha)) {
+        return done(nil, [NSString stringWithFormat:@"The library lists %@ without a usable size and checksum, so it wasn't installed.", name]);
+    }
+    Fetch(url, kMaxFile, ^(NSData *data, NSString *error) {
+        if (!data) return done(nil, [NSString stringWithFormat:@"Couldn't download %@: %@", name, error]);
+        if (data.length != size) return done(nil, [NSString stringWithFormat:@"%@ isn't the size the library lists, so it wasn't installed.", name]);
+        if (![Hex(data) isEqualToString:sha]) return done(nil, [NSString stringWithFormat:@"%@ didn't match its checksum, so it wasn't installed.", name]);
+        NSString *key = [Str(p[@"key"]) stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+        if (key.length) {
+            NSString *sig = Str(f[@"signature"]);
+            if (![sig stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].length) {
+                return done(nil, [NSString stringWithFormat:@"%@ comes from a project with a signing key but has no signature, so it wasn't installed.", name]);
+            }
+#ifdef VESPER_HORIZON
+            if (!vesper_minisign_verify(data.bytes, data.length, key.UTF8String, sig.UTF8String)) {
+                return done(nil, [NSString stringWithFormat:@"The signature of %@ doesn't match its project's key, so it wasn't installed.", name]);
+            }
+#else
+            return done(nil, @"This build of Vesper can't check signatures.");
+#endif
+        }
+        done(data, nil);
+    });
+}
+
+static void InstallOne(NSDictionary *p, void (^done)(NSString *error)) {
+    NSString *support = Support(p), *pname = Str(p[@"name"]);
+    if ([support isEqualToString:@"native"]) {
+        return done([NSString stringWithFormat:@"%@ is a native mod: it has to be compiled into the game, and the iPhone build doesn't include native mods yet.", pname]);
+    }
+    if ([support isEqualToString:@"code"]) return done([NSString stringWithFormat:@"%@ contains code that the game no longer runs.", pname]);
+    if ([support isEqualToString:@"other"]) return done([NSString stringWithFormat:@"Vesper can't install a %@ yet.", p[@"kind"]]);
+    if (![support isEqualToString:@"ok"]) return done([NSString stringWithFormat:@"%@ has no version for Minecraft %@.", pname, kGame]);
+    NSDictionary *v = Pick(p);
+    NSDictionary *f = Dict(v[@"file"]);
+    NSString *name = Str(f[@"name"]);
+    VHMPlace place = PlaceFor(p[@"kind"], name);
+    NSString *pid = p[@"id"], *kind = p[@"kind"], *icon = Str(p[@"icon"]), *version = Str(v[@"version"]);
+    NSString *sha = Str(f[@"sha256"]).lowercaseString;
+    DownloadChecked(p, v, ^(NSData *data, NSString *error) {
+        // On the network queue: check and write the file here, the list on the main thread.
+        if (!data) return Main(^{ done(error); });
+        NSFileManager *fm = NSFileManager.defaultManager;
+        NSString *dir = DirFor(place);
+        [fm createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
+        NSString *target = [dir stringByAppendingPathComponent:name];
+        NSString *part = [dir stringByAppendingPathComponent:[NSString stringWithFormat:@".%@.part", name]];
+        NSError *werr;
+        if (![data writeToFile:part options:NSDataWritingAtomic error:&werr]) {
+            NSString *m = werr.localizedDescription;
+            return Main(^{ done(m); });
+        }
+        [fm removeItemAtPath:target error:nil];
+        if (![fm moveItemAtPath:part toPath:target error:&werr]) {
+            NSString *m = werr.localizedDescription;
+            return Main(^{ done(m); });
+        }
+        Main(^{
+            NSMutableArray *items = ReadItems();
+            NSDictionary *old = ItemFor(items, pid);
+            if (old) {
+                [items removeObject:old];
+                if (![old[@"filename"] isEqualToString:name]) {
+                    [fm removeItemAtPath:[DirFor(KindPlace(Str(old[@"kind"]))) stringByAppendingPathComponent:old[@"filename"]] error:nil];
+                }
+            }
+            [items addObject:@{@"id": pid, @"title": pname, @"version": version, @"filename": name,
+                               @"sha256": sha, @"icon": icon, @"kind": kind}];
+            if (!WriteItems(items)) return done(@"Couldn't save the list of installed mods.");
+            // A mod is installed switched on (the game's Options > Mods still has the switch);
+            // packs are picked in the game.
+            if (place == VHMPlaceMod) SetEnabled(pid, YES);
+            done(nil);
+        });
+    });
+}
+
+static NSDictionary *Hit(NSDictionary *p, NSArray *items) {
+    NSDictionary *v = Pick(p);
+    NSString *newest = Str(v[@"version"]);
+    NSDictionary *item = ItemFor(items, p[@"id"]);
+    NSMutableDictionary *h = [@{
+        @"id": p[@"id"], @"kind": p[@"kind"], @"name": p[@"name"], @"summary": Str(p[@"summary"]),
+        @"authors": Arr(p[@"authors"]), @"icon": Str(p[@"icon"]), @"downloads": @(Num(p[@"downloads"])),
+        @"stars": @(Num(p[@"stars"])), @"updated": Str(p[@"updated"]), @"categories": Arr(p[@"categories"]),
+        @"version": newest, @"size": @(Num(Dict(v[@"file"])[@"size"])), @"support": Support(p),
+        @"installed": @(item != nil),
+        @"update": @(item && newest.length && ![item[@"version"] isEqualToString:newest]),
+    } mutableCopy];
+    if (item && KindPlace(p[@"kind"]) == VHMPlaceMod) h[@"on"] = @(IsEnabled(p[@"id"]));
+    return h;
+}
+
+static BOOL InGroup(NSDictionary *p, NSString *group) {
+    NSString *k = p[@"kind"];
+    if ([group isEqualToString:@"native"]) return [k isEqualToString:@"native-mod"];
+    if ([group isEqualToString:@"packs"]) return [@[@"resourcepack", @"shader", @"shaderpack"] containsObject:k];
+    return [k isEqualToString:@"mod"];
+}
+
+@implementation VesperHorizonMods
+
++ (void)search:(NSDictionary *)args reply:(VesperReply)reply {
+    Library(^(NSString *error) {
+        if (error) return reply(nil, error);
+        NSString *group = Str(args[@"group"]).length ? args[@"group"] : @"mods";
+        NSString *sort = Str(args[@"sort"]), *category = Str(args[@"category"]);
+        NSUInteger offset = (NSUInteger)Num(args[@"offset"]);
+        NSArray *words = [[Str(args[@"query"]).lowercaseString componentsSeparatedByCharactersInSet:NSCharacterSet.whitespaceCharacterSet]
+            filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"length > 0"]];
+        NSArray *items = ReadItems();
+
+        NSMutableArray *inGroup = [NSMutableArray array];
+        NSMutableDictionary<NSString *, NSNumber *> *counts = [NSMutableDictionary dictionary];
+        for (NSDictionary *p in gProjects) {
+            if (!InGroup(p, group)) continue;
+            [inGroup addObject:p];
+            for (id c in Arr(p[@"categories"])) if ([c isKindOfClass:NSString.class]) counts[c] = @(counts[c].integerValue + 1);
+        }
+        NSArray *catNames = [counts.allKeys sortedArrayUsingComparator:^NSComparisonResult(NSString *a, NSString *b) {
+            NSComparisonResult r = [counts[b] compare:counts[a]];
+            return r != NSOrderedSame ? r : [a compare:b];
+        }];
+        NSMutableArray *categories = [NSMutableArray array];
+        for (NSString *c in catNames) [categories addObject:@{@"name": c, @"count": counts[c]}];
+
+        NSMutableArray<NSDictionary *> *found = [NSMutableArray array];
+        for (NSDictionary *p in inGroup) {
+            if (category.length && ![Arr(p[@"categories"]) containsObject:category]) continue;
+            NSString *hay = [@[Str(p[@"id"]), Str(p[@"name"]), Str(p[@"summary"]), [Arr(p[@"authors"]) componentsJoinedByString:@" "],
+                               [Arr(p[@"categories"]) componentsJoinedByString:@" "], [Arr(p[@"tags"]) componentsJoinedByString:@" "]]
+                componentsJoinedByString:@" "].lowercaseString;
+            BOOL all = YES;
+            for (NSString *w in words) if (![hay containsString:w]) { all = NO; break; }
+            if (all) [found addObject:p];
+        }
+        [found sortUsingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b) {
+            unsigned long long da = Num(a[@"downloads"]), db = Num(b[@"downloads"]);
+            NSComparisonResult byDownloads = da == db ? NSOrderedSame : (da > db ? NSOrderedAscending : NSOrderedDescending);
+            if ([sort isEqualToString:@"stars"]) {
+                unsigned long long sa = Num(a[@"stars"]), sb = Num(b[@"stars"]);
+                return sa == sb ? byDownloads : (sa > sb ? NSOrderedAscending : NSOrderedDescending);
+            }
+            if ([sort isEqualToString:@"updated"]) {
+                NSComparisonResult r = [Str(b[@"updated"]) compare:Str(a[@"updated"])];
+                return r != NSOrderedSame ? r : byDownloads;
+            }
+            if ([sort isEqualToString:@"name"]) return [Str(a[@"name"]) localizedCaseInsensitiveCompare:Str(b[@"name"])];
+            if ([sort isEqualToString:@"downloads"]) return byDownloads;
+            // What can be installed first, the most downloaded first.
+            BOOL oa = [Support(a) isEqualToString:@"ok"], ob = [Support(b) isEqualToString:@"ok"];
+            if (oa != ob) return oa ? NSOrderedAscending : NSOrderedDescending;
+            return byDownloads;
+        }];
+        NSMutableArray *hits = [NSMutableArray array];
+        for (NSUInteger i = offset; i < found.count && hits.count < kPage; i++) [hits addObject:Hit(found[i], items)];
+        reply(@{@"hits": hits, @"total": @(found.count), @"categories": categories}, nil);
+    });
+}
+
++ (void)project:(NSString *)projectId reply:(VesperReply)reply {
+    Library(^(NSString *error) {
+        if (error) return reply(nil, error);
+        NSDictionary *p = Find(projectId ?: @"");
+        if (!p) return reply(nil, @"That project isn't in the library any more.");
+        NSMutableDictionary *d = [Hit(p, ReadItems()) mutableCopy];
+        NSDictionary *v = Pick(p);
+        d[@"description"] = Str(p[@"description"]);
+        d[@"license"] = Str(p[@"license"]);
+        NSString *source = Str(p[@"source"]);
+        d[@"source"] = [source hasPrefix:@"https://"] ? source : @"";
+        d[@"changelog"] = Str(v[@"changelog"]);
+        d[@"published"] = Str(v[@"published"]);
+        d[@"signed"] = @(Str(p[@"key"]).length > 0);
+        d[@"page"] = [NSString stringWithFormat:@"https://playhorizon.dev/mods/%@", [projectId stringByAddingPercentEncodingWithAllowedCharacters:NSCharacterSet.URLPathAllowedCharacterSet]];
+        reply(d, nil);
+    });
+}
+
++ (void)install:(NSString *)projectId reply:(VesperReply)reply {
+    Library(^(NSString *error) {
+        if (error) return reply(nil, error);
+        NSDictionary *p = Find(projectId ?: @"");
+        if (!p) return reply(nil, @"That project isn't in the library any more.");
+        InstallOne(p, ^(NSString *ierr) { reply(ierr ? nil : Hit(p, ReadItems()), ierr); });
+    });
+}
+
++ (void)installed:(VesperReply)reply {
+    Library(^(NSString *error) {
+        // The list shows without the network; updates are marked when the library is known.
+        NSMutableArray *out = [NSMutableArray array];
+        for (NSDictionary *i in ReadItems()) {
+            NSMutableDictionary *h = [i mutableCopy];
+            NSDictionary *p = Find(i[@"id"]);
+            NSString *newest = p ? Str(Pick(p)[@"version"]) : @"";
+            h[@"update"] = @(newest.length && ![newest isEqualToString:i[@"version"]]);
+            if (KindPlace(Str(i[@"kind"])) == VHMPlaceMod) h[@"on"] = @(IsEnabled(i[@"id"]));
+            if (p) h[@"summary"] = Str(p[@"summary"]);
+            [out addObject:h];
+        }
+        reply(out, nil);
+    });
+}
+
++ (void)toggle:(NSString *)projectId reply:(VesperReply)reply {
+    NSDictionary *item = ItemFor(ReadItems(), projectId ?: @"");
+    if (!item) return reply(nil, @"That mod isn't installed.");
+    if (KindPlace(Str(item[@"kind"])) != VHMPlaceMod) return reply(nil, @"Packs are switched on in the game, under Options › Resource Packs or Shader Packs.");
+    BOOL on = !IsEnabled(projectId);
+    if (!SetEnabled(projectId, on)) return reply(nil, @"Couldn't save the change.");
+    reply(@{@"on": @(on)}, nil);
+}
+
++ (void)remove:(NSString *)projectId reply:(VesperReply)reply {
+    NSMutableArray *items = ReadItems();
+    NSDictionary *item = ItemFor(items, projectId ?: @"");
+    if (!item) return reply(@{}, nil);
+    [NSFileManager.defaultManager removeItemAtPath:[DirFor(KindPlace(Str(item[@"kind"]))) stringByAppendingPathComponent:item[@"filename"]] error:nil];
+    [items removeObject:item];
+    WriteItems(items);
+    if (KindPlace(Str(item[@"kind"])) == VHMPlaceMod) SetEnabled(projectId, NO);
+    reply(@{}, nil);
+}
+
++ (void)updateAll:(VesperReply)reply {
+    Library(^(NSString *error) {
+        if (error) return reply(nil, error);
+        NSMutableArray *todo = [NSMutableArray array];
+        for (NSDictionary *i in ReadItems()) {
+            NSDictionary *p = Find(i[@"id"]);
+            NSString *newest = p ? Str(Pick(p)[@"version"]) : @"";
+            if (newest.length && ![newest isEqualToString:i[@"version"]]) [todo addObject:p];
+        }
+        // One at a time. The block keeps itself (through `next`) until the last one is done.
+        __block NSUInteger updated = 0;
+        __block NSString *firstError = nil;
+        __block void (^next)(NSUInteger) = nil;
+        next = ^(NSUInteger at) {
+            if (at >= todo.count) {
+                reply(@{@"updated": @(updated), @"error": firstError ?: [NSNull null]}, nil);
+                next = nil;
+                return;
+            }
+            InstallOne(todo[at], ^(NSString *ierr) {
+                if (ierr) { if (!firstError) firstError = ierr; } else updated++;
+                next(at + 1);
+            });
+        };
+        next(0);
+    });
+}
+
+@end

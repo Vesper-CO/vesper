@@ -1,0 +1,187 @@
+#import <UIKit/UIKit.h>
+#import <crt_externs.h>
+#import <os/proc.h>
+#import <mach/mach.h>
+#import <stdio.h>
+#import <stdlib.h>
+#import "VesperHorizon.h"
+#ifdef VESPER_HORIZON
+#import "VesperHorizonControls.h"
+#endif
+
+#ifdef VESPER_HORIZON
+// ios/horizon/vesper-horizon/lib.rs
+extern int vesper_horizon_main(void);
+#endif
+
+static BOOL started, ended;
+static int endCode;
+NSString *const VesperHorizonEndedNotification = @"VesperHorizonEnded";
+NSString *const VesperHorizonWillStartNotification = @"VesperHorizonWillStart";
+
+static NSString *HorizonDir(void) {
+    NSString *docs = [NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES) firstObject];
+    NSString *dir = [docs stringByAppendingPathComponent:@"Horizon"];
+    NSFileManager *fm = NSFileManager.defaultManager;
+    for (NSString *sub in @[@"resources", @"game", @"logs"]) {
+        [fm createDirectoryAtPath:[dir stringByAppendingPathComponent:sub] withIntermediateDirectories:YES attributes:nil error:nil];
+    }
+    NSString *readme = [dir stringByAppendingPathComponent:@"README.txt"];
+    if (![fm fileExistsAtPath:readme]) {
+        NSString *text =
+            @"Horizon (Minecraft: Java Edition in Rust) for Vesper\n\n"
+            @"resources: Java Edition's prepared resources. Get them in Vesper: Java > Get from computer, with Vesper on your "
+            @"computer showing Settings > iPhone > Send to iPhone. Or copy the contents of %APPDATA%\\Vesper\\rust\\prepared\\<build> "
+            @"(the folder with horizon-resources.json) here by hand.\n"
+            @"game: your worlds (saves), options.txt and packs.\n"
+            @"logs: Horizon's logs; send vesper-horizon.log and latest.log with a bug report.\n";
+        [text writeToFile:readme atomically:YES encoding:NSUTF8StringEncoding error:nil];
+    }
+    return dir;
+}
+
+// Resources copied into Files > Vesper > Horizon > resources win; otherwise the ones packed into this
+// app on the player's own computer (tools/pack-java-resources.py), read in place from the bundle.
+static NSString *ResourcesDir(NSString *dir) {
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSString *own = [dir stringByAppendingPathComponent:@"resources"];
+    if ([fm fileExistsAtPath:[own stringByAppendingPathComponent:@"horizon-resources.json"]]) return own;
+    NSString *packed = [NSBundle.mainBundle.resourcePath stringByAppendingPathComponent:@"HorizonResources"];
+    if ([fm fileExistsAtPath:[packed stringByAppendingPathComponent:@"horizon-resources.json"]]) return packed;
+    return nil;
+}
+
+static BOOL ResourcesReady(NSString *dir) {
+    return ResourcesDir(dir) != nil;
+}
+
+NSDictionary *VesperHorizonStatus(void) {
+    NSString *dir = HorizonDir();
+#ifdef VESPER_HORIZON
+    BOOL available = YES;
+#else
+    BOOL available = NO;
+#endif
+    return @{@"available": @(available), @"ready": @(ResourcesReady(dir)), @"folder": dir,
+             @"running": @(started && !ended), @"ended": @(ended), @"code": @(endCode)};
+}
+
+#ifdef VESPER_HORIZON
+// Memory in use and memory iOS still allows this app, in MB, for the log: when iOS ends the app
+// for using too much, nothing else is written, so these lines are the only trace.
+static void LogMemory(const char *when) {
+    task_vm_info_data_t info;
+    mach_msg_type_number_t n = TASK_VM_INFO_COUNT;
+    unsigned long long used = task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&info, &n) == KERN_SUCCESS ? info.phys_footprint : 0;
+    fprintf(stderr, "Vesper: memory %s: %llu MB used, %zu MB left (device %llu MB)\n", when, used >> 20,
+            os_proc_available_memory() >> 20, NSProcessInfo.processInfo.physicalMemory >> 20);
+}
+
+static void WatchMemory(void) {
+    LogMemory("at start");
+    [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidReceiveMemoryWarningNotification object:nil
+                                                     queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+        LogMemory("iOS warned it is low");
+    }];
+    // On a thread of its own: the game loads on the main thread, which then runs no timers.
+    // Every 0.5 s for the first 30 s, then every 5 s for two minutes more.
+    [NSThread detachNewThreadWithBlock:^{
+        for (int i = 0; i < 60; i++) { usleep(500000); LogMemory("loading"); }
+        for (int i = 0; i < 24; i++) { sleep(5); LogMemory("playing"); }
+    }];
+}
+
+static void StartHorizon(NSArray<NSString *> *args, NSString *logs) {
+    // Horizon's own output (startup errors, panics) goes to a file the player can find in Files.
+    NSString *log = [logs stringByAppendingPathComponent:@"vesper-horizon.log"];
+    if (freopen(log.fileSystemRepresentation, "w", stderr)) setvbuf(stderr, NULL, _IONBF, 0);
+    if (freopen(log.fileSystemRepresentation, "a", stdout)) setvbuf(stdout, NULL, _IOLBF, 0);
+    fprintf(stderr, "Vesper: starting Horizon:");
+    for (NSString *a in args) fprintf(stderr, " %s", a.UTF8String);
+    fprintf(stderr, "\n");
+    WatchMemory();
+
+    // The same as desktop Vesper: no "I'm playing" ping, no Horizon cosmetics, no Discord.
+    setenv("HORIZON_TELEMETRY_URL", "off", 1);
+    setenv("HORIZON_NO_HEARTBEAT", "1", 1);
+    setenv("HORIZON_COSMETICS", "0", 1);
+    setenv("HORIZON_NO_DISCORD", "1", 1);
+    setenv("HORIZON_HOME", logs.fileSystemRepresentation, 1);
+    // iOS draws with Metal only. Horizon asks for Metal on macOS alone (Vulkan, then OpenGL,
+    // elsewhere: neither exists on iOS, so no window ever appeared); WGPU_BACKEND makes it use
+    // the backend named (device.rs backend_order and Backends::with_env). Metal is built in.
+    setenv("WGPU_BACKEND", "metal", 1);
+
+    // Horizon reads its command line as the process's (Rust's std asks _NSGetArgv).
+    int argc = (int)args.count;
+    char **argv = calloc((size_t)argc + 1, sizeof(char *));
+    for (int i = 0; i < argc; i++) argv[i] = strdup(args[i].fileSystemRepresentation);
+    *_NSGetArgv() = argv;
+    *_NSGetArgc() = argc;
+
+    UIApplication.sharedApplication.idleTimerDisabled = YES;
+    [VesperHorizonControls attachWhenReady]; // its timer fires inside the game's run loop
+    [NSNotificationCenter.defaultCenter postNotificationName:VesperHorizonWillStartNotification object:nil];
+    int code = vesper_horizon_main(); // runs the main run loop while the game plays
+    fprintf(stderr, "Vesper: Horizon ended (%d)\n", code);
+    UIApplication.sharedApplication.idleTimerDisabled = NO;
+    ended = YES;
+    endCode = code;
+    [NSNotificationCenter.defaultCenter postNotificationName:VesperHorizonEndedNotification object:nil userInfo:@{@"code": @(code)}];
+}
+#endif
+
+static NSString *Tail(NSString *path, NSUInteger bytes) {
+    NSFileHandle *h = [NSFileHandle fileHandleForReadingAtPath:path];
+    if (!h) return nil;
+    unsigned long long size = [h seekToEndOfFile];
+    [h seekToFileOffset:size > bytes ? size - bytes : 0];
+    NSData *d = [h readDataToEndOfFile];
+    [h closeFile];
+    NSString *s = [[NSString alloc] initWithData:d encoding:NSUTF8StringEncoding] ?: [[NSString alloc] initWithData:d encoding:NSISOLatin1StringEncoding];
+    return size > bytes ? [@"…" stringByAppendingString:s ?: @""] : s;
+}
+
+NSString *VesperHorizonLogTail(void) {
+    NSString *dir = HorizonDir();
+    NSMutableString *out = [NSMutableString string];
+    NSArray *logs = @[@"logs/vesper-horizon.log", @"logs/logs/latest.log", @"game/logs/latest.log", @"logs/latest.log"];
+    for (NSString *rel in logs) {
+        NSString *t = Tail([dir stringByAppendingPathComponent:rel], 6000);
+        if (t.length) [out appendFormat:@"== %@\n%@\n\n", rel, t];
+    }
+    return out.length ? out : @"No logs yet. Press Play first.";
+}
+
+NSString *VesperHorizonPlay(NSDictionary *opts) {
+#ifndef VESPER_HORIZON
+    return @"This build of Vesper has no Horizon.";
+#else
+    if (ended) return @"The game stopped. To play again, close Vesper from the app switcher and open it again.";
+    if (started) return @"Horizon is already running.";
+    NSString *dir = HorizonDir();
+    if (!ResourcesReady(dir)) return @"Copy the prepared resources into Horizon/resources first.";
+
+    NSString *logs = [dir stringByAppendingPathComponent:@"logs"];
+    NSMutableArray<NSString *> *args = [NSMutableArray arrayWithObjects:
+        NSBundle.mainBundle.executablePath,
+        @"--resources", ResourcesDir(dir),
+        @"--game-dir", [dir stringByAppendingPathComponent:@"game"],
+        @"--home", logs,
+        nil];
+    // No --world: the game opens on its title screen (Singleplayer, Multiplayer, Options), as on
+    // desktop Vesper. Render distance, game mode and the rest are the game's own settings.
+    // Set by VesperHomeViewController only (never from the page): the signed-in account, a
+    // one-time file that Horizon reads and deletes. Without it Horizon plays offline.
+    NSString *session = [opts[@"session_file"] isKindOfClass:NSString.class] ? opts[@"session_file"] : nil;
+    if (session.length) [args addObjectsFromArray:@[@"--session-file", session]];
+
+    started = YES;
+    // From a run loop timer, not a GCD block: the game runs the main run loop inside this call,
+    // and the main queue would not drain inside one of its own blocks.
+    [NSTimer scheduledTimerWithTimeInterval:0.25 repeats:NO block:^(NSTimer *timer) {
+        StartHorizon(args, logs);
+    }];
+    return nil;
+#endif
+}

@@ -1,0 +1,228 @@
+//! Vesper's iOS entry into Horizon.
+//!
+//! The Vesper app (Objective-C) calls `vesper_horizon_main` on the main thread, from a run loop
+//! timer, after it set the game's arguments (`_NSGetArgv`) and environment. Horizon's window
+//! (winit, patched by `prepare.py`) attaches to the running app and the main run loop runs on
+//! inside, so the call does not return while the game runs.
+//!
+//! Horizon wants a 136 MiB stack on the thread that runs the game; iOS gives the main thread
+//! 1 MiB. So the main thread moves onto a stack mapped here first, with a guard page below it.
+
+use std::ffi::c_void;
+
+/// The marker Horizon finds in the binary that runs the game (horizon-game's `main.rs` keeps it).
+#[used]
+static GAME_IDENTITY: [u8; horizon_game::GAME_IDENTITY.len()] = horizon_game::GAME_IDENTITY;
+
+const STACK_BYTES: usize =
+    horizon_guest_stack::GUEST_STACK_BYTES + 2 * horizon_guest_stack::HOST_HEADROOM;
+
+extern "C" fn run_game(_: *mut c_void) {
+    // A panic must not unwind out through the stack switch below.
+    let ended = std::panic::catch_unwind(|| {
+        std::hint::black_box(&GAME_IDENTITY);
+        horizon_game::main();
+    });
+    if ended.is_err() {
+        eprintln!("Horizon: the game panicked");
+        std::process::abort();
+    }
+}
+
+/// Runs the game. Returns only if it could not start (1) or if the game ended (0).
+#[unsafe(no_mangle)]
+pub extern "C" fn vesper_horizon_main() -> i32 {
+    // SAFETY: sysconf has no preconditions.
+    let page = unsafe { libc::sysconf(libc::_SC_PAGESIZE) }.max(16384) as usize;
+    let size = STACK_BYTES + page;
+    // SAFETY: a fresh anonymous private mapping; nothing else refers to it.
+    let base = unsafe {
+        libc::mmap(
+            std::ptr::null_mut(),
+            size,
+            libc::PROT_READ | libc::PROT_WRITE,
+            libc::MAP_PRIVATE | libc::MAP_ANON,
+            -1,
+            0,
+        )
+    };
+    if base == libc::MAP_FAILED {
+        eprintln!("Horizon: could not map the game's stack");
+        return 1;
+    }
+    // SAFETY: the lowest page of the mapping above becomes the guard.
+    if unsafe { libc::mprotect(base, page, libc::PROT_NONE) } != 0 {
+        eprintln!("Horizon: could not guard the game's stack");
+        return 1;
+    }
+    let top = (base as usize + size) & !15;
+    // SAFETY: switches sp to the top of the mapping (16-byte aligned, AAPCS64), calls run_game
+    // there with x0 = null, and puts sp back from x20, which the callee preserves. The mapping
+    // is never unmapped: the game may keep pointers into its stack until the process ends.
+    unsafe {
+        std::arch::asm!(
+            "mov x20, sp",
+            "mov sp, {top}",
+            "blr {f}",
+            "mov sp, x20",
+            top = in(reg) top,
+            f = in(reg) run_game as extern "C" fn(*mut c_void),
+            in("x0") std::ptr::null_mut::<c_void>(),
+            out("x20") _,
+            clobber_abi("C"),
+        );
+    }
+    0
+}
+
+// ---------- input from Vesper's on-screen controls (VesperHorizon.m), main thread only ----------
+
+use winit::event::MouseButton;
+use winit::keyboard::KeyCode;
+use winit::platform::ios::vesper as input;
+
+/// The keys the controls press, by index; VesperHorizon.h's VesperHorizonKey has the same order.
+const KEYS: [KeyCode; 26] = [
+    KeyCode::KeyW,
+    KeyCode::KeyA,
+    KeyCode::KeyS,
+    KeyCode::KeyD,
+    KeyCode::Space,
+    KeyCode::ShiftLeft,
+    KeyCode::ControlLeft,
+    KeyCode::KeyE,
+    KeyCode::KeyQ,
+    KeyCode::Escape,
+    KeyCode::Digit1,
+    KeyCode::Digit2,
+    KeyCode::Digit3,
+    KeyCode::Digit4,
+    KeyCode::Digit5,
+    KeyCode::Digit6,
+    KeyCode::Digit7,
+    KeyCode::Digit8,
+    KeyCode::Digit9,
+    KeyCode::Enter,
+    KeyCode::KeyT,
+    KeyCode::F5,
+    KeyCode::Slash,
+    KeyCode::F3,
+    KeyCode::Tab,
+    KeyCode::Backspace,
+];
+
+#[unsafe(no_mangle)]
+pub extern "C" fn vesper_horizon_key(key: u32, pressed: bool) {
+    if let Some(&code) = KEYS.get(key as usize) {
+        input::key(code, pressed);
+    }
+}
+
+/// 0 left (attack, break), 1 right (use, place), 2 middle (pick block).
+#[unsafe(no_mangle)]
+pub extern "C" fn vesper_horizon_mouse_button(button: u32, pressed: bool) {
+    let button = match button {
+        0 => MouseButton::Left,
+        1 => MouseButton::Right,
+        _ => MouseButton::Middle,
+    };
+    input::mouse_button(button, pressed);
+}
+
+/// Looking around: raw mouse movement, in mouse counts.
+#[unsafe(no_mangle)]
+pub extern "C" fn vesper_horizon_look(dx: f64, dy: f64) {
+    input::mouse_motion(dx, dy);
+}
+
+/// The pointer in menus, in the game view's physical pixels.
+#[unsafe(no_mangle)]
+pub extern "C" fn vesper_horizon_pointer(x: f64, y: f64) {
+    input::cursor(x, y);
+}
+
+/// Lines scrolled: positive is up (the hotbar's previous slot, a list's top).
+#[unsafe(no_mangle)]
+pub extern "C" fn vesper_horizon_scroll(lines: f32) {
+    input::scroll(0.0, lines);
+}
+
+/// Text typed on the on-screen keyboard (UTF-8, NUL-terminated): world names, server addresses, chat.
+#[unsafe(no_mangle)]
+pub extern "C" fn vesper_horizon_text(text: *const std::ffi::c_char) {
+    if text.is_null() {
+        return;
+    }
+    // SAFETY: the caller passes a NUL-terminated string that lives for the call.
+    let text = unsafe { std::ffi::CStr::from_ptr(text) };
+    if let Ok(text) = text.to_str() {
+        input::text(text);
+    }
+}
+
+/// Whether `signature` (a minisign signature file's text) signs `data` with `key` (a minisign
+/// public key, base64), for Horizon mod library downloads (VesperHorizonMods.m) from projects
+/// that sign their files. Anything unreadable is a failed check.
+#[unsafe(no_mangle)]
+pub extern "C" fn vesper_minisign_verify(
+    data: *const u8,
+    len: usize,
+    key: *const std::ffi::c_char,
+    signature: *const std::ffi::c_char,
+) -> bool {
+    if data.is_null() || key.is_null() || signature.is_null() {
+        return false;
+    }
+    // SAFETY: the caller passes `len` readable bytes and two NUL-terminated strings, all live
+    // for the call.
+    let (data, key, signature) = unsafe {
+        (
+            std::slice::from_raw_parts(data, len),
+            std::ffi::CStr::from_ptr(key),
+            std::ffi::CStr::from_ptr(signature),
+        )
+    };
+    minisign_ok(data, key.to_str().unwrap_or(""), signature.to_str().unwrap_or(""))
+}
+
+fn minisign_ok(data: &[u8], key: &str, signature: &str) -> bool {
+    let Ok(key) = minisign_verify::PublicKey::from_base64(key.trim()) else {
+        return false;
+    };
+    let Ok(signature) = minisign_verify::Signature::decode(signature) else {
+        return false;
+    };
+    key.verify(data, &signature, true).is_ok()
+}
+
+/// What the crosshair is on, 0 nothing, 1 a block, 2 an entity (vesper-target, set by Horizon
+/// each client tick), for a tap to hit or use.
+#[unsafe(no_mangle)]
+pub extern "C" fn vesper_horizon_target() -> u8 {
+    vesper_target::get()
+}
+
+/// Whether a text box has focus (so the keyboard may be shown again after Return hid it).
+#[unsafe(no_mangle)]
+pub extern "C" fn vesper_horizon_text_focused() -> bool {
+    input::ime_allowed()
+}
+
+/// The focused text box in the game view's physical pixels, into `out` (x, y, width, height);
+/// false when no box has focus or the game hasn't said where it is.
+#[unsafe(no_mangle)]
+pub extern "C" fn vesper_horizon_text_area(out: *mut f64) -> bool {
+    let Some(area) = input::ime_area() else { return false };
+    if out.is_null() {
+        return false;
+    }
+    // SAFETY: the caller passes room for four doubles.
+    unsafe { std::ptr::copy_nonoverlapping(area.as_ptr(), out, 4) };
+    true
+}
+
+/// Whether the game holds the pointer (playing) rather than showing a menu.
+#[unsafe(no_mangle)]
+pub extern "C" fn vesper_horizon_captured() -> bool {
+    input::captured()
+}

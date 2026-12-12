@@ -1,0 +1,499 @@
+"""Readies a Horizon checkout for Vesper's iOS build. Run it from the checkout:
+
+    python3 prepare.py WINIT_SRC
+
+WINIT_SRC is winit 0.30.13 from cargo's registry (after `cargo fetch`). The script
+1. keeps Horizon's desktop-only code off iOS,
+2. lets the main thread pass the guest stack check (Vesper gives it the stack itself),
+3. copies winit into third_party/winit with two iOS changes and patches the workspace to it,
+4. adds Vesper's static library crate (vesper-horizon) to the workspace.
+Each step is skipped when the checkout already has it, so it works across Horizon versions.
+"""
+import os
+import shutil
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def edit(path, fn):
+    s = open(path, encoding='utf-8').read()
+    t = fn(s)
+    if t == s:
+        print('unchanged:', path)
+        return
+    open(path, 'w', encoding='utf-8', newline='\n').write(t)
+    print('edited:', path)
+
+
+def rep(s, a, b):
+    """Replace a with b once; fine if b is already there."""
+    if a not in s:
+        assert b in s, 'not found: ' + a[:100]
+        return s
+    return s.replace(a, b, 1)
+
+
+# ---------- 1. Horizon's desktop-only code ----------
+
+# horizon-hdr: Vulkan HDR calls exist on no Apple platform (wgpu has no Vulkan backend there).
+# The functions stay on iOS as stubs, so callers gated only on "not macOS" still build.
+def hdr_lib(s):
+    if 'iOS: no Vulkan' in s:
+        return s
+    s = s.replace('#[cfg(not(target_os = "macos"))]', '#[cfg(not(target_vendor = "apple"))]')
+    s = s.replace('#[cfg(all(test, not(target_os = "macos")))]', '#[cfg(all(test, not(target_vendor = "apple")))]')
+    s = rep(s, '    #[cfg(target_os = "macos")]\n    let _ = (device, surface, peak, black);',
+            '    #[cfg(target_vendor = "apple")]\n    let _ = (device, surface, peak, black);')
+    s += '''
+/// iOS: no Vulkan, so wgpu opens the device itself.
+#[cfg(all(target_vendor = "apple", not(target_os = "macos")))]
+pub fn open_vulkan_device(
+    _adapter: &wgpu::Adapter,
+    _desc: &wgpu::DeviceDescriptor<'_>,
+) -> Option<Result<(wgpu::Device, wgpu::Queue), wgpu::RequestDeviceError>> {
+    None
+}
+
+/// iOS: not a Vulkan adapter.
+#[cfg(all(target_vendor = "apple", not(target_os = "macos")))]
+pub fn vulkan_multi_draw_limit(_adapter: &wgpu::Adapter) -> Option<u32> {
+    None
+}
+'''
+    return s
+
+
+edit('crates/horizon-hdr/src/lib.rs', hdr_lib)
+edit('crates/horizon-hdr/Cargo.toml', lambda s: rep(
+    s, "[target.'cfg(not(target_os = \"macos\"))'.dependencies]",
+    "[target.'cfg(not(target_vendor = \"apple\"))'.dependencies]"))
+
+# What the crosshair is on, each client tick, for Vesper's touch controls: a tap attacks a mob
+# and uses or places on a block, as on phone Minecraft. vesper_horizon_set_target is in
+# crates/vesper-target, which vesper-horizon reads (horizon-client forbids unsafe code).
+edit('crates/horizon-client/src/game/runtime/client_tick_steps.rs', lambda s: rep(s, '''                self.tick_fov();
+            }
+            self.tick_win_screen()?;
+''', '''                self.tick_fov();
+            }
+            // Vesper: what the crosshair is on, for the touch controls.
+            #[cfg(target_os = "ios")]
+            vesper_target::set(match self.crosshair_target() {
+                Some(mod_api::CrosshairTarget::Entity { .. }) => vesper_target::ENTITY,
+                Some(_) => vesper_target::BLOCK,
+                None => vesper_target::NOTHING,
+            });
+            self.tick_win_screen()?;
+'''))
+edit('crates/horizon-client/Cargo.toml', lambda s: s if 'vesper-target' in s else
+     s + '\n[target.\'cfg(target_os = "ios")\'.dependencies]\nvesper-target = { path = "../vesper-target" }\n')
+
+# horizon-client-input: arboard has no iOS backend (on iOS it picks its Linux one and pulls in Wayland).
+edit('crates/horizon-client-input/Cargo.toml', lambda s: rep(
+    s, "[target.'cfg(not(target_os = \"android\"))'.dependencies]\narboard",
+    "[target.'cfg(not(any(target_os = \"android\", target_os = \"ios\")))'.dependencies]\narboard"))
+edit('crates/horizon-client-input/src/clipboard.rs', lambda s: s if 'target_os = "ios"' in s else (
+    s.replace('#[cfg(target_os = "android")]', '#[cfg(any(target_os = "android", target_os = "ios"))]')
+     .replace('#[cfg(not(target_os = "android"))]', '#[cfg(not(any(target_os = "android", target_os = "ios")))]')))
+
+
+# horizon-dualsense: the Xbox/DualShock HID helpers use hidapi, which iOS lacks
+# (newer Horizon already keeps them off iOS).
+def xbox(s):
+    if 'target_os = "ios"' in s:
+        return s
+    s = rep(s, '#[cfg(not(windows))]\nfn write_bluetooth(', '#[cfg(not(any(windows, target_os = "ios")))]\nfn write_bluetooth(')
+    s = rep(s, '\nfn log_open(', '\n#[cfg(not(target_os = "ios"))]\nfn log_open(')
+    s = rep(s, '\nfn is_sonys_dualshock(', '\n#[cfg(not(target_os = "ios"))]\nfn is_sonys_dualshock(')
+    return s
+
+
+if os.path.exists('crates/horizon-dualsense/src/xbox/device.rs'):
+    edit('crates/horizon-dualsense/src/xbox/device.rs', xbox)
+
+
+# ---------- 2. The guest stack on iOS's main thread ----------
+# iOS gives the main thread 1 MiB, and an app can't link a bigger one. Vesper's library
+# (vesper-horizon) moves the main thread onto a mapped stack of the full size before the
+# game starts, which libpthread doesn't know about: so the main thread isn't measured.
+def guest_stack(s):
+    if 'Vesper: the main thread' in s:
+        return s
+    return rep(
+        s,
+        '    #[cfg(target_vendor = "apple")]\n    {\n        // SAFETY: pthread_self names the live calling thread.\n',
+        '    // Vesper: the main thread runs on the stack vesper-horizon mapped for it.\n'
+        '    #[cfg(target_os = "ios")]\n'
+        '    // SAFETY: pthread_main_np only reads the calling thread\'s identity.\n'
+        '    if unsafe { libc::pthread_main_np() } != 0 {\n'
+        '        return Ok(());\n'
+        '    }\n'
+        '    #[cfg(target_vendor = "apple")]\n    {\n        // SAFETY: pthread_self names the live calling thread.\n')
+
+
+edit('crates/horizon-guest-stack/src/lib.rs', guest_stack)
+
+
+# horizon-mod-package: the launcher's holder exists only on desktops; with none, a game started
+# by itself leases nothing (older Horizon called the holder here on every OS).
+HOLDER = 'all(feature = "runtime-process", any(target_os = "linux", target_os = "macos", windows))'
+
+
+def leases(s):
+    a = '    let units = crate::holder::lease_paths(executable, selection, data, directory)?;\n'
+    if a not in s or 'Vesper: no holder' in s:
+        return s
+    return s.replace(a, '    #[cfg(not(' + HOLDER + '))]\n'
+                        '    let units: Vec<(std::path::PathBuf, ())> = {\n'
+                        '        // Vesper: no holder off the desktops, so nothing to lease.\n'
+                        '        let _ = (executable, selection, data, directory);\n'
+                        '        Vec::new()\n'
+                        '    };\n'
+                        '    #[cfg(' + HOLDER + ')]\n' + a, 1)
+
+
+if os.path.exists('crates/horizon-mod-package/src/runtime_leases.rs'):
+    edit('crates/horizon-mod-package/src/runtime_leases.rs', leases)
+
+
+# horizon-client and horizon-game: older Horizon enters and acquires the holder on every OS;
+# newer Horizon does it only on the desktops, as here.
+DESKTOP = '#[cfg(any(target_os = "linux", target_os = "macos", windows))]'
+
+
+def entry(s):
+    s = rep(s, '    horizon_mod_package::holder::enter();\n',
+            '    ' + DESKTOP + '\n    horizon_mod_package::holder::enter();\n')
+    s = rep(s, '    let capture = horizon_mod_package::holder::acquire(&launch);\n',
+            '    ' + DESKTOP + '\n    let capture = horizon_mod_package::holder::acquire(&launch);\n'
+            '    #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]\n    let capture = None;\n')
+    return s
+
+
+def game_lib(s):
+    return rep(s, '    let startup = horizon_client::entry::prepare();\n    std::hint::black_box(&horizon_mod_package::holder::CAPABILITY);\n',
+               '    let startup = horizon_client::entry::prepare();\n    ' + DESKTOP + '\n    std::hint::black_box(&horizon_mod_package::holder::CAPABILITY);\n')
+
+
+edit('crates/horizon-client/src/entry.rs', entry)
+edit('crates/horizon-game/src/lib.rs', game_lib)
+
+
+# ---------- 3. winit, attached to Vesper's running app ----------
+def vendor_winit(src):
+    dst = 'third_party/winit'
+    if os.path.exists(dst):
+        shutil.rmtree(dst)
+    shutil.copytree(src, dst)
+    ios = dst + '/src/platform_impl/ios'
+
+    # run_app: winit starts UIKit itself (UIApplicationMain). Vesper already runs UIKit, so the
+    # loop attaches to it: launch is over, the app is active, and the main run loop runs on
+    # here (run_app never returns on iOS, attached or not).
+    def event_loop(s):
+        s = rep(s, '''        assert!(
+            application.is_none(),
+            "\\
+                `EventLoop` cannot be `run` after a call to `UIApplicationMain` on iOS\\nNote: \\
+             `EventLoop::run_app` calls `UIApplicationMain` on iOS",
+        );
+''', '''        // Vesper: an app that already runs UIKit hosts the loop.
+        let attached = application.is_some();
+''')
+        s = rep(s, '''        app_state::will_launch(self.mtm, handler);
+''', '''        app_state::will_launch(self.mtm, handler);
+
+        if attached {
+            app_state::did_finish_launching(self.mtm);
+            app_state::handle_nonuser_event(self.mtm, EventWrapper::StaticEvent(Event::Resumed));
+            loop {
+                unsafe { core_foundation::runloop::CFRunLoopRun() };
+            }
+        }
+''')
+        return s
+
+    edit(ios + '/event_loop.rs', event_loop)
+
+    # Windows: in an app with scenes (Vesper's), a window shows only in a scene.
+    def window(s):
+        return rep(s, '''        let this: Retained<Self> = unsafe { msg_send_id![mtm.alloc(), initWithFrame: frame] };
+''', '''        let this: Retained<Self> = unsafe { msg_send_id![mtm.alloc(), initWithFrame: frame] };
+
+        // Vesper: put the window in the app's scene.
+        unsafe {
+            let app: Option<Retained<UIApplication>> =
+                msg_send_id![UIApplication::class(), sharedApplication];
+            if let Some(app) = app {
+                let scenes: Retained<AnyObject> = msg_send_id![&app, connectedScenes];
+                let scene: Option<Retained<AnyObject>> = msg_send_id![&scenes, anyObject];
+                if let Some(scene) = scene {
+                    let is_window_scene: bool =
+                        msg_send![&scene, isKindOfClass: class!(UIWindowScene)];
+                    if is_window_scene {
+                        let _: () = msg_send![&this, setWindowScene: &*scene];
+                    }
+                }
+            }
+        }
+''')
+
+    edit(ios + '/window.rs', window)
+
+    # The on-screen controls (winit-vesper.rs) drive the newest window; the pointer "captures"
+    # (Horizon reads mouse look only while it is), and warps are accepted and ignored.
+    def window_input(s):
+        s = rep(s, '''        let window = WinitUIWindow::new(mtm, &window_attributes, frame, &view_controller);
+''', '''        let window = WinitUIWindow::new(mtm, &window_attributes, frame, &view_controller);
+        super::vesper::set_window(window.id());
+''')
+        s = rep(s, '''    pub fn set_cursor_position(&self, _position: Position) -> Result<(), ExternalError> {
+        Err(ExternalError::NotSupported(NotSupportedError::new()))
+    }''', '''    pub fn set_cursor_position(&self, _position: Position) -> Result<(), ExternalError> {
+        Ok(()) // Vesper: no pointer to move
+    }''')
+        s = rep(s, '''    pub fn set_cursor_grab(&self, _: CursorGrabMode) -> Result<(), ExternalError> {
+        Err(ExternalError::NotSupported(NotSupportedError::new()))
+    }''', '''    pub fn set_cursor_grab(&self, mode: CursorGrabMode) -> Result<(), ExternalError> {
+        // Vesper: the touch controls are the captured pointer; they read whether it is.
+        super::vesper::set_captured(!matches!(mode, CursorGrabMode::None));
+        Ok(())
+    }''')
+        return s
+
+    edit(ios + '/window.rs', window_input)
+
+    # The game fills the screen: a phone has no desktop-sized window, so the size Horizon asks
+    # for is ignored (it left Vesper's own screen showing beside the game).
+    edit(ios + '/window.rs', lambda s: rep(s, '''        let frame = match window_attributes.inner_size {
+            Some(dim) => {
+                let scale_factor = screen.scale();
+                let size = dim.to_logical::<f64>(scale_factor as f64);
+                CGRect {
+                    origin: screen_bounds.origin,
+                    size: CGSize { width: size.width as _, height: size.height as _ },
+                }
+            },
+            None => screen_bounds,
+        };
+''', '''        // Vesper: always the whole screen.
+        let frame = screen_bounds;
+'''))
+
+    # The game's size is the whole screen. winit gives the safe area (the screen less the status
+    # bar, or an iPhone's rounded corners and camera), so the game drew a smaller picture that
+    # iOS stretched over the screen.
+    edit(ios + '/window.rs', lambda s: rep(s, '''    pub fn inner_size(&self) -> PhysicalSize<u32> {
+        let scale_factor = self.scale_factor();
+        let safe_area = self.safe_area_screen_space();
+        let size = LogicalSize {
+            width: safe_area.size.width as f64,
+            height: safe_area.size.height as f64,
+        };
+''', '''    pub fn inner_size(&self) -> PhysicalSize<u32> {
+        let scale_factor = self.scale_factor();
+        // Vesper: the whole screen, not the safe area (the game fills the screen).
+        let safe_area = self.screen_frame();
+        let size = LogicalSize {
+            width: safe_area.size.width as f64,
+            height: safe_area.size.height as f64,
+        };
+'''))
+
+    # No status bar or home indicator over the game; the edges keep their first swipe for the
+    # game (a second swipe goes home).
+    edit(ios + '/view_controller.rs', lambda s: rep(s, '''        this.set_prefers_status_bar_hidden(
+            window_attributes.platform_specific.prefers_status_bar_hidden,
+        );
+''', '''        // Vesper: a full-screen game.
+        let _ = window_attributes.platform_specific.prefers_status_bar_hidden;
+        this.set_prefers_status_bar_hidden(true);
+''').replace('''        this.set_prefers_home_indicator_auto_hidden(
+            window_attributes.platform_specific.prefers_home_indicator_hidden,
+        );
+''', '''        let _ = window_attributes.platform_specific.prefers_home_indicator_hidden;
+        this.set_prefers_home_indicator_auto_hidden(true);
+'''))
+
+    # Return on the iOS keyboard is the Enter key (sends chat, confirms a text box); winit sent
+    # it as the character "\n", which the game ignored.
+    edit(ios + '/view.rs', lambda s: rep(s, '''            text.to_string().chars().flat_map(|c| {
+                let text = smol_str::SmolStr::from_iter([c]);
+                // Emit both press and release events
+                [ElementState::Pressed, ElementState::Released].map(|state| {
+                    EventWrapper::StaticEvent(Event::WindowEvent {
+                        window_id,
+                        event: WindowEvent::KeyboardInput {
+                            event: KeyEvent {
+                                text: if state == ElementState::Pressed {
+                                    Some(text.clone())
+                                } else {
+                                    None
+                                },
+                                state,
+                                location: KeyLocation::Standard,
+                                repeat: false,
+                                logical_key: Key::Character(text.clone()),
+                                physical_key: PhysicalKey::Unidentified(
+                                    NativeKeyCode::Unidentified,
+                                ),
+''', '''            text.to_string().chars().flat_map(|c| {
+                // Vesper: Return is the Enter key.
+                let enter = c == '\\n' || c == '\\r';
+                let text = smol_str::SmolStr::from_iter([if enter { '\\r' } else { c }]);
+                // Emit both press and release events
+                [ElementState::Pressed, ElementState::Released].map(|state| {
+                    EventWrapper::StaticEvent(Event::WindowEvent {
+                        window_id,
+                        event: WindowEvent::KeyboardInput {
+                            event: KeyEvent {
+                                text: if state == ElementState::Pressed {
+                                    Some(text.clone())
+                                } else {
+                                    None
+                                },
+                                state,
+                                location: KeyLocation::Standard,
+                                repeat: false,
+                                logical_key: if enter {
+                                    Key::Named(NamedKey::Enter)
+                                } else {
+                                    Key::Character(text.clone())
+                                },
+                                physical_key: if enter {
+                                    PhysicalKey::Code(KeyCode::Enter)
+                                } else {
+                                    PhysicalKey::Unidentified(NativeKeyCode::Unidentified)
+                                },
+'''))
+
+    # The keyboard: winit shows it while the game has a text box focused, and Vesper hides it on
+    # Return and shows it again on a tap in that box (VesperHorizonControls.m), so it records
+    # both here. winit ignored where the box is on iOS.
+    edit(ios + '/window.rs', lambda s: rep(rep(s, '''    pub fn set_ime_cursor_area(&self, _position: Position, _size: Size) {
+        warn!("`Window::set_ime_cursor_area` is ignored on iOS")
+    }
+''', '''    pub fn set_ime_cursor_area(&self, position: Position, size: Size) {
+        // Vesper: where the focused text box is, for the on-screen controls.
+        let scale = self.scale_factor();
+        let p = position.to_physical::<f64>(scale);
+        let s = size.to_physical::<f64>(scale);
+        super::vesper::set_ime_area(p.x, p.y, s.width, s.height);
+    }
+'''), '''    pub fn set_ime_allowed(&self, allowed: bool) {
+        if allowed {''', '''    pub fn set_ime_allowed(&self, allowed: bool) {
+        super::vesper::set_ime_allowed(allowed); // Vesper
+        if allowed {'''))
+
+    # Return also puts the keyboard away: a search box (the creative inventory's, the recipe
+    # book's) keeps the focus, and with it the keyboard over the screen.
+    edit(ios + '/view.rs', lambda s: rep(rep(s, '''    fn handle_insert_text(&self, text: &NSString) {
+''', '''    fn handle_insert_text(&self, text: &NSString) {
+        // Vesper: Return puts the keyboard away (after the Enter below).
+        let hide = text.to_string().contains(['\\n', '\\r']);
+'''), '''        );
+    }
+
+    fn handle_delete_backward(&self) {''', '''        );
+        if hide {
+            unsafe { self.resignFirstResponder() };
+        }
+    }
+
+    fn handle_delete_backward(&self) {'''))
+
+    # Landscape only, like Minecraft on a phone: winit's default also allows portrait.
+    edit(dst + '/src/platform/ios.rs', lambda s: rep(s, '''    #[default]
+    LandscapeAndPortrait,
+
+    Landscape,
+''', '''    LandscapeAndPortrait,
+
+    // Vesper: the game is landscape only.
+    #[default]
+    Landscape,
+'''))
+    shutil.copyfile(os.path.join(HERE, 'winit-vesper.rs'), ios + '/vesper.rs')
+    edit(dst + '/src/platform/ios.rs', lambda s: s if 'platform_impl::vesper' in s else
+         s + '\n/// Vesper: input from the app\'s on-screen controls.\npub use crate::platform_impl::vesper;\n')
+
+    # Horizon uses the unmodified key and scan codes, which winit has only on desktops.
+    # iOS: the unmodified key is the logical key, and there are no scan codes.
+    def platform_mod(s):
+        s = rep(s, '    orbital_platform,\n    docsrs\n))]\npub mod modifier_supplement;',
+                '    orbital_platform,\n    ios_platform,\n    docsrs\n))]\npub mod modifier_supplement;')
+        s = rep(s, '#[cfg(any(windows_platform, macos_platform, x11_platform, wayland_platform, docsrs))]\npub mod scancode;',
+                '#[cfg(any(windows_platform, macos_platform, x11_platform, wayland_platform, ios_platform, docsrs))]\npub mod scancode;')
+        return s
+
+    edit(dst + '/src/platform/mod.rs', platform_mod)
+
+    def modifier_supplement(s):
+        s = rep(s, '''    fn text_with_all_modifiers(&self) -> Option<&str> {
+        self.platform_specific.text_with_all_modifiers.as_ref().map(|s| s.as_str())
+    }''', '''    fn text_with_all_modifiers(&self) -> Option<&str> {
+        #[cfg(target_os = "ios")]
+        return self.text.as_ref().map(|s| s.as_str());
+        #[cfg(not(target_os = "ios"))]
+        self.platform_specific.text_with_all_modifiers.as_ref().map(|s| s.as_str())
+    }''')
+        s = rep(s, '''    fn key_without_modifiers(&self) -> Key {
+        self.platform_specific.key_without_modifiers.clone()
+    }''', '''    fn key_without_modifiers(&self) -> Key {
+        #[cfg(target_os = "ios")]
+        return self.logical_key.clone();
+        #[cfg(not(target_os = "ios"))]
+        self.platform_specific.key_without_modifiers.clone()
+    }''')
+        return s
+
+    edit(dst + '/src/platform/modifier_supplement.rs', modifier_supplement)
+
+    def ios_mod(s):
+        if 'physicalkey_to_scancode' in s:
+            return s
+        return s + '''
+// Vesper: the on-screen controls' input (vesper.rs).
+pub mod vesper;
+// Vesper: iOS reports no scan codes.
+pub(crate) fn physicalkey_to_scancode(_key: crate::keyboard::PhysicalKey) -> Option<u32> {
+    None
+}
+
+pub(crate) fn scancode_to_physicalkey(_scancode: u32) -> crate::keyboard::PhysicalKey {
+    crate::keyboard::PhysicalKey::Unidentified(crate::keyboard::NativeKeyCode::Unidentified)
+}
+'''
+
+    edit(ios + '/mod.rs', ios_mod)
+
+    # A crates.io package's Cargo.toml was normalized on publish and is fine as a path crate;
+    # its .cargo_vcs_info.json and Cargo.toml.orig are harmless.
+
+
+vendor_winit(sys.argv[1])
+
+
+def workspace(s):
+    s = rep(s, '[patch.crates-io]\n',
+            '[patch.crates-io]\n# Vesper: winit attached to an app that already runs UIKit (iOS).\n'
+            'winit = { path = "third_party/winit" }\n')
+    s = rep(s, '[workspace]\nexclude = [', '[workspace]\nexclude = ["third_party/winit", ')
+    s = rep(s, 'members = [\n', 'members = [\n    "crates/vesper-horizon",\n    "crates/vesper-target",\n')
+    return s
+
+
+edit('Cargo.toml', workspace)
+
+# ---------- 4. Vesper's static library ----------
+dst = 'crates/vesper-horizon'
+if os.path.exists(dst):
+    shutil.rmtree(dst)
+shutil.copytree(os.path.join(HERE, 'vesper-horizon'), dst)
+print('copied:', dst)
+dst = 'crates/vesper-target'
+if os.path.exists(dst):
+    shutil.rmtree(dst)
+shutil.copytree(os.path.join(HERE, 'vesper-target'), dst)
+print('copied:', dst)

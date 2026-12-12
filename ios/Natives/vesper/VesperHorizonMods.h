@@ -1,0 +1,30 @@
+#import <Foundation/Foundation.h>
+#import "VesperBridge.h"
+
+// Horizon's mod library (playhorizon.dev/mods, github.com/horizon-rust/horizon-mods) for Java
+// Edition on iPhone: the same library and checks as desktop Vesper (src-tauri/src/horizon_mods.rs).
+//
+// Installed here: content mods (.hmod, no code: the game reads them from game/horizon-mods),
+// resource packs (.zip, game/resourcepacks) and Horizon shader packs (.hshader, or an
+// OptiFine/Iris .zip, game/shaderpacks). Native mods (.hnmod) are Rust source compiled into the
+// game itself; the iPhone build has none yet, so they are listed but not installable.
+//
+// Every download: HTTPS from GitHub's or GitLab's release servers (or Horizon's mirror), a plain
+// file name, the size and SHA-256 the library lists, not in its list of files taken down, and,
+// for a project with a signing key, a minisign signature that verifies with that key.
+@interface VesperHorizonMods : NSObject
+/// args: query, group ("mods", "packs" or "native"), sort ("relevance", "downloads", "stars",
+/// "updated" or "name"), category, offset. Replies {hits, total, categories}.
++ (void)search:(NSDictionary *)args reply:(VesperReply)reply;
+/// One project's details and its newest version for this game.
++ (void)project:(NSString *)projectId reply:(VesperReply)reply;
+/// Downloads, checks and installs a project's newest version (replacing an older one).
++ (void)install:(NSString *)projectId reply:(VesperReply)reply;
+/// What is installed: id, title, version, kind, icon, on (mods), update (a newer version).
++ (void)installed:(VesperReply)reply;
+/// Switches an installed mod on or off (packs are picked in the game's own menu).
++ (void)toggle:(NSString *)projectId reply:(VesperReply)reply;
++ (void)remove:(NSString *)projectId reply:(VesperReply)reply;
+/// Updates everything installed that has a newer version; replies with how many.
++ (void)updateAll:(VesperReply)reply;
+@end

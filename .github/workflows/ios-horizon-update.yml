@@ -1,0 +1,90 @@
+# Every Monday: when Horizon has published a new release (a `launcher@` tag, not a nightly) that is newer than
+# the commit Vesper for iOS pins (ios/horizon/build.sh), build the IPA on it. Only when that build succeeds,
+# with Vesper's rebrand and every iOS patch applied, is the pin moved on main. A release the patches no longer
+# fit leaves a failed run and the pin where it was.
+name: Vesper iOS Horizon update
+
+on:
+  schedule:
+    - cron: '17 9 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vesper-ios-horizon-update
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Look for a new Horizon release
+    runs-on: ubuntu-latest
+    outputs:
+      new: ${{ steps.look.outputs.new }}
+      sha: ${{ steps.look.outputs.sha }}
+      tag: ${{ steps.look.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cur=$(sed -n 's/^HORIZON_SHA="\${HORIZON_SHA:-\([0-9a-f]\{40\}\)}"$/\1/p' ios/horizon/build.sh)
+          [ -n "$cur" ] || { echo "::error::No pinned HORIZON_SHA in ios/horizon/build.sh"; exit 1; }
+          rel=$(gh api 'repos/horizon-rust/horizon/releases?per_page=50' \
+            --jq '[.[] | select(.tag_name | startswith("launcher@")) | select((.draft or .prerelease) | not)][0] | "\(.tag_name) \(.target_commitish)"')
+          tag=${rel%% *}; ref=${rel#* }
+          [ -n "$tag" ] || { echo "No launcher@ release found."; echo "new=false" >> "$GITHUB_OUTPUT"; exit 0; }
+          sha=$(gh api "repos/horizon-rust/horizon/commits/$ref" --jq .sha)
+          status=$(gh api "repos/horizon-rust/horizon/compare/$cur...$sha" --jq .status)
+          echo "Pinned: $cur. Newest release: $tag at $sha ($status)."
+          if [ "$status" != ahead ]; then
+            echo "new=false" >> "$GITHUB_OUTPUT"
+            echo "Nothing newer than the pinned commit." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          # The phone gets its game resources prepared on a PC; a new resource format needs desktop Vesper to match.
+          ver() { gh api "repos/horizon-rust/horizon/contents/crates/horizon-prepare/src/lib.rs?ref=$1" \
+            -H "Accept: application/vnd.github.raw" | sed -n 's/^pub const OUTPUT_VERSION: u32 = \([0-9]*\);/\1/p'; }
+          a=$(ver "$cur"); b=$(ver "$sha")
+          if [ "$a" != "$b" ]; then
+            echo "::warning::$tag changes Horizon's resource format ($a -> $b): resources prepared by an older desktop Vesper will not fit."
+          fi
+          { echo "new=true"; echo "sha=$sha"; echo "tag=$tag"; } >> "$GITHUB_OUTPUT"
+          echo "Building $tag ($sha)." >> "$GITHUB_STEP_SUMMARY"
+
+  build:
+    name: Build on the new release
+    needs: check
+    if: needs.check.outputs.new == 'true'
+    uses: ./.github/workflows/ios-ipa.yml
+    with:
+      horizon_sha: ${{ needs.check.outputs.sha }}
+    secrets: inherit
+
+  pin:
+    name: Pin the new release
+    needs: [check, build]
+    if: needs.check.outputs.new == 'true' && needs.build.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - env:
+          SHA: ${{ needs.check.outputs.sha }}
+          TAG: ${{ needs.check.outputs.tag }}
+        run: |
+          sed -i "s/^HORIZON_SHA=\"\${HORIZON_SHA:-[0-9a-f]\{40\}}\"$/HORIZON_SHA=\"\${HORIZON_SHA:-$SHA}\"/" ios/horizon/build.sh
+          git diff --quiet && { echo "Already pinned."; exit 0; }
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "iOS: Horizon $TAG (${SHA::7})
+
+          The Monday update built the IPA on it with every patch applied."
+          git push origin HEAD:main

@@ -1,0 +1,178 @@
+# Vesper for iOS (the ios/ folder): one unsigned .ipa (Bedrock packs, and Java Edition through Horizon, built
+# here with Rust), on a GitHub-hosted Apple-silicon macOS runner. Intel runners are not used.
+name: Vesper iOS IPA
+
+on:
+  push:
+    branches: [main, ios]
+    tags-ignore: ['**']
+    paths: ['ios/**', '.github/workflows/ios-ipa.yml']
+  pull_request:
+    paths: ['ios/**', '.github/workflows/ios-ipa.yml']
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: 'Apple silicon macOS runner (arm64 only; Intel runners are not used)'
+        required: false
+        default: macos-15
+        type: choice
+        options: [macos-15, macos-26, macos-latest]
+      horizon_profile:
+        description: "Horizon's Cargo profile: fast (quick builds, the default) or release (thin LTO, one codegen unit: smaller and faster, much slower to build)"
+        required: false
+        default: fast
+        type: choice
+        options: [fast, release]
+  # The Monday Horizon update (ios-horizon-update.yml) builds a newer Horizon commit through this.
+  workflow_call:
+    inputs:
+      horizon_sha:
+        description: 'The Horizon commit to build instead of the one ios/horizon/build.sh pins'
+        required: false
+        default: ''
+        type: string
+
+concurrency:
+  group: vesper-ios-ipa-${{ github.ref }}-${{ inputs.runner || 'macos-15' }}-${{ inputs.horizon_profile || 'fast' }}-${{ inputs.horizon_sha || 'pinned' }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build unsigned IPA
+    runs-on: ${{ inputs.runner || 'macos-15' }}
+    timeout-minutes: 150
+    defaults:
+      run:
+        working-directory: ios
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Use the newest Xcode (iOS 26 SDK for the Liquid Glass tab bar)
+        run: |
+          XC=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1 || true)
+          if [ -n "$XC" ]; then sudo xcode-select -s "$XC/Contents/Developer"; fi
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+
+      - name: Install build tools
+        env:
+          LDID_TAG: v2.1.5-procursus8
+        run: |
+          # Prebuilt ldid from Procursus (Homebrew would build it and openssl from source)
+          case "$(uname -m)" in arm64) LDID_ARCH=arm64 ;; *) LDID_ARCH=x86_64 ;; esac
+          mkdir -p "$RUNNER_TEMP/bin"
+          curl -fsSL -o "$RUNNER_TEMP/bin/ldid" "https://github.com/ProcursusTeam/ldid/releases/download/$LDID_TAG/ldid_macosx_$LDID_ARCH"
+          chmod +x "$RUNNER_TEMP/bin/ldid"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          cmake --version
+
+      - name: Rust for iOS
+        run: |
+          rustup update stable --no-self-update
+          rustup default stable
+          rustup target add aarch64-apple-ios
+          rustc --version
+
+      # Restored from the newest earlier run and saved even when the build fails, so a failed
+      # run's compiled crates still speed up the next one.
+      - name: Restore Horizon's build cache
+        id: horizon-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            ios/build/horizon-src/target
+          key: horizon-ios-${{ github.run_id }}
+          restore-keys: horizon-ios-
+
+      - name: Build Horizon (Java Edition)
+        env:
+          HORIZON_PROFILE: ${{ inputs.horizon_profile || 'fast' }}
+          HORIZON_SHA: ${{ inputs.horizon_sha || '' }}
+        run: |
+          make horizon
+          ls -la build/horizon
+
+      - name: Save Horizon's build cache
+        if: always() && steps.horizon-cache.outcome == 'success'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            ios/build/horizon-src/target
+          key: horizon-ios-${{ github.run_id }}
+
+      - name: CurseForge API key
+        env:
+          CF_KEY_SECRET: ${{ secrets.CURSEFORGE_API_KEY }}
+        run: |
+          # The repo secret wins; otherwise use the key Vesper desktop ships in its public source.
+          key="$CF_KEY_SECRET"
+          if [ -z "$key" ]; then
+            src=$(curl -fsSL https://raw.githubusercontent.com/Vesper-CO/vesper/main/src-tauri/src/curseforge.rs || true)
+            key=$(printf '%s\n' "$src" | sed -n 's/.*const API_KEY: &str = "\([^"]*\)".*/\1/p' | head -n 1)
+          fi
+          if [ -n "$key" ]; then
+            echo "::add-mask::$key"
+            esc=$(printf '%s' "$key" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')
+            printf '#define VESPER_CF_KEY "%s"\n' "$esc" > Natives/vesper/VesperSecrets.h
+            echo "CurseForge key: set (${#key} characters)"
+          else
+            echo "::warning::No CurseForge key: Bedrock search will not work in this build."
+          fi
+
+      - name: Build
+        run: |
+          make package
+          ls -la artifacts
+
+      - name: Check the bundle
+        run: |
+          rm -f Natives/vesper/VesperSecrets.h
+          APP=artifacts/Payload/Vesper.app
+          test -f "$APP/vesper-ui/index.html"
+          test -f "$APP/vesper-ui/bridge.js"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' -c 'Print :CFBundleDisplayName' "$APP/Info.plist"
+          test -x "$APP/Vesper"
+          test -d "$APP/Frameworks/UnzipKit.framework"
+          nm "$APP/Vesper" | grep -q vesper_horizon_main && echo "Horizon: linked"
+          du -sh "$APP"
+          # Size report (for comparing Horizon profiles): the executable as shipped, and what
+          # stripping local symbols would save (measured on a copy; the shipped one is untouched).
+          ls -l "$APP/Vesper" | awk '{printf "Size: executable %.1f MB\n", $5/1048576}'
+          cp "$APP/Vesper" "$RUNNER_TEMP/Vesper-stripped" && strip -x "$RUNNER_TEMP/Vesper-stripped" 2>/dev/null \
+            && ls -l "$RUNNER_TEMP/Vesper-stripped" | awk '{printf "Size: executable after strip -x %.1f MB\n", $5/1048576}'
+          ls -l build/horizon/libvesper_horizon.a 2>/dev/null | awk '{printf "Size: libvesper_horizon.a %.1f MB\n", $5/1048576}' || true
+
+      - name: Rename IPA
+        run: |
+          mkdir -p out
+          suffix=""
+          [ "${{ inputs.horizon_profile || 'fast' }}" = release ] && suffix="-release"
+          cp artifacts/xyz.playvesper.java-*-ios.ipa "out/Vesper-${GITHUB_SHA::7}${suffix}.ipa"
+          ls -la out
+          ls -l out/*.ipa | awk '{printf "Size: ipa %.1f MB\n", $5/1048576}'
+
+      - name: Upload Horizon build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: horizon-build-log
+          path: |
+            ios/build/horizon/cargo.log
+            ios/build/horizon/link-flags.txt
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: vesper-ios-ipa
+          path: ios/out/*.ipa
+          if-no-files-found: error
+          retention-days: 30
