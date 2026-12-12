@@ -100,19 +100,24 @@ static CGImageRef ButtonArt(NSString *glyph, BOOL lit) {
     return image.CGImage;
 }
 
-// The joystick in the same pixel art, drawn by hand so each ring is one even pixel: the base, a
-// 16 x 16 circle (o outline, r light rim, m see-through middle), and the knob, an 8 x 8 bevelled
-// disc (h light edge, f face, s shadow).
+// The joystick in the same pixel art: clean pixel circles (a one-pixel outline in even steps, a
+// rim just inside it), the base 22 pixels across (o outline, r light rim, m see-through middle)
+// and the knob 10 (h light edge, f face, s shadow), so their pixels are the same size.
 static CGImageRef StickArt(BOOL knob) {
     static UIImage *images[2];
     if (images[knob]) return images[knob].CGImage;
     NSArray<NSString *> *rows = knob ? @[
-        @"..oooo..", @".ohhhho.", @"ohffffso", @"ohffffso", @"ohffffso", @"ohffffso", @".osssso.", @"..oooo..",
+        @"..oooooo..", @".ohhhhhho.", @"ohffffffso", @"ohffffffso", @"ohffffffso",
+        @"ohffffffso", @"ohffffffso", @"ohffffffso", @".osssssso.", @"..oooooo..",
     ] : @[
-        @".....oooooo.....", @"...oorrrrrroo...", @"..orrmmmmmmrro..", @".ormmmmmmmmmmro.",
-        @".ormmmmmmmmmmro.", @"ormmmmmmmmmmmmro", @"ormmmmmmmmmmmmro", @"ormmmmmmmmmmmmro",
-        @"ormmmmmmmmmmmmro", @"ormmmmmmmmmmmmro", @"ormmmmmmmmmmmmro", @".ormmmmmmmmmmro.",
-        @".ormmmmmmmmmmro.", @"..orrmmmmmmrro..", @"...oorrrrrroo...", @".....oooooo.....",
+        @".......oooooooo.......", @".....oorrrrrrrroo.....", @"....orrmmmmmmmmrro....",
+        @"...ormmmmmmmmmmmmro...", @"..ormmmmmmmmmmmmmmro..", @".ormmmmmmmmmmmmmmmmro.",
+        @".ormmmmmmmmmmmmmmmmro.", @"ormmmmmmmmmmmmmmmmmmro", @"ormmmmmmmmmmmmmmmmmmro",
+        @"ormmmmmmmmmmmmmmmmmmro", @"ormmmmmmmmmmmmmmmmmmro", @"ormmmmmmmmmmmmmmmmmmro",
+        @"ormmmmmmmmmmmmmmmmmmro", @"ormmmmmmmmmmmmmmmmmmro", @"ormmmmmmmmmmmmmmmmmmro",
+        @".ormmmmmmmmmmmmmmmmro.", @".ormmmmmmmmmmmmmmmmro.", @"..ormmmmmmmmmmmmmmro..",
+        @"...ormmmmmmmmmmmmro...", @"....orrmmmmmmmmrro....", @".....oorrrrrrrroo.....",
+        @".......oooooooo.......",
     ];
     NSDictionary<NSString *, UIColor *> *colors = @{
         @"o": [UIColor colorWithWhite:0 alpha:0.62], @"r": [UIColor colorWithWhite:0.85 alpha:0.42],
