@@ -5,14 +5,15 @@ launcher.
 
 - **Bedrock**: find add-ons, texture packs, Vibrant Visuals packs, maps and skins on CurseForge,
   check them, and hand them to Minecraft with the share sheet. No JIT needed.
-- **Java Edition**: being rebuilt. It will run on [Horizon](https://github.com/horizon-rust/horizon),
-  Minecraft: Java Edition rewritten in Rust, which runs as normal app code: no Java runtime, no JIT,
-  no StikDebug. Until then, the app's Java mode shows a placeholder.
+- **Java Edition** (test builds): runs on [Horizon](https://github.com/horizon-rust/horizon),
+  Minecraft: Java Edition rewritten in Rust, linked into the app as native code: no Java runtime,
+  no JIT, no StikDebug. It uses resources prepared on a computer (see [horizon/README.md](horizon/README.md)),
+  has touch controls, and plays with your Microsoft account or offline.
 
-Earlier versions (in [vesper-java](https://github.com/Vesper-CO/vesper-java)) ran Java Edition in a Java runtime, as a fork of
-[Angel Aura Amethyst (iOS)](https://github.com/AngelAuraMC/Amethyst-iOS). That needed JIT, which
-became impractical to get on current iOS, so that engine was removed. It is still in the git
-history; see [NOTICE.md](NOTICE.md).
+Earlier versions, in the since-deleted Vesper-CO/vesper-java repository, ran Java Edition in a
+Java runtime, as a fork of [Angel Aura Amethyst (iOS)](https://github.com/AngelAuraMC/Amethyst-iOS).
+That needed JIT, which became impractical to get on current iOS, so that engine was removed. See
+[NOTICE.md](NOTICE.md) for the history and credits.
 
 ## Layout
 
@@ -24,7 +25,10 @@ history; see [NOTICE.md](NOTICE.md).
 - `Natives/vesper/VesperPacks.m`: reads Bedrock packs (`.mcpack`, `.mcaddon`, `.mcworld`, ...).
 - `vesper-ui/bridge.js`: CurseForge search. The CurseForge key is written into
   `Natives/vesper/VesperSecrets.h` at build time (git-ignored), so it never reaches the page.
-- App name **Vesper**, bundle id `xyz.playvesper.java`.
+- `Natives/vesper/VesperHorizon.m`, `VesperHorizonControls.m`: starts Horizon (`horizon/`) and its touch controls.
+- `Natives/vesper/VesperAccount.m`: Microsoft sign-in (the same device-code flow as desktop Vesper);
+  the tokens stay in the Keychain and reach Horizon as a one-time `--session-file`.
+- App name **Vesper**, bundle id `xyz.playvesper.java` (kept from the earlier versions so updates install over them).
 
 ## Install (Windows + Sideloadly)
 
