@@ -17,9 +17,15 @@ on:
         default: macos-15
         type: choice
         options: [macos-15, macos-26, macos-latest]
+      horizon_profile:
+        description: "Horizon's Cargo profile: fast (quick builds, the default) or release (thin LTO, one codegen unit: smaller and faster, much slower to build)"
+        required: false
+        default: fast
+        type: choice
+        options: [fast, release]
 
 concurrency:
-  group: vesper-ios-ipa-${{ github.ref }}-${{ inputs.runner || 'macos-15' }}
+  group: vesper-ios-ipa-${{ github.ref }}-${{ inputs.runner || 'macos-15' }}-${{ inputs.horizon_profile || 'fast' }}
   cancel-in-progress: true
 
 jobs:
@@ -75,6 +81,8 @@ jobs:
           restore-keys: horizon-ios-
 
       - name: Build Horizon (Java Edition)
+        env:
+          HORIZON_PROFILE: ${{ inputs.horizon_profile || 'fast' }}
         run: |
           make horizon
           ls -la build/horizon
@@ -125,12 +133,21 @@ jobs:
           test -d "$APP/Frameworks/UnzipKit.framework"
           nm "$APP/Vesper" | grep -q vesper_horizon_main && echo "Horizon: linked"
           du -sh "$APP"
+          # Size report (for comparing Horizon profiles): the executable as shipped, and what
+          # stripping local symbols would save (measured on a copy; the shipped one is untouched).
+          ls -l "$APP/Vesper" | awk '{printf "Size: executable %.1f MB\n", $5/1048576}'
+          cp "$APP/Vesper" "$RUNNER_TEMP/Vesper-stripped" && strip -x "$RUNNER_TEMP/Vesper-stripped" 2>/dev/null \
+            && ls -l "$RUNNER_TEMP/Vesper-stripped" | awk '{printf "Size: executable after strip -x %.1f MB\n", $5/1048576}'
+          ls -l build/horizon/libvesper_horizon.a 2>/dev/null | awk '{printf "Size: libvesper_horizon.a %.1f MB\n", $5/1048576}' || true
 
       - name: Rename IPA
         run: |
           mkdir -p out
-          cp artifacts/xyz.playvesper.java-*-ios.ipa "out/Vesper-${GITHUB_SHA::7}.ipa"
+          suffix=""
+          [ "${{ inputs.horizon_profile || 'fast' }}" = release ] && suffix="-release"
+          cp artifacts/xyz.playvesper.java-*-ios.ipa "out/Vesper-${GITHUB_SHA::7}${suffix}.ipa"
           ls -la out
+          ls -l out/*.ipa | awk '{printf "Size: ipa %.1f MB\n", $5/1048576}'
 
       - name: Upload Horizon build log
         if: always()
