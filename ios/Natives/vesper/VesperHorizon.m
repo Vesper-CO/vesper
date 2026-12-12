@@ -1,4 +1,5 @@
 #import <UIKit/UIKit.h>
+#import "VesperHorizonProfiles.h"
 #import <crt_externs.h>
 #import <os/proc.h>
 #import <mach/mach.h>
@@ -53,6 +54,74 @@ static NSString *ResourcesDir(NSString *dir) {
 
 static BOOL ResourcesReady(NSString *dir) {
     return ResourcesDir(dir) != nil;
+}
+
+// ---------- settings for this device ----------
+
+// The device's memory in GB: what decides how far the game can draw without iOS ending it (an A12
+// iPad has 3 GB, recent iPhones 8).
+static double MemoryGB(void) { return NSProcessInfo.processInfo.physicalMemory / 1073741824.0; }
+
+// The game's options for this device, as options.txt lines (Horizon's names and formats). The
+// graphics preset is "custom": these are the values, not Fast or Fancy's own distances.
+static NSDictionary<NSString *, NSString *> *TunedOptions(void) {
+    double gb = MemoryGB();
+    NSMutableDictionary *o = [@{@"graphicsPreset": @"\"custom\"", @"maxFps": @"60", @"enableVsync": @"true",
+                                @"menuBackgroundBlurriness": @"2"} mutableCopy];
+    if (gb < 3.6) { // 3 GB and less: A12 iPads, iPhone XR/XS
+        [o addEntriesFromDictionary:@{@"renderDistance": @"6", @"simulationDistance": @"5", @"renderClouds": @"\"false\"",
+            @"particles": @"2", @"entityShadows": @"false", @"biomeBlendRadius": @"0", @"mipmapLevels": @"0",
+            @"entityDistanceScaling": @"0.75", @"ao": @"false", @"cutoutLeaves": @"false", @"weatherRadius": @"3",
+            @"cloudRange": @"32", @"prioritizeChunkUpdates": @"0", @"menuBackgroundBlurriness": @"0"}];
+    } else if (gb < 6.5) { // 4 to 6 GB
+        [o addEntriesFromDictionary:@{@"renderDistance": @"8", @"simulationDistance": @"6", @"renderClouds": @"\"fast\"",
+            @"particles": @"1", @"entityShadows": @"false", @"biomeBlendRadius": @"1", @"mipmapLevels": @"2",
+            @"entityDistanceScaling": @"0.75", @"ao": @"true", @"weatherRadius": @"5", @"cloudRange": @"32"}];
+    } else { // 8 GB and more
+        [o addEntriesFromDictionary:@{@"renderDistance": @"12", @"simulationDistance": @"8", @"renderClouds": @"\"fast\"",
+            @"particles": @"0", @"entityShadows": @"true", @"biomeBlendRadius": @"2", @"mipmapLevels": @"4",
+            @"entityDistanceScaling": @"1.0", @"ao": @"true", @"weatherRadius": @"10", @"cloudRange": @"64"}];
+    }
+    return o;
+}
+
+// Writes the tuned options into gameDir/options.txt: a new file (stamped with the data version
+// Horizon f1bb66f writes, so it isn't "upgraded"), or, with `force`, over those keys of an
+// existing one, keeping everything else (keys, sounds, packs). Returns an error or nil.
+static NSString *TuneOptions(NSString *gameDir, BOOL force) {
+    NSString *path = [gameDir stringByAppendingPathComponent:@"options.txt"];
+    NSString *text = [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:nil];
+    if (text && !force) return nil;
+    NSMutableDictionary *want = [TunedOptions() mutableCopy];
+    NSMutableArray *lines = [NSMutableArray array];
+    if (!text) [lines addObject:@"version:5023"];
+    for (NSString *line in [text ?: @"" componentsSeparatedByCharactersInSet:NSCharacterSet.newlineCharacterSet]) {
+        if (!line.length) continue;
+        NSRange colon = [line rangeOfString:@":"];
+        NSString *key = colon.location == NSNotFound ? nil : [line substringToIndex:colon.location];
+        if (key && want[key]) {
+            [lines addObject:[NSString stringWithFormat:@"%@:%@", key, want[key]]];
+            [want removeObjectForKey:key];
+        } else {
+            [lines addObject:line];
+        }
+    }
+    for (NSString *key in [want.allKeys sortedArrayUsingSelector:@selector(compare:)]) {
+        [lines addObject:[NSString stringWithFormat:@"%@:%@", key, want[key]]];
+    }
+    [NSFileManager.defaultManager createDirectoryAtPath:gameDir withIntermediateDirectories:YES attributes:nil error:nil];
+    NSError *err;
+    NSString *out = [[lines componentsJoinedByString:@"\n"] stringByAppendingString:@"\n"];
+    if (![out writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:&err]) return err.localizedDescription;
+    return nil;
+}
+
+NSString *VesperHorizonTuneSettings(void) {
+    if (started && !ended) return @"The game is running. Change its settings in Options.";
+    NSString *error = TuneOptions(VesperHorizonGameDir(), YES);
+    if (error) return error;
+    double gb = MemoryGB();
+    return [NSString stringWithFormat:@"ok:%@", gb < 3.6 ? @"low" : gb < 6.5 ? @"medium" : @"high"];
 }
 
 NSDictionary *VesperHorizonStatus(void) {
@@ -111,6 +180,9 @@ static void StartHorizon(NSArray<NSString *> *args, NSString *logs) {
     // elsewhere: neither exists on iOS, so no window ever appeared); WGPU_BACKEND makes it use
     // the backend named (device.rs backend_order and Backends::with_env). Metal is built in.
     setenv("WGPU_BACKEND", "metal", 1);
+    // On 4 GB and less, the allocator hands freed memory back to iOS at once rather than keeping
+    // it for a while: iOS ends an app by what it holds, not by what it uses.
+    if (MemoryGB() < 4.5) setenv("MIMALLOC_PURGE_DELAY", "0", 1);
 
     // Horizon reads its command line as the process's (Rust's std asks _NSGetArgv).
     int argc = (int)args.count;
@@ -157,16 +229,18 @@ NSString *VesperHorizonPlay(NSDictionary *opts) {
 #ifndef VESPER_HORIZON
     return @"This build of Vesper has no Horizon.";
 #else
-    if (ended) return @"The game stopped. To play again, close Vesper from the app switcher and open it again.";
+    if (ended) return @"The game has closed. To play again, tap Close Vesper, then open Vesper from your Home Screen.";
     if (started) return @"Horizon is already running.";
     NSString *dir = HorizonDir();
     if (!ResourcesReady(dir)) return @"Copy the prepared resources into Horizon/resources first.";
+    // A profile's first start: settings that fit this device instead of the game's (desktop) ones.
+    TuneOptions(VesperHorizonGameDir(), NO);
 
     NSString *logs = [dir stringByAppendingPathComponent:@"logs"];
     NSMutableArray<NSString *> *args = [NSMutableArray arrayWithObjects:
         NSBundle.mainBundle.executablePath,
         @"--resources", ResourcesDir(dir),
-        @"--game-dir", [dir stringByAppendingPathComponent:@"game"],
+        @"--game-dir", VesperHorizonGameDir(), // the profile in use (VesperHorizonProfiles)
         @"--home", logs,
         nil];
     // No --world: the game opens on its title screen (Singleplayer, Multiplayer, Options), as on

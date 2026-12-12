@@ -69,6 +69,9 @@ payload: native assets
 	mkdir -p $(APP)/Base.lproj $(APP)/Frameworks
 	cp -R $(SOURCEDIR)/Natives/resources/en.lproj/LaunchScreen.storyboardc $(APP)/Base.lproj/
 	cp -R $(SOURCEDIR)/Natives/resources/* $(APP)/
+	# The native mods compiled into the game (horizon/native_mods.py): their packages, beside the executable.
+	rm -rf $(APP)/horizon-native-mods
+	if [ -d $(SOURCEDIR)/build/horizon/native-mods ]; then cp -R $(SOURCEDIR)/build/horizon/native-mods $(APP)/horizon-native-mods; fi
 	rm -rf $(OUTPUTDIR)/Payload
 	mkdir -p $(OUTPUTDIR)/Payload
 	cp -R $(APP) $(OUTPUTDIR)/Payload/

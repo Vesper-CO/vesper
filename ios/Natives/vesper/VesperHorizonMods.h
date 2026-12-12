@@ -6,8 +6,9 @@
 //
 // Installed here: content mods (.hmod, no code: the game reads them from game/horizon-mods),
 // resource packs (.zip, game/resourcepacks) and Horizon shader packs (.hshader, or an
-// OptiFine/Iris .zip, game/shaderpacks). Native mods (.hnmod) are Rust source compiled into the
-// game itself; the iPhone build has none yet, so they are listed but not installable.
+// OptiFine/Iris .zip, game/shaderpacks). Native mods are Rust source compiled into the game: the
+// ones the iPhone build can carry are built in (ios/horizon/native_mods.py), and installing one
+// switches it on; the others are listed but not installable.
 //
 // Every download: HTTPS from GitHub's or GitLab's release servers (or Horizon's mirror), a plain
 // file name, the size and SHA-256 the library lists, not in its list of files taken down, and,

@@ -1,4 +1,5 @@
 #import "VesperHorizonMods.h"
+#import "VesperHorizonProfiles.h"
 #import <CommonCrypto/CommonDigest.h>
 
 #ifdef VESPER_HORIZON
@@ -40,7 +41,8 @@ static void Main(void (^block)(void)) { dispatch_async(dispatch_get_main_queue()
 static NSString *Documents(void) {
     return NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
 }
-static NSString *GameDir(void) { return [Documents() stringByAppendingPathComponent:@"Horizon/game"]; }
+// The game folder of the profile in use (VesperHorizonProfiles): mods and packs are per profile.
+static NSString *GameDir(void) { return VesperHorizonGameDir(); }
 static NSString *SupportDir(void) {
     NSString *d = [NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, YES).firstObject
         stringByAppendingPathComponent:@"Vesper"];
@@ -222,12 +224,34 @@ static NSString *DirFor(VHMPlace place) {
     }
 }
 
-/// "ok" (installable), "native" (a native mod: not in the iPhone build), "code" (a code mod the
+// Native mods compiled into this build of the game (ios/horizon/native_mods.py): their list, which
+// the build puts beside their packages in the app bundle. They're installed with the app, so
+// "installing" one switches it on, and it updates with the app.
+static NSDictionary<NSString *, NSDictionary *> *Builtin(void) {
+    static NSDictionary *byId;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        NSString *path = [NSBundle.mainBundle.bundlePath stringByAppendingPathComponent:@"horizon-native-mods/index.json"];
+        NSData *data = [NSData dataWithContentsOfFile:path];
+        NSMutableDictionary *m = [NSMutableDictionary dictionary];
+        for (id raw in Arr(Dict(data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil)[@"mods"])) {
+            NSDictionary *mod = Dict(raw);
+            if (Str(mod[@"id"]).length) m[mod[@"id"]] = mod;
+        }
+        byId = m;
+    });
+    return byId;
+}
+
+static BOOL IsNative(NSString *kind) { return [kind isEqualToString:@"native-mod"]; }
+
+/// "ok" (installable), "built-in" (a native mod compiled into this build: switched on, not
+/// downloaded), "native" (a native mod not in the iPhone build), "code" (a code mod the
 /// game no longer runs), "version" (nothing for this game version), "other" (a kind not
 /// installed here: modpacks, worlds, data packs).
 static NSString *Support(NSDictionary *p) {
     NSString *kind = p[@"kind"];
-    if ([kind isEqualToString:@"native-mod"]) return @"native";
+    if (IsNative(kind)) return Builtin()[Str(p[@"id"])] ? @"built-in" : @"native";
     if (![@[@"mod", @"resourcepack", @"shader", @"shaderpack"] containsObject:kind]) return @"other";
     NSDictionary *v = Pick(p);
     if (!v) return @"version";
@@ -238,7 +262,14 @@ static NSString *Support(NSDictionary *p) {
 
 #pragma mark - what is installed
 
-static NSString *ManifestPath(void) { return [SupportDir() stringByAppendingPathComponent:@"horizon-mods.json"]; }
+// What is installed, per profile: the Default profile keeps the first list's place.
+static NSString *ManifestPath(void) {
+    NSString *pid = VesperHorizonProfileId();
+    if ([pid isEqualToString:@"default"]) return [SupportDir() stringByAppendingPathComponent:@"horizon-mods.json"];
+    NSString *dir = [SupportDir() stringByAppendingPathComponent:@"profiles"];
+    [NSFileManager.defaultManager createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
+    return [dir stringByAppendingPathComponent:[pid stringByAppendingString:@"-mods.json"]];
+}
 
 static NSMutableArray<NSDictionary *> *ReadItems(void) {
     NSData *data = [NSData dataWithContentsOfFile:ManifestPath()];
@@ -322,7 +353,19 @@ static void DownloadChecked(NSDictionary *p, NSDictionary *v, void (^done)(NSDat
 static void InstallOne(NSDictionary *p, void (^done)(NSString *error)) {
     NSString *support = Support(p), *pname = Str(p[@"name"]);
     if ([support isEqualToString:@"native"]) {
-        return done([NSString stringWithFormat:@"%@ is a native mod: it has to be compiled into the game, and the iPhone build doesn't include native mods yet.", pname]);
+        return done([NSString stringWithFormat:@"%@ isn't built into this version of Vesper. A native mod has to be compiled into the game on iPhone, and this one can't be: it patches the game, has a license the app can't carry, or doesn't build for iPhone.", pname]);
+    }
+    if ([support isEqualToString:@"built-in"]) {
+        // Compiled into the game already: list it and switch it on (from the next start).
+        NSString *pid = p[@"id"];
+        NSMutableArray *items = ReadItems();
+        NSDictionary *old = ItemFor(items, pid);
+        if (old) [items removeObject:old];
+        [items addObject:@{@"id": pid, @"title": pname, @"version": Str(Builtin()[pid][@"version"]), @"filename": pid,
+                           @"sha256": @"", @"icon": Str(p[@"icon"]), @"kind": @"native-mod"}];
+        if (!WriteItems(items)) return done(@"Couldn't save the list of installed mods.");
+        SetEnabled(pid, YES);
+        return done(nil);
     }
     if ([support isEqualToString:@"code"]) return done([NSString stringWithFormat:@"%@ contains code that the game no longer runs.", pname]);
     if ([support isEqualToString:@"other"]) return done([NSString stringWithFormat:@"Vesper can't install a %@ yet.", p[@"kind"]]);
@@ -375,6 +418,7 @@ static NSDictionary *Hit(NSDictionary *p, NSArray *items) {
     NSDictionary *v = Pick(p);
     NSString *newest = Str(v[@"version"]);
     NSDictionary *item = ItemFor(items, p[@"id"]);
+    if (IsNative(p[@"kind"])) newest = Str(Builtin()[Str(p[@"id"])][@"version"]) ?: newest;
     NSMutableDictionary *h = [@{
         @"id": p[@"id"], @"kind": p[@"kind"], @"name": p[@"name"], @"summary": Str(p[@"summary"]),
         @"authors": Arr(p[@"authors"]), @"icon": Str(p[@"icon"]), @"downloads": @(Num(p[@"downloads"])),
@@ -444,7 +488,7 @@ static BOOL InGroup(NSDictionary *p, NSString *group) {
             if ([sort isEqualToString:@"name"]) return [Str(a[@"name"]) localizedCaseInsensitiveCompare:Str(b[@"name"])];
             if ([sort isEqualToString:@"downloads"]) return byDownloads;
             // What can be installed first, the most downloaded first.
-            BOOL oa = [Support(a) isEqualToString:@"ok"], ob = [Support(b) isEqualToString:@"ok"];
+            BOOL oa = [@[@"ok", @"built-in"] containsObject:Support(a)], ob = [@[@"ok", @"built-in"] containsObject:Support(b)];
             if (oa != ob) return oa ? NSOrderedAscending : NSOrderedDescending;
             return byDownloads;
         }];
@@ -491,8 +535,15 @@ static BOOL InGroup(NSDictionary *p, NSString *group) {
             NSDictionary *p = Find(i[@"id"]);
             NSString *newest = p ? Str(Pick(p)[@"version"]) : @"";
             h[@"update"] = @(newest.length && ![newest isEqualToString:i[@"version"]]);
+            if (IsNative(Str(i[@"kind"]))) {
+                // Updates with the app; a mod a newer app no longer builds in stays listed, off.
+                NSDictionary *b = Builtin()[Str(i[@"id"])];
+                h[@"update"] = @NO;
+                if (b) h[@"version"] = Str(b[@"version"]);
+                else h[@"summary"] = @"Not built into this version of Vesper.";
+            }
             if (KindPlace(Str(i[@"kind"])) == VHMPlaceMod) h[@"on"] = @(IsEnabled(i[@"id"]));
-            if (p) h[@"summary"] = Str(p[@"summary"]);
+            if (p && !h[@"summary"]) h[@"summary"] = Str(p[@"summary"]);
             [out addObject:h];
         }
         reply(out, nil);
@@ -512,7 +563,10 @@ static BOOL InGroup(NSDictionary *p, NSString *group) {
     NSMutableArray *items = ReadItems();
     NSDictionary *item = ItemFor(items, projectId ?: @"");
     if (!item) return reply(@{}, nil);
-    [NSFileManager.defaultManager removeItemAtPath:[DirFor(KindPlace(Str(item[@"kind"]))) stringByAppendingPathComponent:item[@"filename"]] error:nil];
+    // A built-in native mod has no file: it stays in the game, switched off.
+    if (!IsNative(Str(item[@"kind"]))) {
+        [NSFileManager.defaultManager removeItemAtPath:[DirFor(KindPlace(Str(item[@"kind"]))) stringByAppendingPathComponent:item[@"filename"]] error:nil];
+    }
     [items removeObject:item];
     WriteItems(items);
     if (KindPlace(Str(item[@"kind"])) == VHMPlaceMod) SetEnabled(projectId, NO);
@@ -524,6 +578,7 @@ static BOOL InGroup(NSDictionary *p, NSString *group) {
         if (error) return reply(nil, error);
         NSMutableArray *todo = [NSMutableArray array];
         for (NSDictionary *i in ReadItems()) {
+            if (IsNative(Str(i[@"kind"]))) continue; // updates with the app
             NSDictionary *p = Find(i[@"id"]);
             NSString *newest = p ? Str(Pick(p)[@"version"]) : @"";
             if (newest.length && ![newest isEqualToString:i[@"version"]]) [todo addObject:p];

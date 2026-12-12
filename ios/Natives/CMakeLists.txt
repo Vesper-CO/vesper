@@ -24,6 +24,7 @@ add_executable(Vesper
   vesper/VesperAccount.m
   vesper/VesperShare.m
   vesper/VesperHorizonMods.m
+  vesper/VesperHorizonProfiles.m
 )
 
 target_link_libraries(Vesper

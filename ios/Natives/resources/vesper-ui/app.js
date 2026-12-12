@@ -606,15 +606,21 @@ function horizonHTML() {
   return `${acc}<div class="card soon">
     <h3>Java Edition</h3>
     <p class="muted small">${horizon.ended
-      ? `The game stopped (code ${esc(String(horizon.code))}). Tap <b>Show log</b> to see why. To play again, close Vesper from the app switcher and open it again.`
+      ? `${horizon.code ? `The game stopped (code ${esc(String(horizon.code))}). Tap <b>Show log</b> to see why.` : 'The game has closed.'} To play again, Vesper needs a fresh start: tap <b>Close Vesper</b>, then open it from your Home Screen. Your profile, mods and settings are kept.`
       : `Java Edition ${horizon.running ? 'is starting. The game covers this screen once it has loaded.' : 'is ready. Saves, options and logs are in Files › Vesper › Horizon.'}`}</p>
-    <p class="muted small">Opens Minecraft's title screen: Singleplayer, Multiplayer and Options, as on a computer. In menus, tap to click; tapping a text box brings up the keyboard. Playing: the left stick moves (push past the edge to sprint), drag elsewhere to look, tap to hit a mob or use and place on a block, hold to break, and tap the hotbar to pick a slot. To get back to Vesper, close the app from the app switcher.</p>
-    <button class="btn primary wide hz-play${horizon.running || horizon.ended ? '' : ' fx-glow'}" data-hz="play"${horizon.running || horizon.ended ? ' disabled' : ''}>${horizon.running ? 'Starting…' : account.signedIn ? 'Play' : 'Play offline'}</button>
+    <p class="muted small">Opens Minecraft's title screen: Singleplayer, Multiplayer and Options, as on a computer. In menus, tap to click; tapping a text box brings up the keyboard. Playing: the left stick moves (push past the edge to sprint), drag elsewhere to look, tap to hit a mob or use and place on a block, hold to break. Jump and sneak are bottom right; view, chat and pause at the top. Tap the hotbar to pick a slot, hold one to drop it, and tap <b>…</b> beside it for your inventory. To get back to Vesper, pick Quit Game on the title screen, or close the app from the app switcher.</p>
+    ${profiles ? `<button class="btn sm wide hz-prof" data-hz="profiles"${horizon.running ? ' disabled' : ''}><span>Profile</span><b>${esc(profileName())}</b></button>` : ''}
+    ${horizon.ended ? '<button class="btn primary wide" data-hz="exit">Close Vesper</button>'
+      : `<button class="btn primary wide hz-play${horizon.running ? '' : ' fx-glow'}" data-hz="play"${horizon.running ? ' disabled' : ''}>${horizon.running ? 'Starting…' : account.signedIn ? 'Play' : 'Play offline'}</button>`}
     <div class="row gap wrap">
       ${account.signedIn ? `<button class="btn sm" data-hz="offline"${horizon.running || horizon.ended ? ' disabled' : ''}>Play offline</button>` : ''}
       <button class="btn sm" data-hz="log">Show log</button>
       <button class="btn sm" data-hz="folder">Open folder</button>
+      <button class="btn sm" data-hz="tune"${horizon.running ? ' disabled' : ''}>Settings for this device</button>
     </div>
+    <label class="hz-size"><span>Touch controls size</span>
+      <input type="range" min="60" max="160" step="5" value="${controlsSize}" data-hz-size${horizon.running ? ' disabled' : ''}>
+      <b>${controlsSize}%</b></label>
   </div>`;
 }
 function renderHorizon() {
@@ -623,9 +629,87 @@ function renderHorizon() {
 async function refreshHorizon() {
   if (!window.__VESPER_APP__) return renderHorizon();
   try { horizon = await invoke('horizon_status'); } catch { horizon = null; }
+  try { profiles = await invoke('profiles_list'); } catch { profiles = null; }
+  try { controlsSize = Math.round((await invoke('controls_size')).size * 100); } catch { /* keep */ }
   await refreshAccount();
   renderHorizon();
 }
+// The touch controls' size (percent), for the next game start.
+let controlsSize = 100;
+document.addEventListener('input', (e) => {
+  const r = e.target.closest?.('[data-hz-size]');
+  if (r) r.nextElementSibling.textContent = `${r.value}%`;
+});
+document.addEventListener('change', async (e) => {
+  const r = e.target.closest?.('[data-hz-size]');
+  if (!r) return;
+  try {
+    controlsSize = Math.round((await invoke('controls_size', { size: Number(r.value) / 100 })).size * 100);
+    FX.haptic('light');
+  } catch (err) { fail(err); }
+});
+// ---------- Java Edition profiles: separate game folders (worlds, options, mods, packs) ----------
+let profiles = null;
+const profileName = () => (profiles?.profiles.find((p) => p.id === profiles.current) || { name: 'Default' }).name;
+function profileLine() {
+  const el = $('#hz-prof-line');
+  if (!el) return;
+  el.hidden = !profiles || profiles.profiles.length < 2;
+  el.innerHTML = profiles ? `For the profile <b>${esc(profileName())}</b>. <a href="#" data-hz="profiles">Change</a>` : '';
+}
+async function profilesSheet() {
+  let renaming = null; // a profile id while its new name is being typed
+  let deleting = null; // a profile id after the first tap on Delete
+  const draw = () => {
+    const name = $('#pf-name')?.value || '';
+    openSheet(`<h2>Profiles</h2>
+      <p class="muted small">Each profile is its own game: worlds, options, mods and packs. A new one starts with the controls and settings of the one you're using. Play uses the one that's ticked.</p>
+      <div class="list">${profiles.profiles.map((p) => `<div class="prof-row">
+        <button class="btn wide${p.id === profiles.current ? ' primary' : ''}" data-pf="pick" data-id="${esc(p.id)}">${p.id === profiles.current ? '✓ ' : ''}${esc(p.name)}<small>${p.worlds} world${p.worlds === 1 ? '' : 's'} · ${p.mods} mod${p.mods === 1 ? '' : 's'}</small></button>
+        <button class="btn sm" data-pf="ren" data-id="${esc(p.id)}">Rename</button>
+        ${p.id === 'default' ? '' : `<button class="btn sm danger" data-pf="del" data-id="${esc(p.id)}">${deleting === p.id ? 'Delete for good?' : 'Delete'}</button>`}
+      </div>`).join('')}</div>
+      ${deleting ? `<p class="small" style="color:var(--danger)">Deleting <b>${esc(profiles.profiles.find((p) => p.id === deleting)?.name || '')}</b> deletes its worlds, options, mods and packs. This can't be undone. Tap again to delete it.</p>` : ''}
+      <input type="text" id="pf-name" maxlength="32" placeholder="${renaming ? 'New name' : 'New profile name'}" autocapitalize="words">
+      <button class="btn primary wide" data-pf="${renaming ? 'save' : 'new'}">${renaming ? 'Save name' : 'New profile'}</button>
+      ${renaming ? '<button class="btn wide" data-pf="cancel">Cancel</button>' : ''}`);
+    const input = $('#pf-name');
+    input.value = renaming && !name ? profiles.profiles.find((p) => p.id === renaming)?.name || '' : name;
+    $('#sheet-body').onclick = act;
+  };
+  const changed = (list, msg) => {
+    profiles = list;
+    renderHorizon();
+    profileLine();
+    hzLoadInstalled();
+    if (msg) toast(msg, false, 'ok');
+  };
+  const act = async (e) => {
+    const b = e.target.closest('[data-pf]');
+    if (!b) return;
+    const id = b.dataset.id;
+    const k = b.dataset.pf;
+    try {
+      if (k !== 'del') deleting = null;
+      if (k === 'pick') { changed(await invoke('profiles_select', { id }), `Playing with ${profileName()}.`); return closeSheet(); }
+      if (k === 'ren') { renaming = id; $('#pf-name').value = ''; return draw(); }
+      if (k === 'cancel') { renaming = null; $('#pf-name').value = ''; return draw(); }
+      if (k === 'del') {
+        if (deleting !== id) { deleting = id; FX.haptic('warning'); return draw(); }
+        deleting = null;
+        changed(await invoke('profiles_remove', { id }), 'Profile deleted.');
+        return draw();
+      }
+      const name = $('#pf-name').value.trim();
+      if (!name) { FX.shake($('#pf-name')); return $('#pf-name').focus(); }
+      if (k === 'save') { changed(await invoke('profiles_rename', { id: renaming, name }), 'Renamed.'); renaming = null; $('#pf-name').value = ''; return draw(); }
+      if (k === 'new') { changed(await invoke('profiles_create', { name }), `Made ${name}. Play uses it now.`); return closeSheet(); }
+    } catch (err) { fail(err); FX.shake(b); }
+  };
+  if (!profiles) { try { profiles = await invoke('profiles_list'); } catch (e) { return fail(e); } }
+  draw();
+}
+
 // ---------- Horizon's mod library (Java mode) ----------
 const HZ_GROUPS = [['mods', 'Mods'], ['packs', 'Packs'], ['native', 'Native']];
 const HZ_SORTS = [['relevance', 'Popular'], ['downloads', 'Most downloaded'], ['stars', 'Most stars'], ['updated', 'Recently updated'], ['name', 'Name']];
@@ -636,27 +720,31 @@ function hzRenderControls() {
   $('#hz-groups').innerHTML = HZ_GROUPS.map(([k, n]) => `<button class="chip ${k === hz.group ? 'on' : ''}" data-g="${k}">${n}</button>`).join('');
   $('#hz-sort span').textContent = HZ_SORTS.find(([v]) => v === hz.sort)[1];
 }
+// Installable here: a download, or a native mod already compiled into the game (switched on, not downloaded).
+const hzCan = (p) => p.support === 'ok' || p.support === 'built-in';
 function hzWhy(p) {
-  return { native: 'Native mods are compiled into the game; the iPhone build has none yet.', code: 'Has code the game no longer runs.',
+  return { native: "Native mods are compiled into the game on iPhone; this one isn't in this version of Vesper (it patches the game, its license doesn't allow it, or it doesn't build for iPhone).", code: 'Has code the game no longer runs.',
     version: 'No version for this game yet.', other: "Vesper can't install this kind yet." }[p.support] || '';
 }
 function hzButton(p, i, where) {
-  if (p.support !== 'ok' && !p.installed) return `<button class="btn sm grow" disabled>${p.support === 'native' ? 'Not on iPhone yet' : 'Unavailable'}</button>`;
+  if (!hzCan(p) && !p.installed) return `<button class="btn sm grow" disabled>${p.support === 'native' ? 'Not on iPhone' : 'Unavailable'}</button>`;
   if (p.update) return `<button class="btn primary sm grow" data-hz-act="install" data-i="${i}" data-w="${where}">${ICON.get}Update to ${esc(p.version)}</button>`;
   if (p.installed) {
     if (p.on !== undefined) return `<button class="btn sm grow" data-hz-act="toggle" data-i="${i}" data-w="${where}" aria-pressed="${p.on}"><span class="hz-sw${p.on ? ' on' : ''}"></span>${p.on ? 'On' : 'Off'}</button>`;
     return `<button class="btn sm grow" disabled>Installed · pick it in the game</button>`;
   }
+  if (p.support === 'built-in') return `<button class="btn primary sm grow" data-hz-act="install" data-i="${i}" data-w="${where}">Turn on</button>`;
   return `<button class="btn primary sm grow" data-hz-act="install" data-i="${i}" data-w="${where}">${ICON.get}Get${p.size ? ' · ' + size(p.size) : ''}</button>`;
 }
 function hzItemHTML(p, i, where) {
   const tags = [`<span class="tag">${esc(HZ_KIND[p.kind] || p.kind)}</span>`];
   if (p.installed) tags.push('<span class="tag ok">Installed</span>');
-  if (p.support === 'native') tags.push('<span class="tag warn">Needs a native build</span>');
+  if (p.support === 'native') tags.push('<span class="tag warn">Not on iPhone</span>');
+  if (p.support === 'built-in' && !p.installed) tags.push('<span class="tag ok">Built in</span>');
   const sub = where === 'lib'
     ? `Version ${esc(p.version || '')}`
     : `${esc((p.authors || []).join(', '))}${p.downloads ? ` · ${num(p.downloads)} downloads` : ''}${p.updated ? ' · ' + ago(p.updated) : ''}`;
-  const why = p.support !== 'ok' && !p.installed ? `<div class="desc muted small">${esc(hzWhy(p))}</div>` : '';
+  const why = !hzCan(p) && !p.installed ? `<div class="desc muted small">${esc(hzWhy(p))}</div>` : '';
   return `<article class="item" data-i="${i}" data-w="${where}">
     ${p.icon ? `<img class="ic" src="${esc(p.icon)}" alt="" loading="lazy">` : `<div class="ic">${ICON.pack}</div>`}
     <div class="meta">
@@ -713,6 +801,7 @@ async function hzLoadInstalled() {
     ? hz.installed.map((p, i) => hzItemHTML({ ...p, name: p.title, installed: true, support: 'ok' }, i, 'lib')).join('')
     : `<div class="empty">${ICON.empty}<b>No mods yet</b><span class="small">Get mods and packs from the mod library in Discover.</span><button class="btn primary sm" id="hz-go">Browse mods</button></div>`;
   FX.reveal(el);
+  profileLine();
   $('#hz-update-all').hidden = !hz.installed.some((p) => p.update);
   const go = $('#hz-go');
   if (go) go.onclick = () => show('discover');
@@ -731,7 +820,8 @@ async function hzInstall(p, btn) {
   try {
     const fresh = await invoke('hzmods_install', { id: p.id });
     FX.haptic('success');
-    toast(`${p.name} is installed${fresh.on !== undefined ? ' and on' : '. Pick it in the game under Options'}.`, false, 'ok');
+    toast(p.support === 'built-in' ? `${p.name} is on from the next start of the game.`
+      : `${p.name} is installed${fresh.on !== undefined ? ' and on' : '. Pick it in the game under Options'}.`, false, 'ok');
     hzReplace(p.id, fresh);
     if (!$('#hz-installed').closest('.page').hidden) hzLoadInstalled();
   } catch (e) {
@@ -746,10 +836,12 @@ async function hzInfo(p) {
   const facts = [HZ_KIND[d.kind] || d.kind, d.version && `Version ${d.version}`, d.size && size(d.size), d.license, d.signed && 'Signed by its author'].filter(Boolean);
   openSheet(`<div class="head">${d.icon ? `<img src="${esc(d.icon)}" alt="">` : `<div class="ic">${ICON.pack}</div>`}<div><h2>${esc(d.name)}</h2><div class="muted small">${esc((d.authors || []).join(', '))}</div></div></div>
     <div class="tags">${facts.map((f) => `<span class="tag">${esc(f)}</span>`).join('')}</div>
-    ${d.support !== 'ok' && !d.installed ? `<p class="muted small">${esc(hzWhy(d))}</p>` : ''}
+    ${!hzCan(d) && !d.installed ? `<p class="muted small">${esc(hzWhy(d))}</p>` : ''}
+    ${d.support === 'built-in' ? '<p class="muted small">Built into this version of Vesper: turning it on takes effect the next time the game starts. It updates with the app.</p>' : ''}
     <div class="hz-desc">${esc(d.description || d.summary || '')}</div>
     ${d.changelog ? `<h3>What's new</h3><div class="hz-desc muted">${esc(d.changelog)}</div>` : ''}
-    <div class="actions">${d.support === 'ok' && (!d.installed || d.update) ? `<button class="btn primary wide" id="hz-sheet-get">${ICON.get}${d.update ? 'Update' : 'Get'}${d.size ? ' · ' + size(d.size) : ''}</button>` : ''}
+    <div class="actions">${d.support === 'built-in' && !d.installed ? '<button class="btn primary wide" id="hz-sheet-get">Turn on</button>'
+      : d.support === 'ok' && (!d.installed || d.update) ? `<button class="btn primary wide" id="hz-sheet-get">${ICON.get}${d.update ? 'Update' : 'Get'}${d.size ? ' · ' + size(d.size) : ''}</button>` : ''}
       <div class="row gap wrap"><button class="btn sm" id="hz-sheet-page">Library page${FX.icons.arrow}</button>${d.source ? `<button class="btn sm" id="hz-sheet-src">Source${FX.icons.arrow}</button>` : ''}</div></div>`);
   const get = $('#hz-sheet-get');
   if (get) get.onclick = async () => { await hzInstall(d, get); closeSheet(); };
@@ -828,7 +920,9 @@ function logSheet(title, text) {
 }
 listen('horizon-ended', async (ev) => {
   await refreshHorizon();
-  logSheet(`The game stopped (code ${ev.payload.code})`, ev.payload.log);
+  // 0: the player quit the game. Anything else: it stopped on its own, so show why.
+  if (ev.payload.code) logSheet(`The game stopped (code ${ev.payload.code})`, ev.payload.log);
+  else toast('The game has closed. Close Vesper and open it again to play again.');
 });
 
 // ---------- Get from computer (desktop Vesper: Settings › iPhone › Send to iPhone) ----------
@@ -934,6 +1028,18 @@ document.addEventListener('click', async (e) => {
   try {
     if (act === 'receive') {
       return receiveSheet();
+    } else if (act === 'tune') {
+      const r = await invoke('horizon_tune');
+      FX.haptic('success');
+      toast({ low: 'Set for a 3 GB device: render distance 6, light effects.', medium: 'Set for this device: render distance 8, balanced effects.',
+        high: 'Set for this device: render distance 12, full effects.' }[r.tier] + ` For ${profileName()}; change any of it in the game's Options.`, false, 'ok');
+      return;
+    } else if (act === 'exit') {
+      FX.haptic('medium');
+      return await invoke('app_exit');
+    } else if (act === 'profiles') {
+      e.preventDefault();
+      return profilesSheet();
     } else if (act === 'log') {
       const r = await invoke('horizon_log');
       return logSheet('Horizon log', r.text);
@@ -1023,10 +1129,19 @@ async function mockInvoke(cmd, args) {
     const hits = Array.from({ length: 6 }, (_, i) => ({
       id: 'sample' + i, kind: kinds[i % kinds.length], name: ['Copper Golems+', 'Better Lanterns', 'Alvorada', 'Cozy Biomes', 'Quick Stack', 'Night Skies'][i],
       summary: 'A sample project shown only when Vesper runs in a plain browser.', authors: ['someone'], icon: '', downloads: 1200 * (i + 1),
-      updated: '2026-12-01', version: '1.' + i + '.0', size: 120000 * (i + 1), support: kinds[0] === 'native-mod' ? 'native' : 'ok',
+      updated: '2026-12-01', version: '1.' + i + '.0', size: 120000 * (i + 1), support: kinds[0] === 'native-mod' ? (i % 2 ? 'built-in' : 'native') : 'ok',
       installed: i === 1, update: false, ...(i === 1 ? { on: true } : {}),
     }));
     return { hits, total: hits.length, categories: [] };
+  }
+  if (cmd === 'controls_size') { if (args?.size) mockInvoke.cs = args.size; return { size: mockInvoke.cs || 1 }; }
+  if (cmd.startsWith('profiles_')) {
+    const st = (mockInvoke.pf ||= { current: 'default', profiles: [{ id: 'default', name: 'Default', worlds: 3, mods: 2 }, { id: 'a1b2c3d4', name: 'Skyblock', worlds: 1, mods: 0 }] });
+    if (cmd === 'profiles_create') { const id = Math.random().toString(16).slice(2, 10); st.profiles.push({ id, name: args.name, worlds: 0, mods: 0 }); st.current = id; }
+    if (cmd === 'profiles_select') st.current = args.id;
+    if (cmd === 'profiles_rename') st.profiles.find((p) => p.id === args.id).name = args.name;
+    if (cmd === 'profiles_remove') { st.profiles = st.profiles.filter((p) => p.id !== args.id); if (st.current === args.id) st.current = 'default'; }
+    return JSON.parse(JSON.stringify(st));
   }
   if (cmd === 'hzmods_installed') return [{ id: 'sample1', title: 'Better Lanterns', version: '1.1.0', kind: 'mod', icon: '', on: true, update: true, summary: 'A sample project.' }];
   if (cmd === 'hzmods_project') return { id: args.id, name: 'Better Lanterns', kind: 'mod', authors: ['someone'], version: '1.1.0', size: 240000, license: 'MIT', signed: true, description: 'A sample description.\nLine two.', support: 'ok', installed: false, page: 'https://playhorizon.dev/mods/sample', source: '' };

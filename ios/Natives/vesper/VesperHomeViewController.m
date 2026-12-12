@@ -4,7 +4,9 @@
 #import "VesperBridge.h"
 #import "VesperPacks.h"
 #import "VesperHorizonMods.h"
+#import "VesperHorizonProfiles.h"
 #import "VesperHorizon.h"
+#import "VesperHorizonControls.h"
 #import "VesperAccount.h"
 #import "VesperShare.h"
 
@@ -250,6 +252,31 @@ static NSError *VError(NSString *msg) {
         [VesperHorizonMods remove:str(@"id") reply:reply];
     } else if ([cmd isEqualToString:@"hzmods_update_all"]) {
         [VesperHorizonMods updateAll:reply];
+    } else if ([cmd isEqualToString:@"controls_size"]) {
+        NSNumber *size = [a[@"size"] isKindOfClass:NSNumber.class] ? a[@"size"] : nil;
+        if (size) VesperHorizonSetControlsSize(size.doubleValue);
+        reply(@{@"size": @(VesperHorizonControlsSize())}, nil);
+    } else if ([cmd isEqualToString:@"horizon_tune"]) {
+        NSString *r = VesperHorizonTuneSettings();
+        if (![r hasPrefix:@"ok:"]) return reply(nil, r);
+        reply(@{@"tier": [r substringFromIndex:3]}, nil);
+    } else if ([cmd isEqualToString:@"app_exit"]) {
+        // After the game has ended: Horizon sets up parts of itself once per run of the app (its mod
+        // list, its platform hooks, winit's event loop), so playing again needs a fresh start, and iOS
+        // has no way for an app to reopen itself. The page offers this; the player opens Vesper again.
+        if (![VesperHorizonStatus()[@"ended"] boolValue]) return reply(nil, @"Vesper closes itself only after the game has ended.");
+        reply(@{}, nil);
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.4 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ exit(0); });
+    } else if ([cmd isEqualToString:@"profiles_list"]) {
+        reply([VesperHorizonProfiles list], nil);
+    } else if ([cmd isEqualToString:@"profiles_create"]) {
+        [VesperHorizonProfiles create:str(@"name") reply:reply];
+    } else if ([cmd isEqualToString:@"profiles_select"]) {
+        [VesperHorizonProfiles select:str(@"id") reply:reply];
+    } else if ([cmd isEqualToString:@"profiles_rename"]) {
+        [VesperHorizonProfiles rename:str(@"id") name:str(@"name") reply:reply];
+    } else if ([cmd isEqualToString:@"profiles_remove"]) {
+        [VesperHorizonProfiles remove:str(@"id") reply:reply];
     } else if ([cmd isEqualToString:@"share_browse"]) {
         __weak VesperHomeViewController *weakSelf = self;
         VesperShareBrowse(^(NSArray<NSDictionary *> *computers) { [weakSelf emit:@"share-found" payload:computers]; });

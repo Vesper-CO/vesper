@@ -26,5 +26,11 @@ extern NSString *const VesperHorizonEndedNotification;
 // checks the stack it runs on and ends the app when it is the game's (an A12 iPad did).
 extern NSString *const VesperHorizonWillStartNotification;
 
+// Sets the profile in use's graphics options to what fits this device's memory (render and
+// simulation distance, clouds, particles and the like), keeping its other options. Returns
+// "ok:<tier>" (low, medium or high) or an error. A profile with no options.txt gets these on its
+// first start anyway.
+NSString *VesperHorizonTuneSettings(void);
+
 // The end of vesper-horizon.log (Horizon's output) and of the game's latest.log, for a bug report.
 NSString *VesperHorizonLogTail(void);

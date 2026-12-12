@@ -141,6 +141,10 @@ jobs:
           test -x "$APP/Vesper"
           test -d "$APP/Frameworks/UnzipKit.framework"
           nm "$APP/Vesper" | grep -q vesper_horizon_main && echo "Horizon: linked"
+          # The native mods built into the game (horizon/native_mods.py), and their packages beside it.
+          if [ -f "$APP/horizon-native-mods/index.json" ]; then
+            echo "Native mods: $(jq '.mods | length' "$APP/horizon-native-mods/index.json") ($(du -sh "$APP/horizon-native-mods" | cut -f1))"
+          fi
           du -sh "$APP"
           # Size report (for comparing Horizon profiles): the executable as shipped, and what
           # stripping local symbols would save (measured on a copy; the shipped one is untouched).
