@@ -2,6 +2,7 @@ import { invoke } from '../api.js';
 import { S, applyTheme } from '../state.js';
 import { $, esc, toast, errMsg, ramLabel } from '../util.js';
 import { promptUpdate } from '../shell.js';
+import { popNumber } from '../fx.js';
 
 const ico = (d) => `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
 const MOON = ico('<path d="M21 13A9 9 0 1111 3a7 7 0 0010 10z"/>');
@@ -30,7 +31,7 @@ export async function render(el) {
   const save = async () => { try { await invoke('save_settings', { settings: S.settings }); } catch (e) { toast(errMsg(e), 'error'); } };
   el.querySelectorAll('[data-theme]').forEach((b) => b.onclick = async () => { S.settings.theme = b.dataset.theme; applyTheme(); await save(); render(el); });
   $('#xmas').onclick = async () => { S.settings.christmas = !S.settings.christmas; applyTheme(); await save(); render(el); };
-  $('#ram').oninput = (e) => { S.settings.default_ram_mb = +e.target.value; $('#ramv').textContent = ramLabel(+e.target.value); };
+  $('#ram').oninput = (e) => { S.settings.default_ram_mb = +e.target.value; popNumber($('#ramv'), ramLabel(+e.target.value)); };
   $('#ram').onchange = save;
   $('#java').onchange = (e) => { S.settings.java_path = e.target.value; save(); };
   $('#auto').onclick = (e) => { S.settings.auto_update = !S.settings.auto_update; e.target.classList.toggle('on', S.settings.auto_update); e.target.setAttribute('aria-checked', S.settings.auto_update); save(); };

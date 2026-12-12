@@ -30,15 +30,21 @@ export const ICON = {
   trash: svg('<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>'),
   console: svg('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 10l3 2-3 2M12 15h5"/>'),
   close: svg('<path d="M6 6l12 12M18 6L6 18"/>'),
+  collapse: svg('<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16M16 10l-2 2 2 2"/>'),
+  expand: svg('<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16M14 10l2 2-2 2"/>'),
+  heart: svg('<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/>'),
+  plus: svg('<path d="M12 5v14M5 12h14"/>'),
+  file: svg('<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M12 12v6M9 15l3 3 3-3"/>'),
 };
 
 export function toast(msg, kind = 'info') {
   const el = document.createElement('div');
   el.className = 'toast ' + kind;
-  el.textContent = msg;
+  // a success toast draws its own check mark
+  el.innerHTML = (kind === 'ok' ? '<svg class="tick" viewBox="0 0 18 18"><path d="M3.5 9.5l3.5 3.5 7.5-8"/></svg>' : '') + `<span>${esc(msg)}</span>`;
   $('#toasts').append(el);
   setTimeout(() => el.classList.add('out'), 4200);
-  setTimeout(() => el.remove(), 4600);
+  setTimeout(() => el.remove(), 4400); // it leaves faster than it arrives
 }
 
 export function modal(html, { wide = false } = {}) {

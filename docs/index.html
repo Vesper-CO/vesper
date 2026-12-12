@@ -50,10 +50,10 @@
 	.glass,.card,.mock,.faq details,.note{background:var(--glass);border:1px solid var(--line);backdrop-filter:blur(16px) saturate(1.3);-webkit-backdrop-filter:blur(16px) saturate(1.3)}
 	.card{position:relative;border-radius:var(--radius);padding:20px;display:grid;gap:8px;align-content:start;
 	transform:perspective(900px) rotateX(var(--rx,0deg)) rotateY(var(--ry,0deg)) translateY(var(--ty,0px));
-	transition:transform .2s var(--ease),border-color .25s,box-shadow .25s;will-change:transform}
+	transition:transform .55s cubic-bezier(.22,1,.36,1),border-color .3s,box-shadow .45s cubic-bezier(.22,1,.36,1);will-change:transform}
 	.card:hover{--ty:-3px;border-color:rgba(172,160,255,.45);box-shadow:0 14px 40px rgba(0,0,0,.32),0 0 0 1px rgba(143,124,255,.12)}
 	.card::before{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;opacity:0;transition:opacity .3s;
-	background:radial-gradient(280px circle at var(--mx,50%) var(--my,50%),rgba(143,124,255,.22),transparent 65%)}
+	background:radial-gradient(120px circle at var(--mx,50%) var(--my,50%),rgba(255,255,255,.12),transparent 70%),radial-gradient(280px circle at var(--mx,50%) var(--my,50%),rgba(143,124,255,.22),transparent 65%)}
 	.card:hover::before{opacity:1}
 	.card h3{font-size:16px;font-weight:650}
 	.card p{color:var(--muted);font-size:15px}
@@ -177,7 +177,7 @@
 	/* reveal on scroll (only with JS) */
 	.js .reveal{opacity:0;translate:0 16px;scale:.985;filter:blur(4px);transition:opacity .6s var(--ease),translate .6s var(--ease),scale .6s var(--ease),filter .6s var(--ease)}
 	.js .reveal.in{opacity:1;translate:none;scale:none;filter:none}
-	.js .card.reveal{transition:opacity .6s var(--ease),translate .6s var(--ease),scale .6s var(--ease),filter .6s var(--ease),transform .2s var(--ease),border-color .25s,box-shadow .25s}
+	.js .card.reveal{transition:opacity .6s var(--ease),translate .6s var(--ease),scale .6s var(--ease),filter .6s var(--ease),transform .55s cubic-bezier(.22,1,.36,1),border-color .3s,box-shadow .45s cubic-bezier(.22,1,.36,1)}
 
 	@media (max-width:900px){
 	.hero{grid-template-columns:1fr;padding-top:36px}
@@ -191,6 +191,59 @@
 	html{scroll-behavior:auto}
 	.js .reveal{opacity:1;translate:none;scale:none;filter:none}
 	}
+
+	/* ===== motion details (the same set as the app) ===== */
+	@keyframes draw{to{stroke-dashoffset:0}}
+	#fx-layer{position:fixed;inset:0;pointer-events:none;z-index:90}
+	.confetti{position:fixed;width:8px;height:11px;border-radius:2px}.spark{position:fixed;width:7px;height:7px;border-radius:50%}
+	/* hero lines: the second one trails the first */
+	.js .hero h1,.js .hero .lead,.js .hero .cta{animation:line-in .8s cubic-bezier(.22,1,.36,1) backwards}
+	.js .hero .lead{animation-delay:.14s}.js .hero .cta{animation-delay:.28s}
+	@keyframes line-in{from{opacity:0;filter:blur(8px);transform:translateY(10px);clip-path:inset(0 100% 0 0)}to{clip-path:inset(0 0 0 0)}}
+	/* number pop-in: the version and size digits rise in one after another */
+	.digits{display:inline-flex}.digits span{display:inline-block}.digits .pop{animation:digit .45s cubic-bezier(.34,1.56,.64,1) backwards}
+	@keyframes digit{from{opacity:0;transform:translateY(.45em) scale(.7);filter:blur(3px)}}
+	/* shimmer: a soft-edged sweep while the latest version is checked */
+	.shimmer-text{background:linear-gradient(100deg,var(--muted) 35%,var(--text) 50%,var(--muted) 65%) 0 0/250% 100%;-webkit-background-clip:text;background-clip:text;color:transparent!important;animation:sweep 1.8s linear infinite}
+	@keyframes sweep{from{background-position:125% 0}to{background-position:-125% 0}}
+	/* organic edge glow travelling around the main download button */
+	@property --glow-a{syntax:"<angle>";inherits:false;initial-value:0deg}
+	.btn.edge{position:relative;isolation:isolate}
+	.btn.edge::before{content:"";position:absolute;inset:-1.5px;border-radius:inherit;padding:1.5px;pointer-events:none;
+	background:conic-gradient(from var(--glow-a),transparent 0 55%,rgba(143,124,255,.25) 65%,#d6ceff 78%,#fff 82%,#d6ceff 86%,transparent 95%);
+	-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;animation:glow-spin 2.8s linear infinite;filter:drop-shadow(0 0 6px rgba(143,124,255,.8))}
+	@keyframes glow-spin{to{--glow-a:360deg}}
+	/* "learn more": the arrow's stem opens up on hover */
+	.arrow{width:16px!important;height:16px!important;overflow:visible}.arrow path{transition:transform .35s cubic-bezier(.22,1,.36,1)}
+	.arrow .stem{transform-origin:13px 8px;transform:scaleX(0)}
+	.more:hover .arrow .stem{transform:scaleX(1)}.more:hover .arrow path:not(.stem){transform:translateX(2px)}
+	/* card stack: the windows behind the preview fan out with a spring overshoot */
+	.mock-stack{position:relative}
+	.mock-stack .layer{position:absolute;inset:6% 4%;border-radius:22px;background:var(--glass2);border:1px solid var(--line);box-shadow:0 20px 60px rgba(0,0,0,.35);transition:transform .8s cubic-bezier(.34,1.7,.5,1)}
+	.mock-stack .l1{transform:perspective(1200px) rotateY(-6deg) rotate(-4deg) translate(-14px,10px)}
+	.mock-stack .l2{transform:perspective(1200px) rotateY(-6deg) rotate(3deg) translate(14px,14px);background:linear-gradient(135deg,rgba(255,159,67,.22),var(--glass2))}
+	.mock-stack .mock{position:relative}
+	.mock-stack:hover .l1{transform:perspective(1200px) rotateY(-6deg) rotate(-9deg) translate(-56px,4px)}
+	.mock-stack:hover .l2{transform:perspective(1200px) rotateY(-6deg) rotate(8deg) translate(56px,10px)}
+	.mock-stack:hover .mock{transform:perspective(1200px) rotateY(-3deg) rotateX(1deg) translateY(-8px)}
+	@media (max-width:900px){.mock-stack .layer{display:none}}
+	/* install-step tabs: a pill that slides and stretches to the chosen tab */
+	.os-tabs{position:relative}.os-tabs button{position:relative;z-index:1}
+	.os-tabs button[aria-selected="true"]{background:none}
+	.os-pill{position:absolute;top:0;left:0;height:0;border-radius:10px;background:var(--accent-soft);box-shadow:inset 0 0 0 1px rgba(143,124,255,.3);
+	transition:transform .5s cubic-bezier(.34,1.4,.64,1),width .5s cubic-bezier(.34,1.4,.64,1)}
+	.steps.swap li{animation:step-in .45s cubic-bezier(.22,1,.36,1) backwards}
+	@keyframes step-in{from{opacity:0;filter:blur(6px);transform:translateY(6px)}}
+	/* toast: in with a spring, out quicker, with a check that draws itself */
+	.toast{position:fixed;left:50%;bottom:26px;z-index:95;display:flex;gap:10px;align-items:center;padding:12px 18px;border-radius:14px;background:rgba(16,14,36,.92);color:#ecebf7;border:1px solid var(--line);
+	box-shadow:0 16px 40px rgba(0,0,0,.45);backdrop-filter:blur(14px);transform:translateX(-50%);animation:toast-in .5s cubic-bezier(.34,1.56,.64,1)}
+	.toast.out{opacity:0;transform:translate(-50%,10px) scale(.96);filter:blur(4px);transition:opacity .18s ease-in,transform .18s ease-in,filter .18s}
+	@keyframes toast-in{from{opacity:0;transform:translate(-50%,24px) scale(.92);filter:blur(6px)}}
+	.toast svg{width:18px;height:18px;fill:none;stroke:#66e0a8;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round;flex:none}
+	.toast path{stroke-dasharray:20;stroke-dashoffset:20;animation:draw .45s .2s cubic-bezier(.22,1,.36,1) forwards}
+	/* text swap: the eyebrow line changes with a soft blur */
+	#eyebrow-text{display:inline-block}
+	@media (prefers-reduced-motion:reduce){.js .hero h1,.js .hero .lead,.js .hero .cta{animation:none}.btn.edge::before{animation:none}}
 </style>
 </head>
 <body>
@@ -221,19 +274,20 @@
   <div class="wrap">
     <section class="hero" style="padding-bottom:40px">
       <div>
-        <span class="eyebrow"><i></i> Now with Minecraft in Rust</span>
+        <span class="eyebrow"><i></i> <span id="eyebrow-text">Now with Minecraft in Rust</span></span>
         <h1>A lighter way to play Minecraft.</h1>
         <p class="lead">Vesper is a small, fast launcher for Windows, macOS and Linux. Manage instances, install mods from Modrinth in one click, launch Fabric, Quilt, Forge or NeoForge, or try <b>Vesper Rust</b>: Minecraft 26.3 running natively in Rust, with no Java at all.</p>
         <div class="cta">
           <a class="btn primary big" id="dl" data-dl href="https://github.com/Vesper-CO/vesper/releases/latest/download/Vesper-Setup.exe" download>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 11l5 5 5-5M5 20h14"/></svg><span data-dl-label>Download for Windows</span></a>
-          <a class="btn big" href="#rust">See Vesper Rust</a>
+          <a class="btn big more" href="#rust">See Vesper Rust<svg class="arrow" viewBox="0 0 16 16" aria-hidden="true"><path class="stem" d="M2 8h11"/><path d="M8.5 3.5L13 8l-4.5 4.5"/></svg></a>
         </div>
         <p class="meta" id="meta" data-dl-meta>Windows 10 or 11, 64-bit. No admin rights needed.</p>
         <p class="meta alt" data-dl-alt>Also for <a href="https://github.com/Vesper-CO/vesper/releases/latest/download/Vesper-macOS.dmg">macOS</a> and Linux (<a href="https://github.com/Vesper-CO/vesper/releases/latest/download/Vesper-linux-x86_64.AppImage">AppImage</a>, <a href="https://github.com/Vesper-CO/vesper/releases/latest/download/Vesper-linux-amd64.deb">.deb</a>).</p>
       </div>
 
-      <div class="mock" aria-hidden="true">
+      <div class="mock-stack" aria-hidden="true"><i class="layer l1"></i><i class="layer l2"></i>
+      <div class="mock">
         <div class="bar"><span><svg viewBox="0 0 512 512"><rect width="512" height="512" rx="116" fill="#0f1017"/><circle cx="232" cy="280" r="150" fill="#8f7cff"/><circle cx="338" cy="206" r="122" fill="#0f1017"/></svg>Vesper</span><span class="dots"><i></i><i></i><i></i></span></div>
         <div class="body">
           <nav>
@@ -250,7 +304,7 @@
             <div class="inst"><div class="g"></div><div><b>Modpack run</b><small>NeoForge · 1.21.1</small></div><span class="play">Play</span></div>
           </div>
         </div>
-      </div>
+      </div></div>
     </section>
 
     <section id="features">
@@ -295,7 +349,7 @@
 
     <section id="install">
       <div class="reveal"><div class="kicker">Get started</div><h2>Install in a minute.</h2></div>
-      <div class="os-tabs reveal" role="tablist" aria-label="Your system">
+      <div class="os-tabs reveal" role="tablist" aria-label="Your system"><span class="os-pill" aria-hidden="true"></span>
         <button type="button" role="tab" data-os-tab="windows" aria-selected="true">Windows</button>
         <button type="button" role="tab" data-os-tab="mac" aria-selected="false">macOS</button>
         <button type="button" role="tab" data-os-tab="linux" aria-selected="false">Linux</button>
@@ -522,6 +576,100 @@ if ('IntersectionObserver' in window) {
     if (!asset) { set(null); return; }
     set(builds[os], rel.tag_name.replace(/^v/, ''), (asset.size / 1048576).toFixed(1));
   }).catch(() => { /* keep the direct link */ });
+})();
+</script>
+
+<script>
+// ---- motion details, the same set as the app: text swaps, number pop-in, confetti, particles, toasts, icon swap
+(() => {
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const E = 'cubic-bezier(.22,1,.36,1)';
+  const layer = () => { let l = document.getElementById('fx-layer'); if (!l) { l = document.createElement('div'); l.id = 'fx-layer'; document.body.append(l); } return l; };
+  const swapText = (el, text) => {
+    if (!el || el.textContent === text) return;
+    if (reduced || !el.animate) { el.textContent = text; return; }
+    el.animate([{ opacity: 1, filter: 'blur(0)' }, { opacity: 0, filter: 'blur(6px)', transform: 'translateY(-3px)' }], { duration: 160, easing: 'ease-in' }).onfinish = () => {
+      el.textContent = text;
+      el.animate([{ opacity: 0, filter: 'blur(6px)', transform: 'translateY(3px)' }, { opacity: 1, filter: 'blur(0)', transform: 'none' }], { duration: 300, easing: E });
+    };
+  };
+  const center = (el) => { const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, r }; };
+  const confetti = (el) => {
+    if (reduced) return;
+    const { x, y, r } = center(el), L = layer(), colors = ['#8f7cff', '#c9bfff', '#ffd166', '#66e0a8', '#ff7aa2', '#7cc6ff'];
+    for (let i = 0; i < 36; i++) {
+      const p = document.createElement('i'); p.className = 'confetti';
+      p.style.cssText = `left:${x}px;top:${y}px;background:${colors[i % colors.length]};${i % 3 ? '' : 'border-radius:50%'}`; L.append(p);
+      const dx = (Math.random() - .5) * (r.width + 240), up = 90 + Math.random() * 140, land = r.height / 2 + 8 + Math.random() * 28, spin = (Math.random() - .5) * 900;
+      p.animate([
+        { transform: 'translate(-50%,-50%) scale(.6)' },
+        { transform: `translate(calc(-50% + ${dx * .6}px),calc(-50% - ${up}px)) rotate(${spin / 2}deg)`, offset: .35 },
+        { transform: `translate(calc(-50% + ${dx}px),calc(-50% + ${land}px)) rotate(${spin}deg) scale(.9)`, opacity: 1, offset: .85 },
+        { transform: `translate(calc(-50% + ${dx}px),calc(-50% + ${land}px)) rotate(${spin}deg) scale(.9)`, opacity: 0 },
+      ], { duration: 1300 + Math.random() * 400, easing: 'cubic-bezier(.2,.7,.3,1)' }).onfinish = () => p.remove();
+    }
+  };
+  const particles = (el, color) => {
+    if (reduced) return;
+    const { x, y } = center(el), L = layer();
+    for (let i = 0; i < 12; i++) {
+      const p = document.createElement('i'); p.className = 'spark'; p.style.cssText = `left:${x}px;top:${y}px;background:${color}`; L.append(p);
+      const a = (i / 12) * 6.283 + Math.random() * .4, d = 30 + Math.random() * 30;
+      p.animate([{ transform: 'translate(-50%,-50%) scale(0)' }, { transform: `translate(calc(-50% + ${Math.cos(a) * d}px),calc(-50% + ${Math.sin(a) * d}px)) scale(1)`, offset: .6 },
+        { transform: `translate(calc(-50% + ${Math.cos(a) * d * 1.3}px),calc(-50% + ${Math.sin(a) * d * 1.3}px)) scale(0)`, opacity: 0 }], { duration: 700, easing: 'cubic-bezier(.2,.8,.3,1)' }).onfinish = () => p.remove();
+    }
+  };
+  const toast = (text) => {
+    document.querySelector('.toast')?.remove();
+    const t = document.createElement('div'); t.className = 'toast'; t.setAttribute('role', 'status');
+    t.innerHTML = '<svg viewBox="0 0 18 18"><path d="M3.5 9.5l3.5 3.5 7.5-8"/></svg><span></span>'; t.lastChild.textContent = text;
+    document.body.append(t);
+    setTimeout(() => t.classList.add('out'), 3600); setTimeout(() => t.remove(), 3800); // it leaves faster than it arrives
+  };
+
+  // the eyebrow rotates through what is new, with a soft blur between lines
+  const lines = ['Now with Minecraft in Rust', 'Now on Windows, macOS and Linux', 'Mods from Modrinth in one click', 'Free, and light on memory'];
+  const eb = document.getElementById('eyebrow-text');
+  if (eb && !reduced) { let i = 0; setInterval(() => { if (!document.hidden) swapText(eb, lines[i = (i + 1) % lines.length]); }, 3600); }
+
+  // the main download button gets a travelling edge glow; a click bursts confetti, swaps its icon to a check and shows a toast
+  const ICON_DL = '<path d="M12 3v12M7 11l5 5 5-5M5 20h14"/>', ICON_OK = '<path d="M5 12.5l4.5 4.5L19 7"/>';
+  document.getElementById('dl')?.classList.add('edge');
+  document.querySelectorAll('[data-dl]').forEach((a) => a.addEventListener('click', () => {
+    if (!a.hasAttribute('download')) return; // the releases page, not a file
+    confetti(a);
+    const svg = a.querySelector('svg:not(.dc)');
+    if (svg && !reduced) svg.animate([{ transform: 'none', opacity: 1 }, { transform: 'rotate(-60deg) scale(.5)', filter: 'blur(3px)', opacity: 0 }], { duration: 140, easing: 'ease-in' }).onfinish = () => {
+      svg.innerHTML = ICON_OK; svg.animate([{ transform: 'rotate(60deg) scale(.5)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 320, easing: 'cubic-bezier(.34,1.56,.64,1)' });
+      setTimeout(() => { svg.innerHTML = ICON_DL; }, 2600);
+    };
+    toast('Download started. Thanks for trying Vesper!');
+  }));
+  document.querySelectorAll('.btn.discord').forEach((b) => b.addEventListener('click', () => particles(b, '#8f9bff')));
+
+  // version and size: a shimmer while the newest release is checked, then the digits pop in
+  const metas = document.querySelectorAll('[data-dl-meta]');
+  metas.forEach((m) => { if (m.textContent) m.classList.add('shimmer-text'); });
+  const pop = (el) => {
+    const text = el.textContent; if (!/\d/.test(text) || reduced) return;
+    el.classList.add('digits-wrap');
+    el.innerHTML = text.replace(/[\d.]+/g, (num) => `<span class="digits">${[...num].map((c, i) => `<span class="pop" style="animation-delay:${i * 40}ms">${c}</span>`).join('')}</span>`);
+  };
+  const mo = new MutationObserver((ms) => ms.forEach((m) => { const el = m.target; if (el.querySelector('.digits')) return; el.classList.remove('shimmer-text'); pop(el); }));
+  metas.forEach((m) => mo.observe(m, { childList: true }));
+  setTimeout(() => metas.forEach((m) => m.classList.remove('shimmer-text')), 6000);
+
+  // install-step tabs: the pill slides and stretches to the chosen system, and the steps swap with a soft blur
+  const tabs = document.querySelector('.os-tabs'), pill = tabs?.querySelector('.os-pill');
+  const place = () => {
+    const on = tabs.querySelector('[aria-selected="true"]'); if (!on) return;
+    pill.style.width = on.offsetWidth + 'px'; pill.style.height = on.offsetHeight + 'px'; pill.style.transform = `translate(${on.offsetLeft}px,${on.offsetTop}px)`;
+  };
+  if (tabs && pill) {
+    new MutationObserver(() => { place(); document.querySelectorAll('[data-os-steps]:not([hidden])').forEach((ol) => { ol.classList.remove('swap'); void ol.offsetWidth; ol.classList.add('swap'); }); })
+      .observe(tabs, { attributes: true, subtree: true, attributeFilter: ['aria-selected'] });
+    addEventListener('resize', place); place(); setTimeout(place, 700);
+  }
 })();
 </script>
 </body>
