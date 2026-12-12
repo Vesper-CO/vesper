@@ -82,11 +82,11 @@ static void WatchMemory(void) {
                                                      queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
         LogMemory("iOS warned it is low");
     }];
-    // Every 2 s for the first two minutes, while the game loads.
-    __block int ticks = 0;
-    [NSTimer scheduledTimerWithTimeInterval:2 repeats:YES block:^(NSTimer *t) {
-        LogMemory("loading");
-        if (++ticks >= 60) [t invalidate];
+    // On a thread of its own: the game loads on the main thread, which then runs no timers.
+    // Every 0.5 s for the first 30 s, then every 5 s for two minutes more.
+    [NSThread detachNewThreadWithBlock:^{
+        for (int i = 0; i < 60; i++) { usleep(500000); LogMemory("loading"); }
+        for (int i = 0; i < 24; i++) { sleep(5); LogMemory("playing"); }
     }];
 }
 
