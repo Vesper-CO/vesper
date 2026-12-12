@@ -243,6 +243,35 @@ def vendor_winit(src):
         return s
 
     edit(ios + '/window.rs', window_input)
+
+    # The game fills the screen: a phone has no desktop-sized window, so the size Horizon asks
+    # for is ignored (it left Vesper's own screen showing beside the game).
+    edit(ios + '/window.rs', lambda s: rep(s, '''        let frame = match window_attributes.inner_size {
+            Some(dim) => {
+                let scale_factor = screen.scale();
+                let size = dim.to_logical::<f64>(scale_factor as f64);
+                CGRect {
+                    origin: screen_bounds.origin,
+                    size: CGSize { width: size.width as _, height: size.height as _ },
+                }
+            },
+            None => screen_bounds,
+        };
+''', '''        // Vesper: always the whole screen.
+        let frame = screen_bounds;
+'''))
+
+    # Landscape only, like Minecraft on a phone: winit's default also allows portrait.
+    edit(dst + '/src/platform/ios.rs', lambda s: rep(s, '''    #[default]
+    LandscapeAndPortrait,
+
+    Landscape,
+''', '''    LandscapeAndPortrait,
+
+    // Vesper: the game is landscape only.
+    #[default]
+    Landscape,
+'''))
     shutil.copyfile(os.path.join(HERE, 'winit-vesper.rs'), ios + '/vesper.rs')
     edit(dst + '/src/platform/ios.rs', lambda s: s if 'platform_impl::vesper' in s else
          s + '\n/// Vesper: input from the app\'s on-screen controls.\npub use crate::platform_impl::vesper;\n')

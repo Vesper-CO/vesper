@@ -58,6 +58,17 @@ static const NSTimeInterval kHold = 0.32, kTap = 0.28;
         UIView *gameView = [self gameView];
         if (!gameView) return;
         [timer invalidate];
+        // The game's window covers the whole scene and turns it to landscape (its view
+        // controller allows landscape only; iOS 16 and later rotate on request).
+        UIWindow *window = gameView.window;
+        UIWindowScene *scene = window.windowScene;
+        if (scene) window.frame = scene.coordinateSpace.bounds;
+        if (@available(iOS 16.0, *)) {
+            [window.rootViewController setNeedsUpdateOfSupportedInterfaceOrientations];
+            UIWindowSceneGeometryPreferencesIOS *landscape =
+                [[UIWindowSceneGeometryPreferencesIOS alloc] initWithInterfaceOrientations:UIInterfaceOrientationMaskLandscape];
+            [scene requestGeometryUpdateWithPreferences:landscape errorHandler:nil];
+        }
         VesperHorizonControls *controls = [[VesperHorizonControls alloc] initWithFrame:gameView.bounds];
         controls.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
         [gameView addSubview:controls];
