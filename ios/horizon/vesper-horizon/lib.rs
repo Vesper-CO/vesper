@@ -202,6 +202,25 @@ pub extern "C" fn vesper_horizon_target() -> u8 {
     vesper_target::get()
 }
 
+/// Whether a text box has focus (so the keyboard may be shown again after Return hid it).
+#[unsafe(no_mangle)]
+pub extern "C" fn vesper_horizon_text_focused() -> bool {
+    input::ime_allowed()
+}
+
+/// The focused text box in the game view's physical pixels, into `out` (x, y, width, height);
+/// false when no box has focus or the game hasn't said where it is.
+#[unsafe(no_mangle)]
+pub extern "C" fn vesper_horizon_text_area(out: *mut f64) -> bool {
+    let Some(area) = input::ime_area() else { return false };
+    if out.is_null() {
+        return false;
+    }
+    // SAFETY: the caller passes room for four doubles.
+    unsafe { std::ptr::copy_nonoverlapping(area.as_ptr(), out, 4) };
+    true
+}
+
 /// Whether the game holds the pointer (playing) rather than showing a menu.
 #[unsafe(no_mangle)]
 pub extern "C" fn vesper_horizon_captured() -> bool {

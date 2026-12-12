@@ -20,6 +20,31 @@ use crate::window::WindowId as RootWindowId;
 thread_local! {
     static WINDOW: Cell<Option<WindowId>> = const { Cell::new(None) };
     static CAPTURED: Cell<bool> = const { Cell::new(false) };
+    static IME_ALLOWED: Cell<bool> = const { Cell::new(false) };
+    static IME_AREA: Cell<Option<[f64; 4]>> = const { Cell::new(None) };
+}
+
+/// The game wants text (a text box has focus) or no longer does (Window::set_ime_allowed).
+pub(crate) fn set_ime_allowed(allowed: bool) {
+    if allowed != IME_ALLOWED.get() {
+        IME_AREA.set(None);
+    }
+    IME_ALLOWED.set(allowed);
+}
+
+/// Where the focused text box is, in the view's physical pixels (Window::set_ime_cursor_area).
+pub(crate) fn set_ime_area(x: f64, y: f64, width: f64, height: f64) {
+    IME_AREA.set(Some([x, y, width, height]));
+}
+
+/// Whether a text box has focus.
+pub fn ime_allowed() -> bool {
+    IME_ALLOWED.get()
+}
+
+/// The focused text box, in physical pixels (x, y, width, height), when the game said where.
+pub fn ime_area() -> Option<[f64; 4]> {
+    IME_AREA.get().filter(|_| IME_ALLOWED.get())
 }
 
 /// The game grabbed the pointer (playing) or let it go (a menu).

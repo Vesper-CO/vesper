@@ -8,6 +8,8 @@ extern void vesper_horizon_pointer(double x, double y);
 extern void vesper_horizon_scroll(float lines);
 extern bool vesper_horizon_captured(void);
 extern uint8_t vesper_horizon_target(void);
+extern bool vesper_horizon_text_focused(void);
+extern bool vesper_horizon_text_area(double *out);
 
 // The same order as KEYS in lib.rs.
 typedef NS_ENUM(unsigned, VHKey) {
@@ -290,6 +292,22 @@ static NSInteger GuiScaleSetting(void) {
     vesper_horizon_pointer(p.x * scale, p.y * scale);
 }
 
+// Return puts the keyboard away (winit, prepare.py) while a search box keeps the focus; a tap in
+// the focused box brings it back. The box's place comes from the game (set_ime_cursor_area), a
+// little larger, so a finger's tap counts.
+- (void)keyboardAgainAt:(CGPoint)p {
+    UIView *game = self.superview;
+    if (!game || game.isFirstResponder || !vesper_horizon_text_focused()) return;
+    double a[4];
+    if (!vesper_horizon_text_area(a)) return;
+    CGFloat scale = game.contentScaleFactor ?: UIScreen.mainScreen.scale;
+    CGRect box = CGRectMake(a[0] / scale, a[1] / scale, a[2] / scale, a[3] / scale);
+    // A caret rather than a box: widen it around its middle.
+    if (box.size.width < 120) box = CGRectInset(box, (box.size.width - 120) / 2, 0);
+    if (box.size.height < 20) box = CGRectInset(box, 0, (box.size.height - 20) / 2);
+    if (CGRectContainsPoint(CGRectInset(box, -16, -14), p)) [game becomeFirstResponder];
+}
+
 // Run loop timers, not GCD: they fire inside the game's run loop.
 - (void)after:(NSTimeInterval)delay do:(void (^)(void))block {
     [NSTimer scheduledTimerWithTimeInterval:delay repeats:NO block:^(NSTimer *t) { block(); }];
@@ -458,6 +476,7 @@ static NSInteger GuiScaleSetting(void) {
         case VHRolePoint:
             if (s.pressed) vesper_horizon_mouse_button(VHLeft, false);
             else s.releaseOnPress = YES; // still waiting for its press: click then let go
+            if (!cancelled) [self keyboardAgainAt:s.last];
             break;
         default: break;
     }

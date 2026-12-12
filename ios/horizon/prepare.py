@@ -368,6 +368,41 @@ def vendor_winit(src):
                                 },
 '''))
 
+    # The keyboard: winit shows it while the game has a text box focused, and Vesper hides it on
+    # Return and shows it again on a tap in that box (VesperHorizonControls.m), so it records
+    # both here. winit ignored where the box is on iOS.
+    edit(ios + '/window.rs', lambda s: rep(rep(s, '''    pub fn set_ime_cursor_area(&self, _position: Position, _size: Size) {
+        warn!("`Window::set_ime_cursor_area` is ignored on iOS")
+    }
+''', '''    pub fn set_ime_cursor_area(&self, position: Position, size: Size) {
+        // Vesper: where the focused text box is, for the on-screen controls.
+        let scale = self.scale_factor();
+        let p = position.to_physical::<f64>(scale);
+        let s = size.to_physical::<f64>(scale);
+        super::vesper::set_ime_area(p.x, p.y, s.width, s.height);
+    }
+'''), '''    pub fn set_ime_allowed(&self, allowed: bool) {
+        if allowed {''', '''    pub fn set_ime_allowed(&self, allowed: bool) {
+        super::vesper::set_ime_allowed(allowed); // Vesper
+        if allowed {'''))
+
+    # Return also puts the keyboard away: a search box (the creative inventory's, the recipe
+    # book's) keeps the focus, and with it the keyboard over the screen.
+    edit(ios + '/view.rs', lambda s: rep(rep(s, '''    fn handle_insert_text(&self, text: &NSString) {
+''', '''    fn handle_insert_text(&self, text: &NSString) {
+        // Vesper: Return puts the keyboard away (after the Enter below).
+        let hide = text.to_string().contains(['\\n', '\\r']);
+'''), '''        );
+    }
+
+    fn handle_delete_backward(&self) {''', '''        );
+        if hide {
+            unsafe { self.resignFirstResponder() };
+        }
+    }
+
+    fn handle_delete_backward(&self) {'''))
+
     # Landscape only, like Minecraft on a phone: winit's default also allows portrait.
     edit(dst + '/src/platform/ios.rs', lambda s: rep(s, '''    #[default]
     LandscapeAndPortrait,
