@@ -1,0 +1,103 @@
+# Vesper for iOS (the ios/ folder): one unsigned .ipa (Bedrock packs; Java Edition through Horizon comes
+# next), built on a GitHub-hosted Apple-silicon macOS runner. Intel runners are not used.
+name: Vesper iOS IPA
+
+on:
+  push:
+    branches: [main]
+    tags-ignore: ['**']
+    paths: ['ios/**', '.github/workflows/ios-ipa.yml']
+  pull_request:
+    paths: ['ios/**', '.github/workflows/ios-ipa.yml']
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: 'Apple silicon macOS runner (arm64 only; Intel runners are not used)'
+        required: false
+        default: macos-15
+        type: choice
+        options: [macos-15, macos-26, macos-latest]
+
+concurrency:
+  group: vesper-ios-ipa-${{ github.ref }}-${{ inputs.runner || 'macos-15' }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build unsigned IPA
+    runs-on: ${{ inputs.runner || 'macos-15' }}
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: ios
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Use the newest Xcode (iOS 26 SDK for the Liquid Glass tab bar)
+        run: |
+          XC=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1 || true)
+          if [ -n "$XC" ]; then sudo xcode-select -s "$XC/Contents/Developer"; fi
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+
+      - name: Install build tools
+        env:
+          LDID_TAG: v2.1.5-procursus8
+        run: |
+          # Prebuilt ldid from Procursus (Homebrew would build it and openssl from source)
+          case "$(uname -m)" in arm64) LDID_ARCH=arm64 ;; *) LDID_ARCH=x86_64 ;; esac
+          mkdir -p "$RUNNER_TEMP/bin"
+          curl -fsSL -o "$RUNNER_TEMP/bin/ldid" "https://github.com/ProcursusTeam/ldid/releases/download/$LDID_TAG/ldid_macosx_$LDID_ARCH"
+          chmod +x "$RUNNER_TEMP/bin/ldid"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          cmake --version
+
+      - name: CurseForge API key
+        env:
+          CF_KEY_SECRET: ${{ secrets.CURSEFORGE_API_KEY }}
+        run: |
+          # The repo secret wins; otherwise use the key Vesper desktop ships in its public source.
+          key="$CF_KEY_SECRET"
+          if [ -z "$key" ]; then
+            src=$(curl -fsSL https://raw.githubusercontent.com/Vesper-CO/vesper/main/src-tauri/src/curseforge.rs || true)
+            key=$(printf '%s\n' "$src" | sed -n 's/.*const API_KEY: &str = "\([^"]*\)".*/\1/p' | head -n 1)
+          fi
+          if [ -n "$key" ]; then
+            echo "::add-mask::$key"
+            esc=$(printf '%s' "$key" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')
+            printf '#define VESPER_CF_KEY "%s"\n' "$esc" > Natives/vesper/VesperSecrets.h
+            echo "CurseForge key: set (${#key} characters)"
+          else
+            echo "::warning::No CurseForge key: Bedrock search will not work in this build."
+          fi
+
+      - name: Build
+        run: |
+          make package
+          ls -la artifacts
+
+      - name: Check the bundle
+        run: |
+          rm -f Natives/vesper/VesperSecrets.h
+          APP=artifacts/Payload/Vesper.app
+          test -f "$APP/vesper-ui/index.html"
+          test -f "$APP/vesper-ui/bridge.js"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' -c 'Print :CFBundleDisplayName' "$APP/Info.plist"
+          test -x "$APP/Vesper"
+          test -d "$APP/Frameworks/UnzipKit.framework"
+          du -sh "$APP"
+
+      - name: Rename IPA
+        run: |
+          mkdir -p out
+          cp artifacts/xyz.playvesper.java-*-ios.ipa "out/Vesper-${GITHUB_SHA::7}.ipa"
+          ls -la out
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: vesper-ios-ipa
+          path: ios/out/*.ipa
+          if-no-files-found: error
+          retention-days: 30

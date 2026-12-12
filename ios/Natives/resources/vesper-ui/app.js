@@ -1,0 +1,561 @@
+// Vesper mobile UI. In the iOS app, bridge.js provides invoke/listen (native code + ported
+// CurseForge/Modrinth logic); in a plain browser it runs on small mock data so the layout can be checked.
+// Java mode is a placeholder until Java Edition runs here through Horizon (Minecraft rewritten in Rust).
+'use strict';
+
+const T = window.__TAURI__;
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const num = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1).replace(/\.0$/, '') + 'M' : n >= 1e3 ? (n / 1e3).toFixed(1).replace(/\.0$/, '') + 'K' : String(n || 0));
+const size = (b) => (b >= 1 << 20 ? (b / (1 << 20)).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB');
+const ago = (iso) => {
+  const d = (Date.now() - new Date(iso).getTime()) / 864e5;
+  return d < 1 ? 'today' : d < 2 ? 'yesterday' : d < 30 ? Math.floor(d) + ' days ago' : d < 365 ? Math.floor(d / 30) + ' mo ago' : Math.floor(d / 365) + ' yr ago';
+};
+
+const invoke = T ? T.core.invoke : mockInvoke;
+const listen = T ? T.event.listen : async () => () => {};
+
+const ICON = {
+  pack: '<svg viewBox="0 0 24 24"><path d="M12 3 3 7.5 12 12l9-4.5zM3 7.5v9L12 21l9-4.5v-9M12 12v9"/></svg>',
+  get: '<svg viewBox="0 0 24 24"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19h14"/></svg>',
+  share: '<svg viewBox="0 0 24 24"><path d="M12 3v12M12 3 8 7M12 3l4 4M6 11H5a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-8a1 1 0 0 0-1-1h-1"/></svg>',
+  more: '<svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></svg>',
+  ext: '<svg viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>',
+  empty: '<svg viewBox="0 0 24 24"><path d="M12 3 3 7.5 12 12l9-4.5zM3 7.5v9L12 21l9-4.5v-9"/></svg>',
+  play: '<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="currentColor"/></svg>',
+};
+
+const CLASSES = [
+  { key: 'all', id: 0, name: 'All' },
+  { key: 'addons', id: 4984, name: 'Add-ons' },
+  { key: 'textures', id: 6929, name: 'Texture packs' },
+  { key: 'vibrant', id: 6929, name: 'Vibrant Visuals', query: 'vibrant visuals' },
+  { key: 'maps', id: 6913, name: 'Maps' },
+  { key: 'skins', id: 6925, name: 'Skins' },
+  { key: 'scripts', id: 6940, name: 'Scripts' },
+];
+
+const SORTS = {
+  bedrock: [['popularity', 'Popular'], ['downloads', 'Most downloaded'], ['updated', 'Recently updated'], ['featured', 'Featured'], ['name', 'Name']],
+};
+const store = {
+  get: (k, d) => { try { return localStorage.getItem('vesper.' + k) ?? d; } catch { return d; } },
+  set: (k, v) => { try { localStorage.setItem('vesper.' + k, v); } catch {} },
+};
+
+const state = {
+  ed: store.get('ed', 'bedrock') === 'java' ? 'java' : 'bedrock',
+  cls: CLASSES[0], query: '', sort: 'popularity', index: 0, total: 0, hits: [], lib: [], downloaded: new Map(), seq: 0,
+};
+const isJava = () => state.ed === 'java';
+
+// ---------- toast / sheet ----------
+let toastTimer;
+function toast(msg, err = false) {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.className = 'toast' + (err ? ' err' : '');
+  t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (t.hidden = true), err ? 5200 : 3000);
+}
+const fail = (e) => toast(String(e?.message || e), true);
+
+function openSheet(html) {
+  $('#sheet-body').onclick = null;
+  $('#sheet-body').innerHTML = html;
+  $('#scrim').hidden = false;
+  $('#sheet').hidden = false;
+  $('#sheet').scrollTop = 0;
+}
+function closeSheet() {
+  $('#scrim').hidden = true;
+  $('#sheet').hidden = true;
+}
+$('#scrim').addEventListener('click', closeSheet);
+// swipe the sheet down to close
+(() => {
+  const sh = $('#sheet');
+  let y0 = null;
+  sh.addEventListener('touchstart', (e) => { y0 = sh.scrollTop <= 0 ? e.touches[0].clientY : null; }, { passive: true });
+  sh.addEventListener('touchmove', (e) => {
+    if (y0 == null) return;
+    const dy = e.touches[0].clientY - y0;
+    if (dy > 0) sh.style.transform = `translateY(${dy}px)`;
+  }, { passive: true });
+  sh.addEventListener('touchend', (e) => {
+    if (y0 == null) return;
+    const dy = e.changedTouches[0].clientY - y0;
+    sh.style.transform = '';
+    if (dy > 110) closeSheet();
+    y0 = null;
+  });
+})();
+
+// ---------- tabs ----------
+let nativeBar = false;
+function show(tab, fromNative = false) {
+  if (nativeBar && !fromNative) invoke('set_tab', { id: tab }).catch(() => {});
+  $$('#tabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
+  $$('.page').forEach((p) => (p.hidden = p.dataset.page !== tab));
+  $('#view').scrollTop = 0;
+  if (tab === 'library') loadLibrary();
+}
+$$('#tabs button').forEach((b) => b.addEventListener('click', () => show(b.dataset.tab)));
+// On iOS the tab bar is a native UITabBar (Liquid Glass on iOS 26); it calls back into the page here.
+window.vesperNativeTab = (id) => show(id, true);
+async function setupNativeBar() {
+  try {
+    const r = await invoke('native_bar', {
+      items: [
+        { id: 'discover', title: 'Discover', symbol: 'safari' },
+        { id: 'library', title: 'Library', symbol: 'square.stack.3d.up' },
+        { id: 'guide', title: 'Guide', symbol: 'info.circle' },
+      ],
+      selected: $('#tabs button.active')?.dataset.tab || 'discover',
+    });
+    if (r && r.native) {
+      nativeBar = true;
+      document.documentElement.classList.add('native-bar');
+      document.documentElement.style.setProperty('--bar', (r.height || 49) + 'px');
+      refreshBadge();
+    }
+  } catch {}
+}
+
+// ---------- discover ----------
+function renderClasses() {
+  $('#classes').innerHTML = CLASSES.map((c) => `<button class="chip ${c.key === state.cls.key ? 'on' : ''}" data-k="${c.key}">${esc(c.name)}</button>`).join('');
+}
+function renderSort() {
+  const opts = SORTS.bedrock;
+  if (!opts.some(([v]) => v === state.sort)) state.sort = opts[0][0];
+  $('#sort').innerHTML = opts.map(([v, l]) => `<option value="${v}" ${v === state.sort ? 'selected' : ''}>${l}</option>`).join('');
+}
+$('#classes').addEventListener('click', (e) => {
+  const b = e.target.closest('.chip');
+  if (!b) return;
+  state.cls = CLASSES.find((c) => c.key === b.dataset.k);
+  renderClasses();
+  search(true);
+});
+
+let qTimer;
+$('#q').addEventListener('input', (e) => {
+  clearTimeout(qTimer);
+  qTimer = setTimeout(() => { state.query = e.target.value; search(true); }, 380);
+});
+$('#q').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.target.blur(); } });
+$('#sort').addEventListener('change', (e) => { state.sort = e.target.value; search(true); });
+$('#more').addEventListener('click', () => search(false));
+
+async function search(reset) {
+  const seq = ++state.seq;
+  if (isJava()) return;
+  if (reset) {
+    state.index = 0;
+    state.hits = [];
+    $('#results').innerHTML = '<div class="skel"></div>'.repeat(5);
+    $('#more').hidden = true;
+  }
+  $('#more').disabled = true;
+  const q = [state.cls.query, state.query].filter(Boolean).join(' ');
+  try {
+    const r = await invoke('cf_search', { classId: state.cls.id, query: q, sort: state.sort, index: state.index });
+    if (seq !== state.seq) return;
+    state.hits.push(...r.hits);
+    state.total = r.total || 0;
+    state.index += r.hits.length;
+    renderResults();
+  } catch (e) {
+    if (seq !== state.seq) return;
+    $('#results').innerHTML = `<div class="empty">${ICON.empty}<b>Couldn't reach CurseForge</b><span class="small">${esc(e)}</span><button class="btn sm" id="retry">Try again</button></div>`;
+    $('#retry').onclick = () => search(true);
+  } finally {
+    $('#more').disabled = false;
+  }
+}
+
+function kindTag(p) {
+  const c = CLASSES.find((x) => x.id === p.classId && !x.query);
+  const vib = (p.name + ' ' + (p.categories || []).join(' ') + ' ' + p.summary).toLowerCase();
+  const tags = [];
+  if (c && c.id) tags.push(`<span class="tag">${esc(c.name.replace(/s$/, ''))}</span>`);
+  if (/vibrant|pbr|deferred/.test(vib)) tags.push('<span class="tag accent">Vibrant Visuals</span>');
+  if (/newb|material\.bin|renderdragon shader/.test(vib)) tags.push('<span class="tag warn">Shader: jailbreak</span>');
+  return tags.join('');
+}
+
+function resultHTML(p, i) {
+  const dl = state.downloaded.get(p.id);
+  const can = p.latest && p.latest.url && p.allowed;
+  const btn = dl
+    ? `<button class="btn primary sm grow" data-act="mc" data-i="${i}">${ICON.share}Open in Minecraft</button>`
+    : can
+    ? `<button class="btn primary sm grow" data-act="get" data-i="${i}">${ICON.get}Get${p.latest.size ? ' · ' + size(p.latest.size) : ''}</button>`
+    : `<button class="btn sm grow" data-act="web" data-i="${i}">${ICON.ext}Get on CurseForge</button>`;
+  return `<article class="item" data-i="${i}">
+    ${p.icon ? `<img class="ic" src="${esc(p.icon)}" alt="" loading="lazy">` : `<div class="ic">${ICON.pack}</div>`}
+    <div class="meta">
+      <div class="name">${esc(p.name)}</div>
+      <div class="sub">${esc(p.author || '')} · ${num(p.downloads)} downloads${p.updated ? ' · ' + ago(p.updated) : ''}</div>
+      <div class="desc">${esc(p.summary)}</div>
+      <div class="tags">${kindTag(p)}</div>
+    </div>
+    <div class="actions">${btn}<button class="btn sm" data-act="info" data-i="${i}" aria-label="Details">${ICON.more}</button></div>
+    <div class="bar"></div>
+  </article>`;
+}
+
+function renderResults() {
+  const list = $('#results');
+  $('#count').textContent = state.total ? `${num(state.total)} results` : '';
+  if (!state.hits.length) {
+    list.innerHTML = `<div class="empty">${ICON.empty}<b>Nothing found</b><span class="small">Try another word or category.</span></div>`;
+  } else {
+    list.innerHTML = state.hits.map(resultHTML).join('');
+  }
+  $('#more').hidden = state.index >= Math.min(state.total, 10000) || !state.hits.length;
+}
+
+$('#results').addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-act]');
+  const card = e.target.closest('.item');
+  if (!card) return;
+  const p = state.hits[+card.dataset.i];
+  if (!b) return projectSheet(p);
+  const act = b.dataset.act;
+  if (act === 'info') return projectSheet(p);
+  if (act === 'web') return openUrl(p.url);
+  if (act === 'mc') return shareFile(state.downloaded.get(p.id));
+  if (act === 'get') {
+    const info = await getFile(p.latest, card, b);
+    if (info) {
+      state.downloaded.set(p.id, info.file);
+      card.outerHTML = resultHTML(p, +card.dataset.i);
+    }
+  }
+});
+
+async function getFile(file, card, btn) {
+  const id = 'dl' + Math.random().toString(36).slice(2);
+  const bar = card && $('.bar', card);
+  const label = btn && btn.innerHTML;
+  if (btn) { btn.disabled = true; btn.innerHTML = 'Downloading…'; }
+  const un = await listen('progress', (ev) => {
+    if (ev.payload.id !== id) return;
+    const { got, total } = ev.payload;
+    if (bar && total) bar.style.width = Math.round((got / total) * 100) + '%';
+    if (btn) btn.textContent = total ? `${Math.round((got / total) * 100)}%` : size(got);
+  });
+  try {
+    const info = await invoke('download', { url: file.url, id, fileName: file.fileName });
+    toast(`Saved ${info.title}. Tap Open in Minecraft to import it.`);
+    refreshCount();
+    if (info.warnings.some((w) => w.includes('material.bin'))) toast('Heads up: this pack has material.bin shaders, and stock iOS Minecraft ignores them.', true);
+    return info;
+  } catch (e) {
+    fail(e);
+    if (btn) { btn.disabled = false; btn.innerHTML = label; }
+    return null;
+  } finally {
+    un();
+    if (bar) bar.style.width = '0';
+  }
+}
+
+async function projectSheet(p) {
+  openSheet(`<div class="head">${p.icon ? `<img src="${esc(p.icon)}" alt="">` : `<div class="ic"></div>`}<div><h2>${esc(p.name)}</h2><div class="muted small">${esc(p.author || '')} · ${num(p.downloads)} downloads</div></div></div>
+    <p class="muted">${esc(p.summary)}</p><div class="spinner"></div>`);
+  let d;
+  try {
+    d = await invoke('cf_project', { id: p.id });
+  } catch (e) {
+    $('.spinner', $('#sheet')).outerHTML = `<div class="warnbox">${esc(e)}</div>`;
+    return;
+  }
+  if ($('#sheet').hidden) return;
+  const files = (d.files || []).slice(0, 12);
+  const blocked = !d.allowed;
+  $('.spinner', $('#sheet')).outerHTML = `
+    ${d.screenshots?.length ? `<div class="shots">${d.screenshots.map((s) => `<img src="${esc(s)}" alt="" loading="lazy">`).join('')}</div>` : ''}
+    <div class="tags row wrap">${kindTag(d)}${(d.categories || []).slice(0, 4).map((c) => `<span class="tag">${esc(c)}</span>`).join('')}</div>
+    ${blocked ? `<div class="warnbox">The author doesn't let other apps download this. Get it on CurseForge, then import the file here.</div>` : ''}
+    <b>Files</b>
+    <div class="files">${files.map((f, i) => `<div class="file"><div class="fn"><b>${esc(f.fileName)}</b><small>${esc((f.versions || []).slice(0, 3).join(', ') || '')}${f.size ? ' · ' + size(f.size) : ''} · ${ago(f.date)}</small></div>
+      ${f.url && !blocked ? `<button class="btn primary sm" data-f="${i}">${ICON.get}Get</button>` : ''}</div>`).join('') || '<span class="muted">No files.</span>'}</div>
+    <button class="btn wide" data-web>${ICON.ext}Open on CurseForge</button>`;
+  $('#sheet-body').onclick = async (e) => {
+    if (e.target.closest('[data-web]')) return openUrl(d.url);
+    const b = e.target.closest('[data-f]');
+    if (!b) return;
+    const info = await getFile(files[+b.dataset.f], null, b);
+    if (info) {
+      state.downloaded.set(p.id, info.file);
+      b.outerHTML = `<button class="btn primary sm" data-mc="${esc(info.file)}">${ICON.share}Open in Minecraft</button>`;
+      const idx = state.hits.indexOf(p);
+      const card = $(`#results .item[data-i="${idx}"]`);
+      if (card) card.outerHTML = resultHTML(p, idx);
+    }
+  };
+  $('#sheet-body').addEventListener('click', (e) => {
+    const m = e.target.closest('[data-mc]');
+    if (m) shareFile(m.dataset.mc);
+  });
+}
+
+// ---------- library ----------
+function libTags(x) {
+  const t = [`<span class="tag">${esc(x.kind)}</span>`];
+  if (x.version) t.push(`<span class="tag">v${esc(x.version)}</span>`);
+  if (x.vibrant) t.push('<span class="tag accent">Vibrant Visuals</span>');
+  if (x.scripts) t.push('<span class="tag">Scripts</span>');
+  if (x.shader_bin) t.push('<span class="tag warn">Shader: jailbreak only</span>');
+  if (x.ext === 'unknown') t.push('<span class="tag bad">Not a pack</span>');
+  if (x.min_engine) t.push(`<span class="tag">MC ${esc(x.min_engine)}+</span>`);
+  return t.join('');
+}
+
+function libHTML(x, i) {
+  return `<article class="item" data-i="${i}">
+    ${x.icon ? `<img class="ic" src="${esc(x.icon)}" alt="">` : `<div class="ic">${ICON.pack}</div>`}
+    <div class="meta">
+      <div class="name">${esc(x.title)}</div>
+      <div class="sub">${esc(x.file)} · ${size(x.size)}</div>
+      ${x.description ? `<div class="desc">${esc(x.description)}</div>` : ''}
+      <div class="tags">${libTags(x)}</div>
+    </div>
+    <div class="actions">
+      <button class="btn primary sm grow" data-act="mc" ${x.ext === 'unknown' ? 'disabled' : ''}>${ICON.share}Open in Minecraft</button>
+      <button class="btn sm" data-act="info" aria-label="More">${ICON.more}</button>
+    </div>
+  </article>`;
+}
+
+async function loadLibrary() {
+  if (isJava()) return;
+  try {
+    state.lib = await invoke('library');
+  } catch (e) {
+    return fail(e);
+  }
+  refreshBadge();
+  const el = $('#library');
+  el.innerHTML = state.lib.length
+    ? state.lib.map(libHTML).join('')
+    : `<div class="empty">${ICON.empty}<b>No packs yet</b><span class="small">Get one in Discover, or import a file or link with +.</span><button class="btn primary sm" id="go-disc">Browse packs</button></div>`;
+  const go = $('#go-disc');
+  if (go) go.onclick = () => show('discover');
+}
+
+function refreshBadge() {
+  const n = isJava() ? 0 : state.lib.length;
+  const b = $('#lib-count');
+  b.hidden = !n;
+  b.textContent = n;
+  if (nativeBar) invoke('set_badge', { id: 'library', value: n ? String(n) : null }).catch(() => {});
+}
+async function refreshCount() {
+  try { state.lib = await invoke('library'); refreshBadge(); } catch {}
+}
+
+$('#library').addEventListener('click', (e) => {
+  const card = e.target.closest('.item');
+  if (!card) return;
+  const x = state.lib[+card.dataset.i];
+  const b = e.target.closest('[data-act]');
+  if (b && b.dataset.act === 'mc') return shareFile(x.file);
+  packSheet(x);
+});
+
+function packSheet(x) {
+  openSheet(`<div class="head">${x.icon ? `<img src="${esc(x.icon)}" alt="">` : `<div class="ic"></div>`}<div><h2>${esc(x.title)}</h2><div class="muted small">${esc(x.kind)} · ${size(x.size)}</div></div></div>
+    ${x.description ? `<p class="muted">${esc(x.description)}</p>` : ''}
+    <div class="tags row wrap">${libTags(x)}</div>
+    ${x.warnings.map((w) => `<div class="warnbox ${w.startsWith('Vibrant') ? 'info' : ''}">${esc(w)}</div>`).join('')}
+    ${x.packs.length > 1 ? `<b>Inside</b><div class="packlist">${x.packs.map((p) => `<div><b>${esc(p.name)}</b><span>${esc(p.kind)}${p.version ? ' · v' + esc(p.version) : ''}</span></div>`).join('')}</div>` : ''}
+    <div class="muted small">File: ${esc(x.file)}</div>
+    <div class="actions">
+      <button class="btn primary" data-a="share" ${x.ext === 'unknown' ? 'disabled' : ''}>${ICON.share}Open in Minecraft</button>
+      <button class="btn" data-a="openin" ${x.ext === 'unknown' ? 'disabled' : ''}>Open in… (Minecraft only)</button>
+      <button class="btn" data-a="reveal">Show in Files</button>
+      <button class="btn danger" data-a="del">Delete from Vesper</button>
+    </div>`);
+  $('#sheet-body').onclick = async (e) => {
+    const a = e.target.closest('[data-a]')?.dataset.a;
+    if (!a) return;
+    if (a === 'share') return shareFile(x.file);
+    if (a === 'openin') {
+      try {
+        const r = await invoke('open_in', { file: x.file });
+        if (r && r.shown === false) toast("No app took this file. Use Open in Minecraft instead.", true);
+      } catch (err) { fail(err); }
+      return;
+    }
+    if (a === 'reveal') return invoke('reveal', { file: x.file }).catch(fail);
+    if (a === 'del') {
+      const b = e.target.closest('[data-a]');
+      if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Tap again to delete'; return; }
+      try {
+        await invoke('delete_pack', { file: x.file });
+        for (const [k, v] of state.downloaded) if (v === x.file) state.downloaded.delete(k);
+        closeSheet();
+        toast('Deleted. Anything you already imported stays in Minecraft.');
+        loadLibrary();
+      } catch (err) { fail(err); }
+    }
+  };
+}
+
+async function shareFile(file) {
+  if (!file) return;
+  try {
+    const r = await invoke('share_pack', { file });
+    if (r && r.completed && /minecraft|copy/i.test(r.activity || '')) toast('Sent to Minecraft.');
+  } catch (e) {
+    fail(e);
+  }
+}
+
+async function openUrl(url) {
+  if (!url) return;
+  try { await invoke('open_url', { url }); } catch (e) { fail(e); }
+}
+$$('[data-link]').forEach((b) => b.addEventListener('click', () => openUrl(b.dataset.link)));
+$('#files-btn').addEventListener('click', () => invoke('reveal', { file: null }).catch(fail));
+
+// ---------- import ----------
+function importSheet() {
+  openSheet(`<h2>Import</h2>
+    <p class="muted small">Paste a direct link to a .mcpack, .mcaddon, .mcworld or .zip, or pick a file you downloaded in Safari.</p>
+    <input type="url" id="imp-url" placeholder="https://…/pack.mcpack" autocapitalize="off" autocorrect="off" inputmode="url">
+    <div class="actions">
+      <button class="btn primary" id="imp-go">${ICON.get}Download</button>
+      <button class="btn" id="imp-file">Choose file…</button>
+    </div>
+    <p class="muted small">Vesper checks the pack and fixes .zip files so Minecraft accepts them.</p>`);
+  $('#imp-go').onclick = async () => {
+    const url = $('#imp-url').value.trim();
+    if (!url) return $('#imp-url').focus();
+    const info = await getFile({ url }, null, $('#imp-go'));
+    if (info) { closeSheet(); show('library'); }
+  };
+  $('#imp-file').onclick = async () => {
+    try {
+      const info = await invoke('import_pick');
+      toast(`Added ${info.title}.`);
+      closeSheet();
+      show('library');
+    } catch (err) {
+      if (!/cancel/i.test(String((err && err.message) || err))) fail(err);
+    }
+  };
+}
+$('#import-btn').addEventListener('click', () => (isJava() ? javaSoonSheet() : importSheet()));
+$('#import-btn2').addEventListener('click', importSheet);
+// ---------- edition switch ----------
+function setEd(ed, first = false) {
+  state.ed = ed;
+  store.set('ed', ed);
+  document.documentElement.classList.toggle('ed-java', ed === 'java');
+  $$('#edswitch button').forEach((b) => b.classList.toggle('on', b.dataset.ed === ed));
+  $('#q').value = state.query = '';
+  renderClasses();
+  renderSort();
+  if (ed !== 'java') refreshCount();
+  else refreshBadge();
+  search(true);
+  const page = $$('.page').find((p) => !p.hidden)?.dataset.page;
+  if (!first && page === 'library') loadLibrary();
+}
+$('#edswitch').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-ed]');
+  if (b && b.dataset.ed !== state.ed) setEd(b.dataset.ed);
+});
+
+// ---------- Java: placeholder until Horizon runs here ----------
+const HORIZON_URL = 'https://github.com/horizon-rust/horizon';
+const javaSoonHTML = () => `<div class="card soon">
+    <h3>Java Edition is being rebuilt</h3>
+    <p class="muted">Vesper's next Java Edition runs on <b>Horizon</b>, Minecraft: Java Edition rewritten in Rust. It runs as normal app code, so it won't need JIT, StikDebug or a VPN app. You'll still need to own Minecraft: Java Edition.</p>
+    <p class="muted small">Until then, everything for Bedrock works as before.</p>
+    <div class="row gap wrap">
+      <button class="btn sm primary" data-soon="bedrock">Switch to Bedrock</button>
+      <button class="btn sm" data-soon="horizon">Horizon on GitHub</button>
+    </div>
+  </div>`;
+function javaSoonSheet() {
+  openSheet(`<h2>Java Edition</h2>${javaSoonHTML()}`);
+}
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-soon]');
+  if (!b) return;
+  if (b.dataset.soon === 'horizon') return openUrl(HORIZON_URL);
+  closeSheet();
+  setEd('bedrock');
+});
+$$('.java-soon').forEach((el) => (el.innerHTML = javaSoonHTML()));
+
+// ---------- sky ----------
+(() => {
+  const c = $('#sky');
+  const g = c.getContext('2d');
+  let stars = [], w, h, dpr;
+  const size = () => {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    w = c.width = innerWidth * dpr;
+    h = c.height = innerHeight * dpr;
+    stars = Array.from({ length: Math.round((innerWidth * innerHeight) / 5200) }, () => ({
+      x: Math.random() * w, y: Math.random() * h * 0.75, r: (Math.random() * 1.1 + 0.3) * dpr, p: Math.random() * 6.28, s: 0.4 + Math.random() * 1.2,
+    }));
+  };
+  size();
+  addEventListener('resize', size);
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const frame = (t) => {
+    g.clearRect(0, 0, w, h);
+    for (const s of stars) {
+      const a = 0.35 + 0.45 * Math.sin(s.p + (t / 1000) * s.s);
+      g.globalAlpha = Math.max(0.08, a);
+      g.fillStyle = '#d9d3ff';
+      g.beginPath();
+      g.arc(s.x, s.y, s.r, 0, 6.283);
+      g.fill();
+    }
+    if (!reduce && !document.hidden) requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && !reduce) requestAnimationFrame(frame); });
+})();
+
+// ---------- start ----------
+setupNativeBar();
+setEd(state.ed, true);
+refreshCount();
+invoke('app_info').then((i) => ($('#about').textContent = `Vesper ${i.version} · not affiliated with Mojang or Microsoft`)).catch(() => {});
+
+// ---------- mock (plain browser only) ----------
+async function mockInvoke(cmd, args) {
+  await new Promise((r) => setTimeout(r, 250));
+  const icon = 'logo.svg';
+  if (cmd === 'cf_search') {
+    const hits = Array.from({ length: 8 }, (_, i) => ({
+      id: 100 + i + (args.index || 0), name: ['Prizma Visuals', 'Solar Shaders', 'Better Furniture Add-on', 'Newb X Legacy iOS', 'Skyblock Map', 'Faithful 32x'][i % 6], summary: 'A sample project used only when Vesper runs in a plain browser.',
+      author: 'someone', downloads: 123456 * (i + 1), icon, url: 'https://www.curseforge.com/minecraft-bedrock', classId: [6929, 6929, 4984, 6929, 6913, 6929][i % 6],
+      categories: ['Vibrant Visuals'], updated: new Date(Date.now() - i * 864e6).toISOString(), allowed: i !== 4, latest: { id: 1, fileName: 'pack.mcpack', url: 'https://example.com/pack.mcpack', size: 4.2e6 },
+    }));
+    return { hits, total: 240, index: args.index };
+  }
+  if (cmd === 'cf_project') return { ...(await mockInvoke('cf_search', { index: 0 })).hits[0], screenshots: [], files: [{ id: 1, fileName: 'PrizmaVisuals 1.3.10.mcpack', url: 'x', size: 5e6, date: new Date().toISOString(), versions: ['1.21.120'] }] };
+  if (cmd === 'library') return [
+    { file: 'PrizmaVisuals.mcpack', size: 5.1e6, ext: 'mcpack', kind: 'Resource pack', title: 'Prizma Visuals', description: 'Vibrant Visuals PBR pack', version: '1.3.10', min_engine: '1.21.120', packs: [], vibrant: true, shader_bin: false, scripts: false, icon, warnings: ['Vibrant Visuals pack: needs Minecraft 1.21.120+ and an A12 chip or newer, with Vibrant Visuals turned on in Video settings.'] },
+    { file: 'Newb X.mcpack', size: 2.1e6, ext: 'mcpack', kind: 'Resource pack', title: 'Newb X Legacy', description: '', version: '15.50', min_engine: '', packs: [], vibrant: false, shader_bin: true, scripts: false, icon: null, warnings: ['Contains RenderDragon shader files (material.bin). Minecraft on stock iOS ignores them: they only work with a jailbreak or a patched game.'] },
+    { file: 'Furniture.mcaddon', size: 9.4e6, ext: 'mcaddon', kind: 'Add-on', title: 'Better Furniture', description: 'Chairs and tables', version: '2.0.0', min_engine: '1.21.0', packs: [{ name: 'Furniture RP', kind: 'Resource pack', version: '2.0.0' }, { name: 'Furniture BP', kind: 'Behaviour pack', version: '2.0.0' }], vibrant: false, shader_bin: false, scripts: true, icon: null, warnings: [] },
+  ];
+  if (cmd === 'download' || cmd === 'import_file') return (await mockInvoke('library'))[0];
+  if (cmd === 'native_bar') return { native: false };
+  if (cmd === 'app_info') return { version: '0.1.0 (browser preview)' };
+  return {};
+}
