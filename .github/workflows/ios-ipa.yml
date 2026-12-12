@@ -60,21 +60,35 @@ jobs:
           rustup target add aarch64-apple-ios
           rustc --version
 
-      - name: Cache Horizon's build
-        uses: actions/cache@v4
+      # Restored from the newest earlier run and saved even when the build fails, so a failed
+      # run's compiled crates still speed up the next one.
+      - name: Restore Horizon's build cache
+        id: horizon-cache
+        uses: actions/cache/restore@v4
         with:
           path: |
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             ios/build/horizon-src/target
-          key: horizon-ios-${{ hashFiles('ios/horizon/**') }}
+          key: horizon-ios-${{ github.run_id }}
           restore-keys: horizon-ios-
 
       - name: Build Horizon (Java Edition)
         run: |
           make horizon
           ls -la build/horizon
+
+      - name: Save Horizon's build cache
+        if: always() && steps.horizon-cache.outcome == 'success'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            ios/build/horizon-src/target
+          key: horizon-ios-${{ github.run_id }}
 
       - name: CurseForge API key
         env:

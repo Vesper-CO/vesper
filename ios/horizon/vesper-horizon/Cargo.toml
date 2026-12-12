@@ -14,3 +14,6 @@ path = "lib.rs"
 horizon-game = { path = "../horizon-game" }
 horizon-guest-stack = { path = "../horizon-guest-stack" }
 libc = "0.2"
+
+[lints]
+workspace = true
