@@ -78,7 +78,8 @@ async function sendToPhone() {
       bar.hidden = false;
       bar.firstElementChild.style.width = `${Math.round((p.sent / p.total) * 100)}%`;
       state.textContent = p.state === 'sent' ? 'Sent. Your iPhone is checking the files.' : `Sending… ${mb(p.sent)} of ${mb(p.total)}`;
-    } else if (p.state === 'wrong-code') state.textContent = `The iPhone entered a wrong code (${p.tries_left} tries left).`;
+    } else if (p.state === 'done') { toast('Your iPhone has the files. Java Edition is ready there.', 'ok'); m.close(); }
+    else if (p.state === 'wrong-code') state.textContent = `The iPhone entered a wrong code (${p.tries_left} tries left).`;
     else if (p.state === 'closed') state.textContent = p.reason;
     else if (p.state === 'error') state.textContent = `The transfer stopped: ${p.message}`;
   });

@@ -7,6 +7,7 @@
 //!
 //! The phone finds the computer with Bonjour (`_vesper-share._tcp`) or by the address shown, then:
 //!   GET /v1/info       -> {"build", "output_version", "files", "bytes"}
+//!   GET /v1/done       -> the phone checked and saved everything (the window closes)
 //!   GET /v1/resources  -> one stream: "VSPR1\n", then per file a u16 path length, the path (UTF-8,
 //!                         `/`-separated), a u64 size and the bytes (big-endian numbers); then a u16 0
 //!                         and the SHA-256 of everything before it.
@@ -247,6 +248,10 @@ async fn serve(sock: TcpStream, ev: Events<'_>, files: &[Entry], code: &str, inf
         return Ok(());
     }
     match target {
+        "/v1/done" => {
+            ev(json!({"state": "done"}));
+            sock.write_all(reply("200 OK", "{}").as_bytes()).await?;
+        }
         "/v1/info" => {
             ev(json!({"state": "connected", "phone": peer}));
             sock.write_all(reply("200 OK", info).as_bytes()).await?;
