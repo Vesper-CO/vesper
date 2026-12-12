@@ -618,9 +618,9 @@ function horizonHTML() {
       <label class="row gap small fx-cb"><input type="checkbox" data-hz-opt="creative"${o.creative ? ' checked' : ''}><span class="box">${FX.icons.check}</span>Creative</label>
     </div>
     <p class="muted small">Test build: the world opens straight away. Left stick moves (push past the edge to sprint); drag elsewhere to look, tap to place or use, hold to break. In menus, tap to click. To get back to Vesper, close the app from the app switcher.</p>
+    <button class="btn primary wide hz-play${horizon.running || horizon.ended ? '' : ' fx-glow'}" data-hz="play"${horizon.running || horizon.ended ? ' disabled' : ''}>${horizon.running ? 'Starting…' : account.signedIn ? 'Play' : 'Play offline'}</button>
     <div class="row gap wrap">
-      <button class="btn primary grow${horizon.running || horizon.ended ? '' : ' fx-glow'}" data-hz="play"${horizon.running || horizon.ended ? ' disabled' : ''}>${horizon.running ? 'Starting…' : account.signedIn ? 'Play' : 'Play offline'}</button>
-      ${account.signedIn ? `<button class="btn sm" data-hz="offline"${horizon.running || horizon.ended ? ' disabled' : ''}>Offline</button>` : ''}
+      ${account.signedIn ? `<button class="btn sm" data-hz="offline"${horizon.running || horizon.ended ? ' disabled' : ''}>Play offline</button>` : ''}
       <button class="btn sm" data-hz="log">Show log</button>
       <button class="btn sm" data-hz="folder">Open folder</button>
     </div>

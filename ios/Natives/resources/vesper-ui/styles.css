@@ -172,3 +172,6 @@ html:not(.ed-java) .only-j, .ed-java .only-b { display: none !important; }
 /* Horizon's log */
 pre.log { max-height: 50vh; overflow: auto; margin: 0; padding: 10px 12px; border-radius: 12px; background: rgba(0, 0, 0, .35);
   border: 1px solid var(--line); font: 11px/1.45 ui-monospace, Menlo, monospace; white-space: pre-wrap; word-break: break-word; user-select: text; -webkit-user-select: text; }
+
+/* Play gets its own row, so Starting… always fits */
+.hz-play { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
