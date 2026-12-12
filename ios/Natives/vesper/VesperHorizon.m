@@ -157,7 +157,7 @@ NSString *VesperHorizonPlay(NSDictionary *opts) {
 #ifndef VESPER_HORIZON
     return @"This build of Vesper has no Horizon.";
 #else
-    if (ended) return @"Horizon stopped. To play again, close Vesper from the app switcher and open it again.";
+    if (ended) return @"The game stopped. To play again, close Vesper from the app switcher and open it again.";
     if (started) return @"Horizon is already running.";
     NSString *dir = HorizonDir();
     if (!ResourcesReady(dir)) return @"Copy the prepared resources into Horizon/resources first.";

@@ -32,6 +32,8 @@ git -C "$SRC" clean -q -fdx -e target
 cd "$SRC"
 cargo fetch --target "$TARGET" >/dev/null
 WINIT="$(ls -d "${CARGO_HOME:-$HOME/.cargo}"/registry/src/*/winit-0.30.13 | head -1)"
+# Vesper's name instead of Horizon's, as on desktop (rebrand/README.md), then the iOS changes.
+python3 "$HERE/rebrand/rebrand.py" "$SRC"
 python3 "$HERE/prepare.py" "$WINIT"
 
 mkdir -p "$OUT"

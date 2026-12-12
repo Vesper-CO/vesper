@@ -606,8 +606,8 @@ function horizonHTML() {
   return `${acc}<div class="card soon">
     <h3>Java Edition</h3>
     <p class="muted small">${horizon.ended
-      ? `Horizon stopped (code ${esc(String(horizon.code))}). Tap <b>Show log</b> to see why. To play again, close Vesper from the app switcher and open it again.`
-      : `Horizon ${horizon.running ? 'is starting. The game covers this screen once it has loaded.' : 'is ready. Saves, options and logs are in Files › Vesper › Horizon.'}`}</p>
+      ? `The game stopped (code ${esc(String(horizon.code))}). Tap <b>Show log</b> to see why. To play again, close Vesper from the app switcher and open it again.`
+      : `Java Edition ${horizon.running ? 'is starting. The game covers this screen once it has loaded.' : 'is ready. Saves, options and logs are in Files › Vesper › Horizon.'}`}</p>
     <p class="muted small">Opens Minecraft's title screen: Singleplayer, Multiplayer and Options, as on a computer. In menus, tap to click; tapping a text box brings up the keyboard. Playing: the left stick moves (push past the edge to sprint), drag elsewhere to look, tap to hit a mob or use and place on a block, hold to break, and tap the hotbar to pick a slot. To get back to Vesper, close the app from the app switcher.</p>
     <button class="btn primary wide hz-play${horizon.running || horizon.ended ? '' : ' fx-glow'}" data-hz="play"${horizon.running || horizon.ended ? ' disabled' : ''}>${horizon.running ? 'Starting…' : account.signedIn ? 'Play' : 'Play offline'}</button>
     <div class="row gap wrap">
@@ -828,7 +828,7 @@ function logSheet(title, text) {
 }
 listen('horizon-ended', async (ev) => {
   await refreshHorizon();
-  logSheet(`Horizon stopped (code ${ev.payload.code})`, ev.payload.log);
+  logSheet(`The game stopped (code ${ev.payload.code})`, ev.payload.log);
 });
 
 // ---------- Get from computer (desktop Vesper: Settings › iPhone › Send to iPhone) ----------
