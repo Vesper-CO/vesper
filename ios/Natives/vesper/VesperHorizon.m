@@ -34,9 +34,19 @@ static NSString *HorizonDir(void) {
     return dir;
 }
 
+// Resources copied into Files > Vesper > Horizon > resources win; otherwise the ones packed into this
+// app on the player's own computer (tools/pack-java-resources.py), read in place from the bundle.
+static NSString *ResourcesDir(NSString *dir) {
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSString *own = [dir stringByAppendingPathComponent:@"resources"];
+    if ([fm fileExistsAtPath:[own stringByAppendingPathComponent:@"horizon-resources.json"]]) return own;
+    NSString *packed = [NSBundle.mainBundle.resourcePath stringByAppendingPathComponent:@"HorizonResources"];
+    if ([fm fileExistsAtPath:[packed stringByAppendingPathComponent:@"horizon-resources.json"]]) return packed;
+    return nil;
+}
+
 static BOOL ResourcesReady(NSString *dir) {
-    NSString *marker = [[dir stringByAppendingPathComponent:@"resources"] stringByAppendingPathComponent:@"horizon-resources.json"];
-    return [NSFileManager.defaultManager fileExistsAtPath:marker];
+    return ResourcesDir(dir) != nil;
 }
 
 NSDictionary *VesperHorizonStatus(void) {
@@ -98,7 +108,7 @@ NSString *VesperHorizonPlay(NSDictionary *opts) {
     NSString *logs = [dir stringByAppendingPathComponent:@"logs"];
     NSMutableArray<NSString *> *args = [NSMutableArray arrayWithObjects:
         NSBundle.mainBundle.executablePath,
-        @"--resources", [dir stringByAppendingPathComponent:@"resources"],
+        @"--resources", ResourcesDir(dir),
         @"--game-dir", [dir stringByAppendingPathComponent:@"game"],
         @"--home", logs,
         @"--world", world,
