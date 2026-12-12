@@ -1,0 +1,9 @@
+/artifacts
+/build
+/Natives/build
+.DS_Store
+xcshareddata/
+xcuserdata/
+project.xcworkspace/
+entitlements.codesign.xml
+/Natives/vesper/VesperSecrets.h
