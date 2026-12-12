@@ -1,0 +1,18 @@
+#import <Foundation/Foundation.h>
+
+// Java Edition through Horizon (Minecraft: Java Edition rewritten in Rust), linked in as
+// build/horizon/libvesper_horizon.a. No JIT and no Java: Horizon is native code.
+//
+// Its files live in Documents/Horizon, which the Files app shows under Vesper:
+//   resources/  the game's resources, prepared from the player's own Minecraft on a computer
+//               (desktop Vesper's Rust edition prepares them), copied over whole
+//   game/       saves, options.txt, packs
+//   logs/       Horizon's logs and crash reports, and vesper-horizon.log (its output)
+
+// {available: built with Horizon, ready: resources found, folder: Documents/Horizon path}
+NSDictionary *VesperHorizonStatus(void);
+
+// Starts the game on the main run loop shortly after it returns. Horizon's window covers
+// Vesper's; the game runs until the app is closed. opts: world (name), distance (2..32),
+// creative (bool). Returns an error message, or nil when the game is starting.
+NSString *VesperHorizonPlay(NSDictionary *opts);

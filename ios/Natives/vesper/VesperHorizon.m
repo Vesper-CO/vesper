@@ -1,0 +1,113 @@
+#import <UIKit/UIKit.h>
+#import <crt_externs.h>
+#import <stdio.h>
+#import <stdlib.h>
+#import "VesperHorizon.h"
+
+#ifdef VESPER_HORIZON
+// ios/horizon/vesper-horizon/lib.rs
+extern int vesper_horizon_main(void);
+#endif
+
+static BOOL started;
+
+static NSString *HorizonDir(void) {
+    NSString *docs = [NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES) firstObject];
+    NSString *dir = [docs stringByAppendingPathComponent:@"Horizon"];
+    NSFileManager *fm = NSFileManager.defaultManager;
+    for (NSString *sub in @[@"resources", @"game", @"logs"]) {
+        [fm createDirectoryAtPath:[dir stringByAppendingPathComponent:sub] withIntermediateDirectories:YES attributes:nil error:nil];
+    }
+    NSString *readme = [dir stringByAppendingPathComponent:@"README.txt"];
+    if (![fm fileExistsAtPath:readme]) {
+        NSString *text =
+            @"Horizon (Minecraft: Java Edition in Rust) for Vesper\n\n"
+            @"resources: put the prepared resources here. On a computer, play once with Vesper's Rust edition, then copy "
+            @"the contents of %APPDATA%\\Vesper\\rust\\prepared\\<build> (the folder with horizon-resources.json) into it.\n"
+            @"game: your worlds (saves), options.txt and packs.\n"
+            @"logs: Horizon's logs; send vesper-horizon.log and latest.log with a bug report.\n";
+        [text writeToFile:readme atomically:YES encoding:NSUTF8StringEncoding error:nil];
+    }
+    return dir;
+}
+
+static BOOL ResourcesReady(NSString *dir) {
+    NSString *marker = [[dir stringByAppendingPathComponent:@"resources"] stringByAppendingPathComponent:@"horizon-resources.json"];
+    return [NSFileManager.defaultManager fileExistsAtPath:marker];
+}
+
+NSDictionary *VesperHorizonStatus(void) {
+    NSString *dir = HorizonDir();
+#ifdef VESPER_HORIZON
+    BOOL available = YES;
+#else
+    BOOL available = NO;
+#endif
+    return @{@"available": @(available), @"ready": @(ResourcesReady(dir)), @"folder": dir, @"running": @(started)};
+}
+
+#ifdef VESPER_HORIZON
+static void StartHorizon(NSArray<NSString *> *args, NSString *logs) {
+    // Horizon's own output (startup errors, panics) goes to a file the player can find in Files.
+    NSString *log = [logs stringByAppendingPathComponent:@"vesper-horizon.log"];
+    if (freopen(log.fileSystemRepresentation, "w", stderr)) setvbuf(stderr, NULL, _IONBF, 0);
+    if (freopen(log.fileSystemRepresentation, "a", stdout)) setvbuf(stdout, NULL, _IOLBF, 0);
+    fprintf(stderr, "Vesper: starting Horizon:");
+    for (NSString *a in args) fprintf(stderr, " %s", a.UTF8String);
+    fprintf(stderr, "\n");
+
+    // The same as desktop Vesper: no "I'm playing" ping, no Horizon cosmetics, no Discord.
+    setenv("HORIZON_TELEMETRY_URL", "off", 1);
+    setenv("HORIZON_NO_HEARTBEAT", "1", 1);
+    setenv("HORIZON_COSMETICS", "0", 1);
+    setenv("HORIZON_NO_DISCORD", "1", 1);
+    setenv("HORIZON_HOME", logs.fileSystemRepresentation, 1);
+
+    // Horizon reads its command line as the process's (Rust's std asks _NSGetArgv).
+    int argc = (int)args.count;
+    char **argv = calloc((size_t)argc + 1, sizeof(char *));
+    for (int i = 0; i < argc; i++) argv[i] = strdup(args[i].fileSystemRepresentation);
+    *_NSGetArgv() = argv;
+    *_NSGetArgc() = argc;
+
+    UIApplication.sharedApplication.idleTimerDisabled = YES;
+    int code = vesper_horizon_main(); // runs the main run loop while the game plays
+    fprintf(stderr, "Vesper: Horizon ended (%d)\n", code);
+    UIApplication.sharedApplication.idleTimerDisabled = NO;
+}
+#endif
+
+NSString *VesperHorizonPlay(NSDictionary *opts) {
+#ifndef VESPER_HORIZON
+    return @"This build of Vesper has no Horizon.";
+#else
+    if (started) return @"Horizon is already running.";
+    NSString *dir = HorizonDir();
+    if (!ResourcesReady(dir)) return @"Copy the prepared resources into Horizon/resources first.";
+
+    NSString *world = [opts[@"world"] isKindOfClass:NSString.class] ? opts[@"world"] : @"";
+    world = [world stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    if (!world.length || [world containsString:@"/"] || [world hasPrefix:@"."] || world.length > 64) world = @"Vesper";
+    NSInteger distance = [opts[@"distance"] respondsToSelector:@selector(integerValue)] ? [opts[@"distance"] integerValue] : 8;
+    distance = MAX(2, MIN(32, distance));
+
+    NSString *logs = [dir stringByAppendingPathComponent:@"logs"];
+    NSMutableArray<NSString *> *args = [NSMutableArray arrayWithObjects:
+        NSBundle.mainBundle.executablePath,
+        @"--resources", [dir stringByAppendingPathComponent:@"resources"],
+        @"--game-dir", [dir stringByAppendingPathComponent:@"game"],
+        @"--home", logs,
+        @"--world", world,
+        @"--render-distance", [NSString stringWithFormat:@"%ld", (long)distance],
+        nil];
+    if ([opts[@"creative"] boolValue]) [args addObject:@"--creative"];
+
+    started = YES;
+    // From a run loop timer, not a GCD block: the game runs the main run loop inside this call,
+    // and the main queue would not drain inside one of its own blocks.
+    [NSTimer scheduledTimerWithTimeInterval:0.25 repeats:NO block:^(NSTimer *timer) {
+        StartHorizon(args, logs);
+    }];
+    return nil;
+#endif
+}

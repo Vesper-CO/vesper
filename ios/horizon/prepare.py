@@ -1,0 +1,250 @@
+"""Readies a Horizon checkout for Vesper's iOS build. Run it from the checkout:
+
+    python3 prepare.py WINIT_SRC
+
+WINIT_SRC is winit 0.30.13 from cargo's registry (after `cargo fetch`). The script
+1. keeps Horizon's desktop-only code off iOS,
+2. lets the main thread pass the guest stack check (Vesper gives it the stack itself),
+3. copies winit into third_party/winit with two iOS changes and patches the workspace to it,
+4. adds Vesper's static library crate (vesper-horizon) to the workspace.
+Each step is skipped when the checkout already has it, so it works across Horizon versions.
+"""
+import os
+import shutil
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def edit(path, fn):
+    s = open(path, encoding='utf-8').read()
+    t = fn(s)
+    if t == s:
+        print('unchanged:', path)
+        return
+    open(path, 'w', encoding='utf-8', newline='\n').write(t)
+    print('edited:', path)
+
+
+def rep(s, a, b):
+    """Replace a with b once; fine if b is already there."""
+    if a not in s:
+        assert b in s, 'not found: ' + a[:100]
+        return s
+    return s.replace(a, b, 1)
+
+
+# ---------- 1. Horizon's desktop-only code ----------
+
+# horizon-hdr: Vulkan HDR calls exist on no Apple platform (wgpu has no Vulkan backend there).
+# The functions stay on iOS as stubs, so callers gated only on "not macOS" still build.
+def hdr_lib(s):
+    if 'iOS: no Vulkan' in s:
+        return s
+    s = s.replace('#[cfg(not(target_os = "macos"))]', '#[cfg(not(target_vendor = "apple"))]')
+    s = s.replace('#[cfg(all(test, not(target_os = "macos")))]', '#[cfg(all(test, not(target_vendor = "apple")))]')
+    s = rep(s, '    #[cfg(target_os = "macos")]\n    let _ = (device, surface, peak, black);',
+            '    #[cfg(target_vendor = "apple")]\n    let _ = (device, surface, peak, black);')
+    s += '''
+/// iOS: no Vulkan, so wgpu opens the device itself.
+#[cfg(all(target_vendor = "apple", not(target_os = "macos")))]
+pub fn open_vulkan_device(
+    _adapter: &wgpu::Adapter,
+    _desc: &wgpu::DeviceDescriptor<'_>,
+) -> Option<Result<(wgpu::Device, wgpu::Queue), wgpu::RequestDeviceError>> {
+    None
+}
+
+/// iOS: not a Vulkan adapter.
+#[cfg(all(target_vendor = "apple", not(target_os = "macos")))]
+pub fn vulkan_multi_draw_limit(_adapter: &wgpu::Adapter) -> Option<u32> {
+    None
+}
+'''
+    return s
+
+
+edit('crates/horizon-hdr/src/lib.rs', hdr_lib)
+edit('crates/horizon-hdr/Cargo.toml', lambda s: rep(
+    s, "[target.'cfg(not(target_os = \"macos\"))'.dependencies]",
+    "[target.'cfg(not(target_vendor = \"apple\"))'.dependencies]"))
+
+# horizon-client-input: arboard has no iOS backend (on iOS it picks its Linux one and pulls in Wayland).
+edit('crates/horizon-client-input/Cargo.toml', lambda s: rep(
+    s, "[target.'cfg(not(target_os = \"android\"))'.dependencies]\narboard",
+    "[target.'cfg(not(any(target_os = \"android\", target_os = \"ios\")))'.dependencies]\narboard"))
+edit('crates/horizon-client-input/src/clipboard.rs', lambda s: s if 'target_os = "ios"' in s else (
+    s.replace('#[cfg(target_os = "android")]', '#[cfg(any(target_os = "android", target_os = "ios"))]')
+     .replace('#[cfg(not(target_os = "android"))]', '#[cfg(not(any(target_os = "android", target_os = "ios")))]')))
+
+
+# horizon-dualsense: the Xbox/DualShock HID helpers use hidapi, which iOS lacks
+# (newer Horizon already keeps them off iOS).
+def xbox(s):
+    if 'target_os = "ios"' in s:
+        return s
+    s = rep(s, '#[cfg(not(windows))]\nfn write_bluetooth(', '#[cfg(not(any(windows, target_os = "ios")))]\nfn write_bluetooth(')
+    s = rep(s, '\nfn log_open(', '\n#[cfg(not(target_os = "ios"))]\nfn log_open(')
+    s = rep(s, '\nfn is_sonys_dualshock(', '\n#[cfg(not(target_os = "ios"))]\nfn is_sonys_dualshock(')
+    return s
+
+
+if os.path.exists('crates/horizon-dualsense/src/xbox/device.rs'):
+    edit('crates/horizon-dualsense/src/xbox/device.rs', xbox)
+
+
+# ---------- 2. The guest stack on iOS's main thread ----------
+# iOS gives the main thread 1 MiB, and an app can't link a bigger one. Vesper's library
+# (vesper-horizon) moves the main thread onto a mapped stack of the full size before the
+# game starts, which libpthread doesn't know about: so the main thread isn't measured.
+def guest_stack(s):
+    if 'Vesper: the main thread' in s:
+        return s
+    return rep(
+        s,
+        '    #[cfg(target_vendor = "apple")]\n    {\n        // SAFETY: pthread_self names the live calling thread.\n',
+        '    // Vesper: the main thread runs on the stack vesper-horizon mapped for it.\n'
+        '    #[cfg(target_os = "ios")]\n'
+        '    // SAFETY: pthread_main_np only reads the calling thread\'s identity.\n'
+        '    if unsafe { libc::pthread_main_np() } != 0 {\n'
+        '        return Ok(());\n'
+        '    }\n'
+        '    #[cfg(target_vendor = "apple")]\n    {\n        // SAFETY: pthread_self names the live calling thread.\n')
+
+
+edit('crates/horizon-guest-stack/src/lib.rs', guest_stack)
+
+
+# ---------- 3. winit, attached to Vesper's running app ----------
+def vendor_winit(src):
+    dst = 'third_party/winit'
+    if os.path.exists(dst):
+        shutil.rmtree(dst)
+    shutil.copytree(src, dst)
+    ios = dst + '/src/platform_impl/ios'
+
+    # run_app: winit starts UIKit itself (UIApplicationMain). Vesper already runs UIKit, so the
+    # loop attaches to it: launch is over, the app is active, and the main run loop runs on
+    # here (run_app never returns on iOS, attached or not).
+    def event_loop(s):
+        s = rep(s, '''        assert!(
+            application.is_none(),
+            "\\
+                `EventLoop` cannot be `run` after a call to `UIApplicationMain` on iOS\\nNote: \\
+             `EventLoop::run_app` calls `UIApplicationMain` on iOS",
+        );
+''', '''        // Vesper: an app that already runs UIKit hosts the loop.
+        let attached = application.is_some();
+''')
+        s = rep(s, '''        app_state::will_launch(self.mtm, handler);
+''', '''        app_state::will_launch(self.mtm, handler);
+
+        if attached {
+            app_state::did_finish_launching(self.mtm);
+            app_state::handle_nonuser_event(self.mtm, EventWrapper::StaticEvent(Event::Resumed));
+            loop {
+                unsafe { core_foundation::runloop::CFRunLoopRun() };
+            }
+        }
+''')
+        return s
+
+    edit(ios + '/event_loop.rs', event_loop)
+
+    # Windows: in an app with scenes (Vesper's), a window shows only in a scene.
+    def window(s):
+        return rep(s, '''        let this: Retained<Self> = unsafe { msg_send_id![mtm.alloc(), initWithFrame: frame] };
+''', '''        let this: Retained<Self> = unsafe { msg_send_id![mtm.alloc(), initWithFrame: frame] };
+
+        // Vesper: put the window in the app's scene.
+        unsafe {
+            let app: Option<Retained<UIApplication>> =
+                msg_send_id![UIApplication::class(), sharedApplication];
+            if let Some(app) = app {
+                let scenes: Retained<AnyObject> = msg_send_id![&app, connectedScenes];
+                let scene: Option<Retained<AnyObject>> = msg_send_id![&scenes, anyObject];
+                if let Some(scene) = scene {
+                    let is_window_scene: bool =
+                        msg_send![&scene, isKindOfClass: class!(UIWindowScene)];
+                    if is_window_scene {
+                        let _: () = msg_send![&this, setWindowScene: &*scene];
+                    }
+                }
+            }
+        }
+''')
+
+    edit(ios + '/window.rs', window)
+
+    # Horizon uses the unmodified key and scan codes, which winit has only on desktops.
+    # iOS: the unmodified key is the logical key, and there are no scan codes.
+    def platform_mod(s):
+        s = rep(s, '    orbital_platform,\n    docsrs\n))]\npub mod modifier_supplement;',
+                '    orbital_platform,\n    ios_platform,\n    docsrs\n))]\npub mod modifier_supplement;')
+        s = rep(s, '#[cfg(any(windows_platform, macos_platform, x11_platform, wayland_platform, docsrs))]\npub mod scancode;',
+                '#[cfg(any(windows_platform, macos_platform, x11_platform, wayland_platform, ios_platform, docsrs))]\npub mod scancode;')
+        return s
+
+    edit(dst + '/src/platform/mod.rs', platform_mod)
+
+    def modifier_supplement(s):
+        s = rep(s, '''    fn text_with_all_modifiers(&self) -> Option<&str> {
+        self.platform_specific.text_with_all_modifiers.as_ref().map(|s| s.as_str())
+    }''', '''    fn text_with_all_modifiers(&self) -> Option<&str> {
+        #[cfg(target_os = "ios")]
+        return self.text.as_ref().map(|s| s.as_str());
+        #[cfg(not(target_os = "ios"))]
+        self.platform_specific.text_with_all_modifiers.as_ref().map(|s| s.as_str())
+    }''')
+        s = rep(s, '''    fn key_without_modifiers(&self) -> Key {
+        self.platform_specific.key_without_modifiers.clone()
+    }''', '''    fn key_without_modifiers(&self) -> Key {
+        #[cfg(target_os = "ios")]
+        return self.logical_key.clone();
+        #[cfg(not(target_os = "ios"))]
+        self.platform_specific.key_without_modifiers.clone()
+    }''')
+        return s
+
+    edit(dst + '/src/platform/modifier_supplement.rs', modifier_supplement)
+
+    def ios_mod(s):
+        if 'physicalkey_to_scancode' in s:
+            return s
+        return s + '''
+// Vesper: iOS reports no scan codes.
+pub(crate) fn physicalkey_to_scancode(_key: crate::keyboard::PhysicalKey) -> Option<u32> {
+    None
+}
+
+pub(crate) fn scancode_to_physicalkey(_scancode: u32) -> crate::keyboard::PhysicalKey {
+    crate::keyboard::PhysicalKey::Unidentified(crate::keyboard::NativeKeyCode::Unidentified)
+}
+'''
+
+    edit(ios + '/mod.rs', ios_mod)
+
+    # A crates.io package's Cargo.toml was normalized on publish and is fine as a path crate;
+    # its .cargo_vcs_info.json and Cargo.toml.orig are harmless.
+
+
+vendor_winit(sys.argv[1])
+
+
+def workspace(s):
+    s = rep(s, '[patch.crates-io]\n',
+            '[patch.crates-io]\n# Vesper: winit attached to an app that already runs UIKit (iOS).\n'
+            'winit = { path = "third_party/winit" }\n')
+    s = rep(s, '[workspace]\nexclude = [', '[workspace]\nexclude = ["third_party/winit", ')
+    s = rep(s, 'members = [\n', 'members = [\n    "crates/vesper-horizon",\n')
+    return s
+
+
+edit('Cargo.toml', workspace)
+
+# ---------- 4. Vesper's static library ----------
+dst = 'crates/vesper-horizon'
+if os.path.exists(dst):
+    shutil.rmtree(dst)
+shutil.copytree(os.path.join(HERE, 'vesper-horizon'), dst)
+print('copied:', dst)

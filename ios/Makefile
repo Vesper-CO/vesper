@@ -3,7 +3,8 @@ SHELL := /bin/bash
 $(VERBOSE).SILENT:
 
 # Builds Vesper for iOS on macOS: `make package` gives artifacts/xyz.playvesper.java-<version>-ios.ipa (unsigned;
-# sign it when you sideload). Needs Xcode (iPhoneOS SDK), cmake and ldid.
+# sign it when you sideload). Needs Xcode (iPhoneOS SDK), cmake and ldid. Run `make horizon` first for Java
+# Edition (Horizon, built with Rust: rustup target add aarch64-apple-ios); without it the app has no Java.
 
 SOURCEDIR   := $(shell printf "%q\n" "$(shell pwd)")
 OUTPUTDIR   := $(SOURCEDIR)/artifacts
@@ -27,12 +28,17 @@ endif
 all: clean package dsym
 
 help:
+	echo 'make horizon   builds Horizon (Java Edition, Rust) into build/horizon'
 	echo 'make native    builds the app binary'
 	echo 'make assets    compiles Assets.xcassets'
 	echo 'make payload   makes artifacts/Payload/Vesper.app'
 	echo 'make package   makes the unsigned .ipa'
 	echo 'make dsym      writes debug symbols'
 	echo 'make clean     removes build output'
+
+horizon:
+	echo '[Vesper $(VERSION)] horizon'
+	bash $(SOURCEDIR)/horizon/build.sh
 
 native:
 	echo '[Vesper $(VERSION)] native'
@@ -81,4 +87,4 @@ dsym: payload
 clean:
 	rm -rf $(WORKINGDIR) $(OUTPUTDIR)
 
-.PHONY: all help native assets payload package dsym clean
+.PHONY: all help horizon native assets payload package dsym clean

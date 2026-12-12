@@ -475,28 +475,105 @@ $('#edswitch').addEventListener('click', (e) => {
   if (b && b.dataset.ed !== state.ed) setEd(b.dataset.ed);
 });
 
-// ---------- Java: placeholder until Horizon runs here ----------
+// ---------- Java: Horizon (Minecraft: Java Edition in Rust, linked into the app) ----------
 const HORIZON_URL = 'https://github.com/horizon-rust/horizon';
-const javaSoonHTML = () => `<div class="card soon">
-    <h3>Java Edition is being rebuilt</h3>
-    <p class="muted">Vesper's next Java Edition runs on <b>Horizon</b>, Minecraft: Java Edition rewritten in Rust. It runs as normal app code, so it won't need JIT, StikDebug or a VPN app. You'll still need to own Minecraft: Java Edition.</p>
-    <p class="muted small">Until then, everything for Bedrock works as before.</p>
+let horizon = null; // { available, ready, folder, running } from the app; null in a browser
+const horizonOpts = () => ({
+  world: store.get('hzWorld') || 'Vesper',
+  distance: Number(store.get('hzDistance') || 8),
+  creative: store.get('hzCreative') === '1',
+});
+function horizonHTML() {
+  if (!horizon || !horizon.available) {
+    return `<div class="card soon">
+      <h3>Java Edition</h3>
+      <p class="muted">This build of Vesper doesn't include <b>Horizon</b>, Minecraft: Java Edition rewritten in Rust. It runs as normal app code, without JIT, StikDebug or a VPN app.</p>
+      <div class="row gap wrap">
+        <button class="btn sm primary" data-soon="bedrock">Switch to Bedrock</button>
+        <button class="btn sm" data-soon="horizon">Horizon on GitHub</button>
+      </div>
+    </div>`;
+  }
+  if (!horizon.ready) {
+    return `<div class="card soon">
+      <h3>Set up Java Edition</h3>
+      <p class="muted">Java Edition runs on <b>Horizon</b>, Minecraft: Java Edition in Rust, with no JIT. It needs the game's resources, made from your own copy of Minecraft: Java Edition on a computer.</p>
+      <ol class="steps">
+        <li>On your computer, open Vesper, pick the <b>Rust</b> edition and press Play once. That prepares the resources.</li>
+        <li>Copy everything inside <b>%APPDATA%\Vesper\rust\prepared\&lt;build&gt;</b> (the folder with <b>horizon-resources.json</b>) to this iPhone: <b>Files › On My iPhone › Vesper › Horizon › resources</b>.</li>
+        <li>Come back here and tap <b>Check again</b>.</li>
+      </ol>
+      <div class="row gap wrap">
+        <button class="btn sm primary" data-hz="check">Check again</button>
+        <button class="btn sm" data-hz="folder">Open Horizon folder</button>
+      </div>
+    </div>`;
+  }
+  const o = horizonOpts();
+  const dist = [4, 6, 8, 10, 12, 16].map((d) => `<option value="${d}"${d === o.distance ? ' selected' : ''}>${d} chunks</option>`).join('');
+  return `<div class="card soon">
+    <h3>Java Edition</h3>
+    <p class="muted small">Horizon ${horizon.running ? 'is running.' : 'is ready. Saves, options and logs are in Files › Vesper › Horizon.'}</p>
+    <input type="text" data-hz-opt="world" value="${esc(o.world)}" placeholder="World name" maxlength="64" autocapitalize="off" autocorrect="off">
     <div class="row gap wrap">
-      <button class="btn sm primary" data-soon="bedrock">Switch to Bedrock</button>
-      <button class="btn sm" data-soon="horizon">Horizon on GitHub</button>
+      <select data-hz-opt="distance" aria-label="Render distance">${dist}</select>
+      <label class="row gap small"><input type="checkbox" data-hz-opt="creative"${o.creative ? ' checked' : ''}> Creative</label>
+    </div>
+    <p class="muted small">Test build: the world opens straight away, but touch controls aren't in yet. To get back to Vesper, close the app from the app switcher.</p>
+    <div class="row gap wrap">
+      <button class="btn primary grow" data-hz="play"${horizon.running ? ' disabled' : ''}>Play</button>
+      <button class="btn sm" data-hz="folder">Open folder</button>
     </div>
   </div>`;
-function javaSoonSheet() {
-  openSheet(`<h2>Java Edition</h2>${javaSoonHTML()}`);
 }
-document.addEventListener('click', (e) => {
-  const b = e.target.closest('[data-soon]');
-  if (!b) return;
-  if (b.dataset.soon === 'horizon') return openUrl(HORIZON_URL);
-  closeSheet();
-  setEd('bedrock');
+function renderHorizon() {
+  $$('.java-soon').forEach((el) => (el.innerHTML = horizonHTML()));
+}
+async function refreshHorizon() {
+  if (!window.__VESPER_APP__) return renderHorizon();
+  try { horizon = await invoke('horizon_status'); } catch { horizon = null; }
+  renderHorizon();
+}
+function javaSoonSheet() {
+  openSheet(`<h2>Java Edition</h2>${horizonHTML()}`);
+}
+document.addEventListener('change', (e) => {
+  const el = e.target.closest('[data-hz-opt]');
+  if (!el) return;
+  const k = el.dataset.hzOpt;
+  if (k === 'world') store.set('hzWorld', el.value.trim());
+  if (k === 'distance') store.set('hzDistance', el.value);
+  if (k === 'creative') store.set('hzCreative', el.checked ? '1' : '0');
 });
-$$('.java-soon').forEach((el) => (el.innerHTML = javaSoonHTML()));
+document.addEventListener('click', async (e) => {
+  const s = e.target.closest('[data-soon]');
+  if (s) {
+    if (s.dataset.soon === 'horizon') return openUrl(HORIZON_URL);
+    closeSheet();
+    return setEd('bedrock');
+  }
+  const b = e.target.closest('[data-hz]');
+  if (!b) return;
+  const act = b.dataset.hz;
+  try {
+    if (act === 'check') {
+      await refreshHorizon();
+      const ok = !!(horizon && horizon.ready);
+      toast(ok ? 'Resources found. Ready to play.' : 'No resources yet: Horizon/resources needs horizon-resources.json.', !ok);
+    } else if (act === 'folder') {
+      await invoke('horizon_reveal');
+    } else if (act === 'play') {
+      b.disabled = true;
+      await invoke('horizon_play', horizonOpts());
+      toast('Starting Java Edition…');
+    }
+  } catch (err) {
+    b.disabled = false;
+    fail(err);
+  }
+});
+refreshHorizon();
+document.addEventListener('visibilitychange', () => { if (!document.hidden && isJava()) refreshHorizon(); });
 
 // ---------- sky ----------
 (() => {

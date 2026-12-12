@@ -2,6 +2,7 @@
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import "VesperBridge.h"
 #import "VesperPacks.h"
+#import "VesperHorizon.h"
 
 #if __has_include("VesperSecrets.h")
 #import "VesperSecrets.h" // written by CI: #define VESPER_CF_KEY "..."
@@ -203,6 +204,13 @@ static NSError *VError(NSString *msg) {
             if (!p) return reply(nil, error.localizedDescription);
         }
         [self reveal:p reply:reply];
+    } else if ([cmd isEqualToString:@"horizon_status"]) {
+        reply(VesperHorizonStatus(), nil);
+    } else if ([cmd isEqualToString:@"horizon_play"]) {
+        NSString *error = VesperHorizonPlay(a);
+        reply(error ? nil : @{}, error);
+    } else if ([cmd isEqualToString:@"horizon_reveal"]) {
+        [self reveal:VesperHorizonStatus()[@"folder"] reply:reply];
     } else if ([cmd isEqualToString:@"open_url"]) {
         NSString *url = str(@"url") ?: @"";
         if (!([url hasPrefix:@"https://"] || [url hasPrefix:@"minecraft:"])) return reply(nil, @"Blocked link");
