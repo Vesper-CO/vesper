@@ -9,7 +9,7 @@ name: Platforms
 on:
   push:
     branches: ['**']
-    paths-ignore: ['docs/**', 'README.md', 'trailer/**']
+    paths-ignore: ['docs/**', 'README.md', 'trailer/**', 'ios/**', '.github/workflows/ios-ipa.yml']
   workflow_dispatch:
 
 jobs:
