@@ -71,28 +71,23 @@ edit('crates/horizon-hdr/Cargo.toml', lambda s: rep(
 
 # What the crosshair is on, each client tick, for Vesper's touch controls: a tap attacks a mob
 # and uses or places on a block, as on phone Minecraft. vesper_horizon_set_target is in
-# crates/vesper-horizon (lib.rs), linked into the same app.
+# crates/vesper-target, which vesper-horizon reads (horizon-client forbids unsafe code).
 edit('crates/horizon-client/src/game/runtime/client_tick_steps.rs', lambda s: rep(s, '''                self.tick_fov();
             }
             self.tick_win_screen()?;
 ''', '''                self.tick_fov();
             }
-            // Vesper: 0 nothing, 1 a block, 2 an entity.
+            // Vesper: what the crosshair is on, for the touch controls.
             #[cfg(target_os = "ios")]
-            {
-                unsafe extern "C" {
-                    fn vesper_horizon_set_target(kind: u8);
-                }
-                let kind = match self.crosshair_target() {
-                    Some(mod_api::CrosshairTarget::Entity { .. }) => 2,
-                    Some(_) => 1,
-                    None => 0,
-                };
-                // SAFETY: a plain store in vesper-horizon.
-                unsafe { vesper_horizon_set_target(kind) };
-            }
+            vesper_target::set(match self.crosshair_target() {
+                Some(mod_api::CrosshairTarget::Entity { .. }) => vesper_target::ENTITY,
+                Some(_) => vesper_target::BLOCK,
+                None => vesper_target::NOTHING,
+            });
             self.tick_win_screen()?;
 '''))
+edit('crates/horizon-client/Cargo.toml', lambda s: s if 'vesper-target' in s else
+     s + '\n[target.\'cfg(target_os = "ios")\'.dependencies]\nvesper-target = { path = "../vesper-target" }\n')
 
 # horizon-client-input: arboard has no iOS backend (on iOS it picks its Linux one and pulls in Wayland).
 edit('crates/horizon-client-input/Cargo.toml', lambda s: rep(
@@ -450,7 +445,7 @@ def workspace(s):
             '[patch.crates-io]\n# Vesper: winit attached to an app that already runs UIKit (iOS).\n'
             'winit = { path = "third_party/winit" }\n')
     s = rep(s, '[workspace]\nexclude = [', '[workspace]\nexclude = ["third_party/winit", ')
-    s = rep(s, 'members = [\n', 'members = [\n    "crates/vesper-horizon",\n')
+    s = rep(s, 'members = [\n', 'members = [\n    "crates/vesper-horizon",\n    "crates/vesper-target",\n')
     return s
 
 
@@ -461,4 +456,9 @@ dst = 'crates/vesper-horizon'
 if os.path.exists(dst):
     shutil.rmtree(dst)
 shutil.copytree(os.path.join(HERE, 'vesper-horizon'), dst)
+print('copied:', dst)
+dst = 'crates/vesper-target'
+if os.path.exists(dst):
+    shutil.rmtree(dst)
+shutil.copytree(os.path.join(HERE, 'vesper-target'), dst)
 print('copied:', dst)
