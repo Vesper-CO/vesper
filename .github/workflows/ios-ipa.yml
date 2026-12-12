@@ -1,10 +1,10 @@
-# Vesper for iOS (the ios/ folder): one unsigned .ipa (Bedrock packs; Java Edition through Horizon comes
-# next), built on a GitHub-hosted Apple-silicon macOS runner. Intel runners are not used.
+# Vesper for iOS (the ios/ folder): one unsigned .ipa (Bedrock packs, and Java Edition through Horizon, built
+# here with Rust), on a GitHub-hosted Apple-silicon macOS runner. Intel runners are not used.
 name: Vesper iOS IPA
 
 on:
   push:
-    branches: [main]
+    branches: [main, ios]
     tags-ignore: ['**']
     paths: ['ios/**', '.github/workflows/ios-ipa.yml']
   pull_request:
@@ -26,7 +26,7 @@ jobs:
   build:
     name: Build unsigned IPA
     runs-on: ${{ inputs.runner || 'macos-15' }}
-    timeout-minutes: 90
+    timeout-minutes: 150
     defaults:
       run:
         working-directory: ios
@@ -52,6 +52,29 @@ jobs:
           chmod +x "$RUNNER_TEMP/bin/ldid"
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
           cmake --version
+
+      - name: Rust for iOS
+        run: |
+          rustup update stable --no-self-update
+          rustup default stable
+          rustup target add aarch64-apple-ios
+          rustc --version
+
+      - name: Cache Horizon's build
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            ios/build/horizon-src/target
+          key: horizon-ios-${{ hashFiles('ios/horizon/**') }}
+          restore-keys: horizon-ios-
+
+      - name: Build Horizon (Java Edition)
+        run: |
+          make horizon
+          ls -la build/horizon
 
       - name: CurseForge API key
         env:
@@ -86,6 +109,7 @@ jobs:
           /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' -c 'Print :CFBundleDisplayName' "$APP/Info.plist"
           test -x "$APP/Vesper"
           test -d "$APP/Frameworks/UnzipKit.framework"
+          nm "$APP/Vesper" | grep -q vesper_horizon_main && echo "Horizon: linked"
           du -sh "$APP"
 
       - name: Rename IPA
@@ -93,6 +117,17 @@ jobs:
           mkdir -p out
           cp artifacts/xyz.playvesper.java-*-ios.ipa "out/Vesper-${GITHUB_SHA::7}.ipa"
           ls -la out
+
+      - name: Upload Horizon build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: horizon-build-log
+          path: |
+            ios/build/horizon/cargo.log
+            ios/build/horizon/link-flags.txt
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: Upload IPA
         uses: actions/upload-artifact@v4

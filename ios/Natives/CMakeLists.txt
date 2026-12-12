@@ -2,7 +2,8 @@ cmake_minimum_required(VERSION 3.6)
 project(Vesper)
 
 # Vesper for iOS: a native shell (UIKit + WKWebView) around the Vesper UI in resources/vesper-ui.
-# Horizon (Minecraft: Java Edition rewritten in Rust) will be linked in here as a static library.
+# Horizon (Minecraft: Java Edition rewritten in Rust) is linked in as a static library when
+# ../build/horizon has one (ios/horizon/build.sh, `make horizon`); without it the app builds without Java.
 set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -target arm64-apple-ios14.0 -fobjc-arc -ObjC")
 set(CMAKE_C_FLAGS_DEBUG "-funwind-tables -g")
 
@@ -19,6 +20,7 @@ add_executable(Vesper
   SceneDelegate.m
   vesper/VesperHomeViewController.m
   vesper/VesperPacks.m
+  vesper/VesperHorizon.m
 )
 
 target_link_libraries(Vesper
@@ -30,6 +32,42 @@ target_link_libraries(Vesper
   "-framework UnzipKit"
   "-framework WebKit"
 )
+
+set(HORIZON_DIR "${CMAKE_CURRENT_LIST_DIR}/../build/horizon")
+if(EXISTS "${HORIZON_DIR}/libvesper_horizon.a")
+  message(STATUS "Horizon: linking ${HORIZON_DIR}/libvesper_horizon.a")
+  target_compile_definitions(Vesper PRIVATE VESPER_HORIZON=1)
+  # What rustc said the library needs (--print native-static-libs), then what its crates
+  # reach at run time without saying so.
+  file(READ "${HORIZON_DIR}/link-flags.txt" HORIZON_LINK_FLAGS)
+  string(STRIP "${HORIZON_LINK_FLAGS}" HORIZON_LINK_FLAGS)
+  # One item per flag, "-framework X" kept whole (CMake would read a lone X as -lX).
+  string(REPLACE "-framework " "-framework@" HORIZON_LINK_FLAGS "${HORIZON_LINK_FLAGS}")
+  separate_arguments(HORIZON_LINK_FLAGS UNIX_COMMAND "${HORIZON_LINK_FLAGS}")
+  set(HORIZON_LINK_ITEMS)
+  foreach(flag IN LISTS HORIZON_LINK_FLAGS)
+    string(REPLACE "-framework@" "-framework " flag "${flag}")
+    list(APPEND HORIZON_LINK_ITEMS "${flag}")
+  endforeach()
+  target_link_libraries(Vesper
+    "${HORIZON_DIR}/libvesper_horizon.a"
+    ${HORIZON_LINK_ITEMS}
+    "-framework Metal"
+    "-framework QuartzCore"
+    "-framework AudioToolbox"
+    "-framework CoreAudio"
+    "-framework AVFoundation"
+    "-framework GameController"
+    "-framework CoreHaptics"
+    "-framework Security"
+    "-framework SystemConfiguration"
+    "-lc++"
+    "-lresolv"
+    "-Wl,-dead_strip"
+  )
+else()
+  message(STATUS "Horizon: no library in ${HORIZON_DIR}; building without Java Edition")
+endif()
 set_target_properties(Vesper PROPERTIES
   OUTPUT_NAME Vesper
   MACOSX_BUNDLE TRUE

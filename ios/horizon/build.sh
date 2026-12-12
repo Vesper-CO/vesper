@@ -1,0 +1,43 @@
+#!/bin/bash
+# Builds Horizon as a static library for the Vesper iOS app (macOS, Apple Silicon or Intel).
+#   ios/horizon/build.sh            -> ios/build/horizon/libvesper_horizon.a and link-flags.txt
+# Needs rustup's aarch64-apple-ios target and python3. HORIZON_DIR picks the checkout
+# (default ios/build/horizon-src); it is fetched at HORIZON_SHA when missing.
+set -euo pipefail
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+IOS="$(cd "$HERE/.." && pwd)"
+# The same commit as the nightly desktop Vesper plays, so resources prepared on a PC fit.
+HORIZON_SHA="${HORIZON_SHA:-f1bb66f353cf67f2aa4665293fc75c8d91186fc7}"
+SRC="${HORIZON_DIR:-$IOS/build/horizon-src}"
+OUT="$IOS/build/horizon"
+PROFILE="${HORIZON_PROFILE:-fast}"
+TARGET=aarch64-apple-ios
+
+# mimalloc calls ___chkstk_darwin, which iOS has from 13; Vesper needs 14.
+export IPHONEOS_DEPLOYMENT_TARGET=14.0
+export CARGO_INCREMENTAL=0
+
+if [ ! -d "$SRC/.git" ]; then
+  mkdir -p "$SRC"
+  git -C "$SRC" init -q
+  git -C "$SRC" remote add origin https://github.com/horizon-rust/horizon.git
+fi
+if [ "$(git -C "$SRC" rev-parse HEAD 2>/dev/null || true)" != "$HORIZON_SHA" ]; then
+  git -C "$SRC" fetch -q --depth=1 origin "$HORIZON_SHA"
+fi
+git -C "$SRC" checkout -q --force "$HORIZON_SHA"
+git -C "$SRC" clean -q -fdx -e target
+
+cd "$SRC"
+cargo fetch --target "$TARGET" >/dev/null
+WINIT="$(ls -d "${CARGO_HOME:-$HOME/.cargo}"/registry/src/*/winit-0.30.13 | head -1)"
+python3 "$HERE/prepare.py" "$WINIT"
+
+mkdir -p "$OUT"
+# --print native-static-libs names what the Xcode link needs beside the library.
+cargo rustc -p vesper-horizon --lib --crate-type staticlib --profile "$PROFILE" --target "$TARGET" \
+  -- --print native-static-libs 2>&1 | tee "$OUT/cargo.log"
+cp "target/$TARGET/$PROFILE/libvesper_horizon.a" "$OUT/"
+sed -n 's/.*native-static-libs: //p' "$OUT/cargo.log" | tail -1 > "$OUT/link-flags.txt"
+echo "Horizon library: $(du -h "$OUT/libvesper_horizon.a" | cut -f1); link flags: $(cat "$OUT/link-flags.txt")"

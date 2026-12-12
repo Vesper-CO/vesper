@@ -18,6 +18,13 @@ PojavLauncherTeam and their contributors. Thank you to them, and to
 
 - [UnzipKit](https://github.com/abbeycode/UnzipKit) (prebuilt framework and headers):
   [BSD-2 License](https://github.com/abbeycode/UnzipKit/blob/master/LICENSE).
+- [Horizon](https://github.com/horizon-rust/horizon) (Minecraft: Java Edition rewritten in Rust),
+  built from source by `horizon/build.sh` at a pinned commit and linked statically:
+  [LGPL-3.0-or-later](https://github.com/horizon-rust/horizon/blob/main/LICENSE) (some older parts MIT),
+  with its own third-party components listed in its `THIRD_PARTY_NOTICES.md`. Vesper's changes to it
+  are in `horizon/prepare.py`; this repository holds everything needed to rebuild and relink it.
+- [winit](https://github.com/rust-windowing/winit) 0.30.13 (Apache-2.0), part of Horizon's build,
+  with two iOS changes made by `horizon/prepare.py`.
 
 ## Vesper assets
 
