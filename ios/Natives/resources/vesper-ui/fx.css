@@ -1,0 +1,149 @@
+/* Vesper's micro-interactions (see fx.js). styles.css turns every animation and transition off
+   under Reduce Motion, so each effect falls back to its final state. */
+
+@property --fx-a { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
+
+/* 1. 3D tilt with a glare under the finger */
+.item { transform: perspective(800px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) scale(var(--fx-s, 1));
+  transition: transform .5s var(--spring); will-change: transform; }
+.item:active { transform: perspective(800px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) scale(.985); }
+.item.fx-tilting { --fx-s: .985; transition: transform .09s linear; }
+.item::after { content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; opacity: 0;
+  background: radial-gradient(160px circle at var(--gx, 50%) var(--gy, 50%), rgba(255,255,255,.17), rgba(179,167,255,.06) 45%, transparent 70%);
+  transition: opacity .35s var(--ease); }
+.item.fx-tilting::after { opacity: 1; transition-duration: .12s; }
+
+/* 2. numbers pop in */
+.fx-d { display: inline-block; animation: fx-digit .55s var(--spring) both; animation-delay: calc(var(--i) * 32ms); }
+@keyframes fx-digit { from { opacity: 0; transform: translateY(.55em) scale(.75); filter: blur(3px); } }
+
+/* 3. text swaps (and 6, icons inside them) */
+.fx-l { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-width: 0; }
+.fx-l .fx-checkmark { animation: fx-icon-in .45s var(--spring) both; }
+@keyframes fx-icon-in { from { opacity: 0; transform: scale(.3) rotate(-70deg); filter: blur(4px); } }
+
+/* 4 and 18: particles */
+.fx-canvas { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 40; pointer-events: none; }
+
+/* 5. gooey "+" menu */
+.fx-plus { position: fixed; inset: 0; z-index: 30; }
+.fx-goo { position: absolute; inset: 0; filter: url(#fx-goo); pointer-events: none; }
+.fx-blob { position: absolute; display: block; border-radius: 14px; background: #8f7cff; }
+.fx-blob.anchor { border-radius: 12px; animation: fx-anchor .45s var(--spring) both; }
+.fx-blob.opt { border-radius: 21px; transform-origin: right center;
+  animation: fx-blob-out .62s var(--spring) both; animation-delay: calc(var(--i) * 70ms); }
+@keyframes fx-anchor { from { transform: scale(.85); } }
+@keyframes fx-blob-out { from { transform: translateY(var(--from)) scale(.35, .7); } }
+.fx-plus-opt { position: absolute; display: inline-flex; align-items: center; gap: 8px; padding: 0 16px; border-radius: 21px;
+  color: var(--accent-ink); font-weight: 750; font-size: 14.5px; white-space: nowrap;
+  animation: fx-opt-in .4s var(--ease) both; animation-delay: calc(180ms + var(--i) * 70ms); }
+.fx-plus-opt svg { width: 18px; height: 18px; }
+@keyframes fx-opt-in { from { opacity: 0; filter: blur(5px); transform: translateY(-4px); } }
+/* 6. icon swap: + turns into x */
+.fx-plus-x { position: absolute; display: grid; place-items: center; color: var(--accent-ink); }
+.fx-plus-x svg { width: 20px; height: 20px; animation: fx-plus-turn .45s var(--spring) both; transform: rotate(45deg); }
+@keyframes fx-plus-turn { from { transform: rotate(0deg); } }
+.fx-plus.closing .fx-blob.opt { animation: fx-blob-in .2s ease-in both; }
+.fx-plus.closing .fx-plus-opt { animation: fx-opt-out .12s ease-in both; }
+.fx-plus.closing .fx-plus-x svg { transform: rotate(0deg); transition: transform .2s ease-in; }
+.fx-plus.closing .fx-blob.anchor { opacity: 0; transition: opacity .2s ease-in .05s; }
+@keyframes fx-blob-in { to { transform: translateY(var(--from)) scale(.3, .6); } }
+@keyframes fx-opt-out { to { opacity: 0; filter: blur(4px); } }
+
+/* 7. success check out of a heavy blur (in toasts) */
+.toast { display: flex; align-items: center; gap: 10px; }
+.fx-okcheck { flex: none; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; background: rgba(102,224,168,.16); color: var(--ok);
+  animation: fx-unblur .6s var(--ease) both .05s; }
+.fx-okcheck svg { width: 16px; height: 16px; stroke-width: 2.6; }
+@keyframes fx-unblur { from { opacity: 0; filter: blur(12px); transform: scale(1.9); } }
+
+/* 8. group lift (category chips, screenshots) */
+.chip, .shots img { transform: translateY(calc(var(--lift, 0) * -5px)) scale(calc(1 + var(--lift, 0) * .05));
+  transition: transform .38s var(--spring), background .2s var(--ease), color .2s var(--ease), box-shadow .2s var(--ease); }
+
+/* 9. card stack: what's inside an add-on fans out of a stack */
+.packlist.fx-stack { gap: 6px; }
+.packlist.fx-stack > div { position: relative; z-index: calc(10 - var(--i)); padding: 10px 12px; border-radius: 13px;
+  background: var(--glass2); border: 1px solid var(--line); box-shadow: 0 6px 18px rgba(0,0,0,.25);
+  animation: fx-fan .7s var(--spring) both; animation-delay: calc(260ms + var(--i) * 70ms); }
+@keyframes fx-fan { from { transform: translateY(calc(var(--i) * (-100% - 6px) + var(--i) * 7px)) scale(calc(1 - var(--i) * .05)); } }
+
+/* 11. a cleared field's words blur away */
+.fx-dissolve { position: fixed; z-index: 25; display: flex; align-items: center; white-space: pre; overflow: hidden; pointer-events: none; box-sizing: border-box; }
+.fx-word { display: inline-block; text-shadow: 0 0 0 transparent; animation: fx-word-out .42s ease-in both; animation-delay: calc(var(--i) * 45ms); }
+@keyframes fx-word-out { to { opacity: 0; filter: blur(7px); transform: translateY(-7px) scale(.96); text-shadow: 0 8px 14px rgba(143,124,255,.7); } }
+.fx-hide-text, .fx-hide-text::placeholder { color: transparent !important; }
+.search .fx-clear { position: absolute; right: 8px; top: 50%; width: 30px; height: 30px; margin-top: -15px; border-radius: 50%; display: grid; place-items: center; color: var(--muted); }
+.search .fx-clear svg { position: static; transform: none; width: 16px; height: 16px; }
+.search input { padding-right: 40px; }
+
+/* 12. content comes in through a blur after the skeletons */
+.fx-reveal { animation: fx-reveal .55s var(--ease) both; animation-delay: calc(var(--i, 0) * 45ms); }
+@keyframes fx-reveal { from { opacity: 0; filter: blur(10px); transform: translateY(8px) scale(.985); } }
+
+/* 13. headings: the second line trails the first */
+.page > h1 { animation: fx-line .6s var(--ease) both !important; }
+.page > h1 + .lead { animation: fx-line .6s var(--ease) both !important; animation-delay: 110ms !important; }
+.sheet .head h2 { animation: fx-line .55s var(--ease) both .08s; }
+.sheet .head h2 + div { animation: fx-line .55s var(--ease) both .2s; }
+@keyframes fx-line { from { opacity: 0; filter: blur(6px); transform: translateY(10px); clip-path: inset(0 0 100% 0); } to { clip-path: inset(0 0 -20% 0); } }
+
+/* 14. shimmer text: a soft-edged sweep */
+.fx-shimmer { color: transparent !important; -webkit-background-clip: text; background-clip: text;
+  background-image: linear-gradient(100deg, var(--fx-base, #a09fba) 0%, var(--fx-base, #a09fba) 35%, var(--fx-hi, #fff) 50%, var(--fx-base, #a09fba) 65%, var(--fx-base, #a09fba) 100%);
+  background-size: 250% 100%; animation: fx-sweep 1.8s linear infinite; }
+.btn.primary .fx-shimmer { --fx-base: var(--accent-ink); --fx-hi: rgba(255,255,255,.95); }
+.toast .fx-shimmer { --fx-base: var(--text); --fx-hi: #c9bfff; }
+@keyframes fx-sweep { from { background-position: 125% 0; } to { background-position: -125% 0; } }
+
+/* 15. organic shimmer: a glow that travels round the edge */
+.fx-glow { position: relative; isolation: isolate; }
+.fx-glow::before, .fx-glow::after { content: ''; position: absolute; inset: -2px; border-radius: inherit; padding: 2px; pointer-events: none;
+  background: conic-gradient(from var(--fx-a), transparent 0 52%, rgba(179,167,255,.0) 55%, #b3a7ff 68%, #fff 74%, #8f7cff 80%, transparent 92%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude;
+  animation: fx-orbit 3.4s linear infinite; }
+.fx-glow::after { inset: -6px; padding: 6px; filter: blur(8px); opacity: .7; }
+@keyframes fx-orbit { to { --fx-a: 360deg; } }
+.code-box { border-radius: 14px; background: var(--glass2); border: 1px solid var(--line); }
+
+/* 16. menus grow out of their button */
+.fx-select { gap: 4px; padding-right: 9px; }
+.fx-select .fx-chev { width: 16px; height: 16px; color: var(--muted); }
+.fx-menu-wrap { position: fixed; inset: 0; z-index: 30; }
+.fx-menu { position: absolute; min-width: 180px; padding: 6px; border-radius: 16px; display: grid; gap: 2px;
+  background: rgba(22,19,48,.96); border: 1px solid var(--line); box-shadow: 0 18px 50px rgba(0,0,0,.5);
+  backdrop-filter: blur(20px) saturate(1.4); -webkit-backdrop-filter: blur(20px) saturate(1.4); }
+.fx-menu button { display: flex; align-items: center; justify-content: space-between; gap: 18px; padding: 10px 12px; border-radius: 11px;
+  font-size: 14.5px; font-weight: 600; text-align: left; animation: fx-opt-in .32s var(--ease) both; animation-delay: calc(60ms + var(--i) * 28ms); }
+.fx-menu button:active { background: var(--accent-soft); }
+.fx-menu button[aria-checked="true"] { color: var(--accent); }
+.fx-menu button svg { width: 17px; height: 17px; stroke-width: 2.4; }
+
+/* 17. toasts leave faster than they arrive */
+.toast.out { animation: fx-toast-out .17s ease-in both; }
+@keyframes fx-toast-out { to { opacity: 0; transform: translateY(10px) scale(.97); filter: blur(3px); } }
+
+/* 19. "learn more" arrows open up */
+.fx-arrow { width: 16px; height: 16px; margin-left: -1px; overflow: visible; }
+.fx-arrow .shaft { transform-box: fill-box; transform-origin: left center; transform: scaleX(0); transition: transform .32s var(--spring); }
+.fx-arrow .head { transform-box: fill-box; transform: translateX(-5px); transition: transform .32s var(--spring); }
+.btn:active .fx-arrow .shaft, .btn.fx-pressed .fx-arrow .shaft { transform: scaleX(1); }
+.btn:active .fx-arrow .head, .btn.fx-pressed .fx-arrow .head { transform: translateX(0); }
+
+/* 20. a checkbox that draws its check */
+.fx-cb { position: relative; cursor: pointer; }
+.fx-cb input { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
+.fx-cb .box { width: 22px; height: 22px; border-radius: 7px; border: 1.5px solid var(--line); background: var(--glass); display: grid; place-items: center;
+  transition: background .25s var(--ease), border-color .25s var(--ease), transform .3s var(--spring); }
+.fx-cb .box svg { width: 15px; height: 15px; stroke: var(--accent-ink); stroke-width: 2.8; }
+.fx-cb .box path { stroke-dasharray: 24; stroke-dashoffset: 24; transition: stroke-dashoffset .38s var(--ease) .05s; }
+.fx-cb input:checked + .box { background: var(--btn-grad); border-color: transparent; transform: scale(1.06); }
+.fx-cb input:checked + .box path { stroke-dashoffset: 0; }
+.fx-cb input:focus-visible + .box { box-shadow: 0 0 0 3px var(--accent-soft); }
+
+@media (prefers-reduced-motion: reduce) {
+  .item { transform: none !important; }
+  .item::after { display: none; }
+  .fx-shimmer { color: inherit !important; background: none; }
+  .fx-glow::before, .fx-glow::after { animation: none; }
+}

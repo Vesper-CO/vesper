@@ -210,6 +210,23 @@ static NSError *VError(NSString *msg) {
         reply(VesperHorizonStatus(), nil);
     } else if ([cmd isEqualToString:@"horizon_play"]) {
         [self horizonPlay:a reply:reply];
+    } else if ([cmd isEqualToString:@"haptic"]) {
+        // The page's micro-interactions (fx.js): light/medium/rigid taps, selection ticks, success/error.
+        NSString *kind = str(@"kind") ?: @"light";
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if ([kind isEqualToString:@"success"] || [kind isEqualToString:@"error"] || [kind isEqualToString:@"warning"]) {
+                UINotificationFeedbackType type = [kind isEqualToString:@"success"] ? UINotificationFeedbackTypeSuccess
+                    : [kind isEqualToString:@"error"] ? UINotificationFeedbackTypeError : UINotificationFeedbackTypeWarning;
+                [[UINotificationFeedbackGenerator new] notificationOccurred:type];
+            } else if ([kind isEqualToString:@"select"]) {
+                [[UISelectionFeedbackGenerator new] selectionChanged];
+            } else {
+                UIImpactFeedbackStyle style = [kind isEqualToString:@"medium"] ? UIImpactFeedbackStyleMedium
+                    : [kind isEqualToString:@"rigid"] ? UIImpactFeedbackStyleRigid : UIImpactFeedbackStyleLight;
+                [[[UIImpactFeedbackGenerator alloc] initWithStyle:style] impactOccurred];
+            }
+            reply(@{}, nil);
+        });
     } else if ([cmd isEqualToString:@"account_status"]) {
         reply(VesperAccountStatus(), nil);
     } else if ([cmd isEqualToString:@"account_login_start"]) {
