@@ -68,7 +68,7 @@ final class GlSurface implements Hud.Sink {
         oldTex = GL11.glGetInteger(0x8069);
         tex = GL11.glGenTextures();
         GL11.glBindTexture(0x0DE1, tex);
-        GL11.glTexParameteri(0x0DE1, 0x2800, 0x2601); // magnify: linear
+        GL11.glTexParameteri(0x0DE1, 0x2800, font.pixel ? 0x2600 : 0x2601); // magnify: nearest for Minecraft's blocky font, linear otherwise
         GL11.glTexParameteri(0x0DE1, 0x2802, 0x812F); // clamp
         GL11.glTexParameteri(0x0DE1, 0x2803, 0x812F);
         ByteBuffer px = BufferUtils.createByteBuffer(font.texW * font.texH * 4);

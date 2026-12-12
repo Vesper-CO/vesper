@@ -228,9 +228,12 @@ public final class Overlay implements LongConsumer {
         GL.getCapabilities(); // throws when the game has no OpenGL context (for example a Vulkan renderer)
         Log.info("OpenGL: " + GL11.glGetString(0x1F02) + " on " + GL11.glGetString(0x1F01));
         if (!GL.getCapabilities().OpenGL32) throw new IllegalStateException("needs OpenGL 3.2");
-        InputStream in = Overlay.class.getResourceAsStream("font.bin");
-        if (in == null) throw new IllegalStateException("font missing");
-        try { font = new Font(in); } finally { in.close(); }
+        font = Font.minecraft(); // the game's own font when it can be read, otherwise Vesper's built-in one
+        if (font == null) {
+            InputStream in = Overlay.class.getResourceAsStream("font.bin");
+            if (in == null) throw new IllegalStateException("font missing");
+            try { font = new Font(in); } finally { in.close(); }
+        }
         gl = new GlSurface(font);
         Log.info("overlay ready");
     }
