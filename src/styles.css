@@ -59,9 +59,8 @@ button { font: inherit; color: inherit; cursor: pointer; border: 0; background: 
 .side-toggle svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; display: block; }
 .sidebar { transition: padding .5s var(--smooth); overflow: visible; min-width: 0; position: relative; z-index: 5; }
 #app.collapsed .side-top small, #app.collapsed .nav-item > span, #app.collapsed .acct-chip .meta { max-width: 0; opacity: 0; filter: blur(3px); }
-#app.collapsed .nav-item { gap: 0; } /* the icon stays exactly where it was: only the label folds away */
+/* collapsing changes no spacing: the icons stay put and only the labels fold away, so nothing jumps */
 #app.collapsed .nav-item:hover { transform: none; }
-#app.collapsed .acct-chip { gap: 0; }
 /* labels as tooltips while the sidebar is collapsed */
 #app.collapsed .nav-item::after { content: attr(data-label); position: absolute; left: calc(100% + 14px); top: 50%; transform: translate(-6px, -50%); opacity: 0; pointer-events: none;
   padding: 6px 11px; border-radius: 9px; background: var(--glass-strong); color: var(--text); border: 1px solid var(--line); box-shadow: 0 8px 24px var(--shadow); font-size: 12.5px; font-weight: 600; white-space: nowrap;
