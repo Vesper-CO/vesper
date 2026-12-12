@@ -243,13 +243,18 @@ static NSError *VError(NSString *msg) {
         VesperAccountSignOut();
         reply(VesperAccountStatus(), nil);
     } else if ([cmd isEqualToString:@"account_open_link"]) {
-        // microsoft.com/link with the code filled in, in an in-app browser so Vesper stays in front.
+        // Microsoft's own verification page (as desktop Vesper opens it), in an in-app browser so Vesper
+        // stays in front. The code is copied for pasting. Not microsoft.com/link?otc=CODE: that
+        // pre-filled route refuses third-party apps ("first party application ... invalid_request").
         NSString *code = str(@"code") ?: @"";
         if (code.length) UIPasteboard.generalPasteboard.string = code;
-        NSURLComponents *u = [NSURLComponents componentsWithString:@"https://www.microsoft.com/link"];
-        if (code.length) u.queryItems = @[[NSURLQueryItem queryItemWithName:@"otc" value:code]];
+        NSURL *page = [NSURL URLWithString:str(@"url") ?: @""];
+        NSString *host = page.host.lowercaseString ?: @"";
+        BOOL microsoft = [page.scheme isEqualToString:@"https"] &&
+            ([host isEqualToString:@"microsoft.com"] || [host hasSuffix:@".microsoft.com"] || [host hasSuffix:@".live.com"] || [host hasSuffix:@".microsoftonline.com"]);
+        if (!microsoft) page = [NSURL URLWithString:@"https://www.microsoft.com/link"];
         dispatch_async(dispatch_get_main_queue(), ^{
-            SFSafariViewController *web = [[SFSafariViewController alloc] initWithURL:u.URL];
+            SFSafariViewController *web = [[SFSafariViewController alloc] initWithURL:page];
             web.preferredControlTintColor = [UIColor colorWithRed:0x8f / 255.0 green:0x7c / 255.0 blue:1 alpha:1];
             [self presentViewController:web animated:YES completion:nil];
             reply(@{}, nil);
