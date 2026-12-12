@@ -376,7 +376,7 @@ input[type=color] { width: 100%; height: 34px; padding: 2px; border-radius: 9px;
 .log-entry summary { display: flex; align-items: center; gap: 12px; padding: 12px 14px; cursor: pointer; list-style: none; }
 .log-entry summary::-webkit-details-marker { display: none; }
 .log-entry summary .grow { display: grid; line-height: 1.3; min-width: 0; }
-.log-entry .ver { font: 700 13px var(--mono); padding: 4px 9px; border-radius: 8px; background: var(--accent-soft); color: var(--accent); flex: none; }
+.log-entry .ver { font: 650 11px/1 var(--mono); padding: 4px 7px; border-radius: 6px; letter-spacing: -.2px; background: var(--accent-soft); color: var(--accent); flex: none; }
 .log-entry ul { margin: 0 14px 14px 18px; padding-left: 18px; display: grid; gap: 6px; color: var(--text); }
 .log-entry ul li::marker { color: var(--accent); }
 .log-entry[open] ul { animation: rise .45s var(--smooth) backwards; }
