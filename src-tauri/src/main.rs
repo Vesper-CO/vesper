@@ -16,6 +16,7 @@ mod mrpack;
 mod optimize;
 mod paths;
 mod perf;
+mod phone;
 mod presence;
 mod rust;
 mod settings;
@@ -118,6 +119,8 @@ fn main() {
             presence::presence_available,
             presence::presence_page,
             rust::rust_update_build,
+            phone::phone_share_start,
+            phone::phone_share_stop,
             horizon_mods::horizon_search,
             horizon_mods::horizon_project,
             horizon_mods::horizon_install,
