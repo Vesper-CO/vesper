@@ -5,6 +5,7 @@
 #import "VesperPacks.h"
 #import "VesperHorizon.h"
 #import "VesperAccount.h"
+#import "VesperShare.h"
 
 #if __has_include("VesperSecrets.h")
 #import "VesperSecrets.h" // written by CI: #define VESPER_CF_KEY "..."
@@ -210,6 +211,21 @@ static NSError *VError(NSString *msg) {
         reply(VesperHorizonStatus(), nil);
     } else if ([cmd isEqualToString:@"horizon_play"]) {
         [self horizonPlay:a reply:reply];
+    } else if ([cmd isEqualToString:@"share_browse"]) {
+        __weak VesperHomeViewController *weakSelf = self;
+        VesperShareBrowse(^(NSArray<NSDictionary *> *computers) { [weakSelf emit:@"share-found" payload:computers]; });
+        reply(@{}, nil);
+    } else if ([cmd isEqualToString:@"share_stop_browse"]) {
+        VesperShareStopBrowse();
+        reply(@{}, nil);
+    } else if ([cmd isEqualToString:@"share_receive"]) {
+        __weak VesperHomeViewController *weakSelf = self;
+        VesperShareReceive(str(@"host"), [str(@"port") integerValue], str(@"code") ?: @"",
+            ^(int64_t got, int64_t total) { [weakSelf emit:@"share-progress" payload:@{@"got": @(got), @"total": @(total)}]; },
+            ^(NSDictionary *result, NSString *error) { reply(result, error); });
+    } else if ([cmd isEqualToString:@"share_cancel"]) {
+        VesperShareCancel();
+        reply(@{}, nil);
     } else if ([cmd isEqualToString:@"haptic"]) {
         // The page's micro-interactions (fx.js): light/medium/rigid taps, selection ticks, success/error.
         NSString *kind = str(@"kind") ?: @"light";

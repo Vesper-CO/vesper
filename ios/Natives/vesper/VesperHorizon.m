@@ -25,8 +25,9 @@ static NSString *HorizonDir(void) {
     if (![fm fileExistsAtPath:readme]) {
         NSString *text =
             @"Horizon (Minecraft: Java Edition in Rust) for Vesper\n\n"
-            @"resources: put the prepared resources here. On a computer, play once with Vesper's Rust edition, then copy "
-            @"the contents of %APPDATA%\\Vesper\\rust\\prepared\\<build> (the folder with horizon-resources.json) into it.\n"
+            @"resources: Java Edition's prepared resources. Get them in Vesper: Java > Get from computer, with Vesper on your "
+            @"computer showing Settings > iPhone > Send to iPhone. Or copy the contents of %APPDATA%\\Vesper\\rust\\prepared\\<build> "
+            @"(the folder with horizon-resources.json) here by hand.\n"
             @"game: your worlds (saves), options.txt and packs.\n"
             @"logs: Horizon's logs; send vesper-horizon.log and latest.log with a bug report.\n";
         [text writeToFile:readme atomically:YES encoding:NSUTF8StringEncoding error:nil];

@@ -164,3 +164,7 @@ html:not(.ed-java) .only-j, .ed-java .only-b { display: none !important; }
 .steps li { counter-increment: st; position: relative; padding: 11px 12px 11px 46px; border-radius: 14px; background: var(--glass2); border: 1px solid var(--line); display: grid; gap: 6px; }
 .steps li::before { content: counter(st); position: absolute; left: 12px; top: 11px; width: 24px; height: 24px; border-radius: 8px; display: grid; place-items: center; font-weight: 800; font-size: 13px; color: var(--accent-ink); background: var(--btn-grad); }
 .steps li b { font-size: 14.5px; } .steps li span { color: var(--muted); font-size: 13px; line-height: 1.45; }
+
+/* Get from computer: the transfer's progress */
+#sh-bar { height: 6px; border-radius: 6px; background: rgba(255, 255, 255, .08); overflow: hidden; }
+#sh-bar i { display: block; height: 100%; border-radius: 6px; background: var(--btn-grad); transition: width .25s; }
