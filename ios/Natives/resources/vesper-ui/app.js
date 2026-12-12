@@ -527,7 +527,7 @@ function accountHTML() {
   if (login) {
     return `<div class="card acc-card">
       <h3>Sign in with Microsoft</h3>
-      <p class="muted small">Enter this code on Microsoft's page (it's copied for you), sign in with the account that owns Minecraft: Java Edition, then come back here.</p>
+      <p class="muted small">On Microsoft's page, paste this code (it's already copied), sign in with the account that owns Minecraft: Java Edition, then tap <b>Done</b> to come back.</p>
       <div class="code-box fx-glow" style="font:700 28px/1.2 ui-monospace,monospace;letter-spacing:.12em;text-align:center;padding:10px 0">${esc(login.user_code)}</div>
       <div class="row gap wrap">
         <button class="btn primary grow" data-acc="open">Open Microsoft</button>
@@ -556,7 +556,7 @@ async function signIn() {
   const c = await invoke('account_login_start');
   login = c;
   renderHorizon();
-  invoke('account_open_link', { code: c.user_code }).catch(() => {});
+  invoke('account_open_link', { code: c.user_code, url: c.verification_uri }).catch(() => {});
   try {
     account = await invoke('account_login_finish', { device_code: c.device_code, interval: c.interval, expires_in: c.expires_in });
     toast(`Signed in as ${account.name}.`, false, 'ok');
@@ -658,7 +658,7 @@ document.addEventListener('click', async (e) => {
     const act = ab.dataset.acc;
     try {
       if (act === 'in') { ab.disabled = true; await signIn(); }
-      else if (act === 'open') await invoke('account_open_link', { code: login ? login.user_code : '' });
+      else if (act === 'open') await invoke('account_open_link', { code: login ? login.user_code : '', url: login ? login.verification_uri : '' });
       else if (act === 'cancel') await invoke('account_login_cancel');
       else if (act === 'out') { account = await invoke('account_sign_out'); renderHorizon(); toast('Signed out.'); }
     } catch (err) { ab.disabled = false; fail(err); }
