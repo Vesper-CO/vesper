@@ -74,3 +74,80 @@ pub extern "C" fn vesper_horizon_main() -> i32 {
     }
     0
 }
+
+// ---------- input from Vesper's on-screen controls (VesperHorizon.m), main thread only ----------
+
+use winit::event::MouseButton;
+use winit::keyboard::KeyCode;
+use winit::platform::ios::vesper as input;
+
+/// The keys the controls press, by index; VesperHorizon.h's VesperHorizonKey has the same order.
+const KEYS: [KeyCode; 25] = [
+    KeyCode::KeyW,
+    KeyCode::KeyA,
+    KeyCode::KeyS,
+    KeyCode::KeyD,
+    KeyCode::Space,
+    KeyCode::ShiftLeft,
+    KeyCode::ControlLeft,
+    KeyCode::KeyE,
+    KeyCode::KeyQ,
+    KeyCode::Escape,
+    KeyCode::Digit1,
+    KeyCode::Digit2,
+    KeyCode::Digit3,
+    KeyCode::Digit4,
+    KeyCode::Digit5,
+    KeyCode::Digit6,
+    KeyCode::Digit7,
+    KeyCode::Digit8,
+    KeyCode::Digit9,
+    KeyCode::Enter,
+    KeyCode::KeyT,
+    KeyCode::F5,
+    KeyCode::Slash,
+    KeyCode::F3,
+    KeyCode::Tab,
+];
+
+#[unsafe(no_mangle)]
+pub extern "C" fn vesper_horizon_key(key: u32, pressed: bool) {
+    if let Some(&code) = KEYS.get(key as usize) {
+        input::key(code, pressed);
+    }
+}
+
+/// 0 left (attack, break), 1 right (use, place), 2 middle (pick block).
+#[unsafe(no_mangle)]
+pub extern "C" fn vesper_horizon_mouse_button(button: u32, pressed: bool) {
+    let button = match button {
+        0 => MouseButton::Left,
+        1 => MouseButton::Right,
+        _ => MouseButton::Middle,
+    };
+    input::mouse_button(button, pressed);
+}
+
+/// Looking around: raw mouse movement, in mouse counts.
+#[unsafe(no_mangle)]
+pub extern "C" fn vesper_horizon_look(dx: f64, dy: f64) {
+    input::mouse_motion(dx, dy);
+}
+
+/// The pointer in menus, in the game view's physical pixels.
+#[unsafe(no_mangle)]
+pub extern "C" fn vesper_horizon_pointer(x: f64, y: f64) {
+    input::cursor(x, y);
+}
+
+/// Lines scrolled: positive is up (the hotbar's previous slot, a list's top).
+#[unsafe(no_mangle)]
+pub extern "C" fn vesper_horizon_scroll(lines: f32) {
+    input::scroll(0.0, lines);
+}
+
+/// Whether the game holds the pointer (playing) rather than showing a menu.
+#[unsafe(no_mangle)]
+pub extern "C" fn vesper_horizon_captured() -> bool {
+    input::captured()
+}

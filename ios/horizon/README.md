@@ -14,5 +14,6 @@ rewritten in Rust. It's linked into the app as a static library, so it runs as n
   environment (no heartbeat, cosmetics or Discord, as on desktop), and the start.
 
 The game's resources are prepared from the player's own Minecraft: Java Edition on a computer (desktop Vesper's
-Rust edition) and copied to Files › On My iPhone › Vesper › Horizon › resources. Not yet: touch controls,
-Microsoft sign-in (the game plays offline), preparing on the phone.
+Rust edition) and copied to Files › On My iPhone › Vesper › Horizon › resources. Touch controls
+(`Natives/vesper/VesperHorizonControls.m`) send keyboard and mouse input through `winit-vesper.rs`, which
+prepare.py adds to winit. Not yet: Microsoft sign-in (the game plays offline), preparing on the phone.

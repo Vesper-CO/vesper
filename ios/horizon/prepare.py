@@ -221,6 +221,32 @@ def vendor_winit(src):
 
     edit(ios + '/window.rs', window)
 
+    # The on-screen controls (winit-vesper.rs) drive the newest window; the pointer "captures"
+    # (Horizon reads mouse look only while it is), and warps are accepted and ignored.
+    def window_input(s):
+        s = rep(s, '''        let window = WinitUIWindow::new(mtm, &window_attributes, frame, &view_controller);
+''', '''        let window = WinitUIWindow::new(mtm, &window_attributes, frame, &view_controller);
+        super::vesper::set_window(window.id());
+''')
+        s = rep(s, '''    pub fn set_cursor_position(&self, _position: Position) -> Result<(), ExternalError> {
+        Err(ExternalError::NotSupported(NotSupportedError::new()))
+    }''', '''    pub fn set_cursor_position(&self, _position: Position) -> Result<(), ExternalError> {
+        Ok(()) // Vesper: no pointer to move
+    }''')
+        s = rep(s, '''    pub fn set_cursor_grab(&self, _: CursorGrabMode) -> Result<(), ExternalError> {
+        Err(ExternalError::NotSupported(NotSupportedError::new()))
+    }''', '''    pub fn set_cursor_grab(&self, mode: CursorGrabMode) -> Result<(), ExternalError> {
+        // Vesper: the touch controls are the captured pointer; they read whether it is.
+        super::vesper::set_captured(!matches!(mode, CursorGrabMode::None));
+        Ok(())
+    }''')
+        return s
+
+    edit(ios + '/window.rs', window_input)
+    shutil.copyfile(os.path.join(HERE, 'winit-vesper.rs'), ios + '/vesper.rs')
+    edit(dst + '/src/platform/ios.rs', lambda s: s if 'platform_impl::vesper' in s else
+         s + '\n/// Vesper: input from the app\'s on-screen controls.\npub use crate::platform_impl::vesper;\n')
+
     # Horizon uses the unmodified key and scan codes, which winit has only on desktops.
     # iOS: the unmodified key is the logical key, and there are no scan codes.
     def platform_mod(s):
@@ -257,6 +283,8 @@ def vendor_winit(src):
         if 'physicalkey_to_scancode' in s:
             return s
         return s + '''
+// Vesper: the on-screen controls' input (vesper.rs).
+pub mod vesper;
 // Vesper: iOS reports no scan codes.
 pub(crate) fn physicalkey_to_scancode(_key: crate::keyboard::PhysicalKey) -> Option<u32> {
     None
