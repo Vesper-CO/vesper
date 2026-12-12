@@ -25,6 +25,8 @@ const ICON = {
   ext: '<svg viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>',
   empty: '<svg viewBox="0 0 24 24"><path d="M12 3 3 7.5 12 12l9-4.5zM3 7.5v9L12 21l9-4.5v-9"/></svg>',
   play: '<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="currentColor"/></svg>',
+  link: '<svg viewBox="0 0 24 24"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1.2 1.2M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1.2-1.2"/></svg>',
+  file: '<svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5"/></svg>',
 };
 
 const CLASSES = [
@@ -52,14 +54,24 @@ const state = {
 const isJava = () => state.ed === 'java';
 
 // ---------- toast / sheet ----------
-let toastTimer;
-function toast(msg, err = false) {
+let toastTimer, toastGone;
+// kind: 'ok' (a check that comes out of a blur), 'busy' (shimmering text), or nothing.
+function toast(msg, err = false, kind = '') {
   const t = $('#toast');
-  t.textContent = msg;
+  clearTimeout(toastTimer);
+  clearTimeout(toastGone);
+  t.innerHTML = (kind === 'ok' ? FX.okCheck : '') + `<span${kind === 'busy' ? ' class="fx-shimmer"' : ''}>${esc(msg)}</span>`;
   t.className = 'toast' + (err ? ' err' : '');
   t.hidden = false;
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => (t.hidden = true), err ? 5200 : 3000);
+  t.style.animation = 'none';
+  void t.offsetWidth; // restart the arrival
+  t.style.animation = '';
+  if (err) FX.shake(t, 260);
+  // It arrives on a spring and leaves quicker (fx.css .out).
+  toastTimer = setTimeout(() => {
+    t.classList.add('out');
+    toastGone = setTimeout(() => (t.hidden = true), FX.still() ? 0 : 170);
+  }, err ? 5200 : 3000);
 }
 const fail = (e) => toast(String(e?.message || e), true);
 
@@ -132,23 +144,34 @@ function renderClasses() {
 function renderSort() {
   const opts = SORTS.bedrock;
   if (!opts.some(([v]) => v === state.sort)) state.sort = opts[0][0];
-  $('#sort').innerHTML = opts.map(([v, l]) => `<option value="${v}" ${v === state.sort ? 'selected' : ''}>${l}</option>`).join('');
+  $('#sort span').textContent = opts.find(([v]) => v === state.sort)[1];
 }
 $('#classes').addEventListener('click', (e) => {
   const b = e.target.closest('.chip');
   if (!b) return;
   state.cls = CLASSES.find((c) => c.key === b.dataset.k);
+  FX.haptic('select');
   renderClasses();
   search(true);
 });
 
 let qTimer;
 $('#q').addEventListener('input', (e) => {
+  $('#q-clear').hidden = !e.target.value;
   clearTimeout(qTimer);
   qTimer = setTimeout(() => { state.query = e.target.value; search(true); }, 380);
 });
 $('#q').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.target.blur(); } });
-$('#sort').addEventListener('change', (e) => { state.sort = e.target.value; search(true); });
+$('#sort').addEventListener('click', async (e) => {
+  const v = await FX.menu(e.currentTarget, SORTS.bedrock, state.sort);
+  if (v && v !== state.sort) { state.sort = v; renderSort(); search(true); }
+});
+$('#q-clear').addEventListener('click', async () => {
+  clearTimeout(qTimer);
+  $('#q-clear').hidden = true;
+  await FX.dissolveClear($('#q'));
+  if (state.query) { state.query = ''; search(true); }
+});
 $('#more').addEventListener('click', () => search(false));
 
 async function search(reset) {
@@ -165,10 +188,11 @@ async function search(reset) {
   try {
     const r = await invoke('cf_search', { classId: state.cls.id, query: q, sort: state.sort, index: state.index });
     if (seq !== state.seq) return;
+    const from = state.hits.length;
     state.hits.push(...r.hits);
     state.total = r.total || 0;
     state.index += r.hits.length;
-    renderResults();
+    renderResults(from);
   } catch (e) {
     if (seq !== state.seq) return;
     $('#results').innerHTML = `<div class="empty">${ICON.empty}<b>Couldn't reach CurseForge</b><span class="small">${esc(e)}</span><button class="btn sm" id="retry">Try again</button></div>`;
@@ -195,7 +219,7 @@ function resultHTML(p, i) {
     ? `<button class="btn primary sm grow" data-act="mc" data-i="${i}">${ICON.share}Open in Minecraft</button>`
     : can
     ? `<button class="btn primary sm grow" data-act="get" data-i="${i}">${ICON.get}Get${p.latest.size ? ' · ' + size(p.latest.size) : ''}</button>`
-    : `<button class="btn sm grow" data-act="web" data-i="${i}">${ICON.ext}Get on CurseForge</button>`;
+    : `<button class="btn sm grow" data-act="web" data-i="${i}">Get on CurseForge${FX.icons.arrow}</button>`;
   return `<article class="item" data-i="${i}">
     ${p.icon ? `<img class="ic" src="${esc(p.icon)}" alt="" loading="lazy">` : `<div class="ic">${ICON.pack}</div>`}
     <div class="meta">
@@ -209,13 +233,15 @@ function resultHTML(p, i) {
   </article>`;
 }
 
-function renderResults() {
+function renderResults(from = 0) {
   const list = $('#results');
-  $('#count').textContent = state.total ? `${num(state.total)} results` : '';
+  FX.digits($('#count'), state.total ? `${num(state.total)} results` : '');
   if (!state.hits.length) {
     list.innerHTML = `<div class="empty">${ICON.empty}<b>Nothing found</b><span class="small">Try another word or category.</span></div>`;
+    FX.reveal(list);
   } else {
     list.innerHTML = state.hits.map(resultHTML).join('');
+    FX.reveal(list, from);
   }
   $('#more').hidden = state.index >= Math.min(state.total, 10000) || !state.hits.length;
 }
@@ -229,7 +255,7 @@ $('#results').addEventListener('click', async (e) => {
   const act = b.dataset.act;
   if (act === 'info') return projectSheet(p);
   if (act === 'web') return openUrl(p.url);
-  if (act === 'mc') return shareFile(state.downloaded.get(p.id));
+  if (act === 'mc') return shareFile(state.downloaded.get(p.id), b);
   if (act === 'get') {
     const info = await getFile(p.latest, card, b);
     if (info) {
@@ -243,22 +269,28 @@ async function getFile(file, card, btn) {
   const id = 'dl' + Math.random().toString(36).slice(2);
   const bar = card && $('.bar', card);
   const label = btn && btn.innerHTML;
-  if (btn) { btn.disabled = true; btn.innerHTML = 'Downloading…'; }
+  if (btn) { btn.disabled = true; FX.swap(btn, '<span class="fx-shimmer">Downloading…</span>'); }
   const un = await listen('progress', (ev) => {
     if (ev.payload.id !== id) return;
     const { got, total } = ev.payload;
     if (bar && total) bar.style.width = Math.round((got / total) * 100) + '%';
-    if (btn) btn.textContent = total ? `${Math.round((got / total) * 100)}%` : size(got);
+    const s = btn && btn.querySelector('.fx-shimmer');
+    if (s) s.textContent = total ? `${Math.round((got / total) * 100)}%` : size(got);
   });
   try {
     const info = await invoke('download', { url: file.url, id, fileName: file.fileName });
-    toast(`Saved ${info.title}. Tap Open in Minecraft to import it.`);
+    toast(`Saved ${info.title}. Tap Open in Minecraft to import it.`, false, 'ok');
     refreshCount();
     if (info.warnings.some((w) => w.includes('material.bin'))) toast('Heads up: this pack has material.bin shaders, and stock iOS Minecraft ignores them.', true);
+    if (btn && btn.isConnected) {
+      await FX.swap(btn, `${FX.icons.check}Saved`);
+      FX.confetti(btn);
+      await FX.wait(FX.still() ? 0 : 650);
+    }
     return info;
   } catch (e) {
     fail(e);
-    if (btn) { btn.disabled = false; btn.innerHTML = label; }
+    if (btn) { btn.disabled = false; FX.swap(btn, label); }
     return null;
   } finally {
     un();
@@ -279,14 +311,14 @@ async function projectSheet(p) {
   if ($('#sheet').hidden) return;
   const files = (d.files || []).slice(0, 12);
   const blocked = !d.allowed;
-  $('.spinner', $('#sheet')).outerHTML = `
+  $('.spinner', $('#sheet')).outerHTML = `<div class="fx-reveal" style="display:grid;gap:12px">
     ${d.screenshots?.length ? `<div class="shots">${d.screenshots.map((s) => `<img src="${esc(s)}" alt="" loading="lazy">`).join('')}</div>` : ''}
     <div class="tags row wrap">${kindTag(d)}${(d.categories || []).slice(0, 4).map((c) => `<span class="tag">${esc(c)}</span>`).join('')}</div>
     ${blocked ? `<div class="warnbox">The author doesn't let other apps download this. Get it on CurseForge, then import the file here.</div>` : ''}
     <b>Files</b>
     <div class="files">${files.map((f, i) => `<div class="file"><div class="fn"><b>${esc(f.fileName)}</b><small>${esc((f.versions || []).slice(0, 3).join(', ') || '')}${f.size ? ' · ' + size(f.size) : ''} · ${ago(f.date)}</small></div>
       ${f.url && !blocked ? `<button class="btn primary sm" data-f="${i}">${ICON.get}Get</button>` : ''}</div>`).join('') || '<span class="muted">No files.</span>'}</div>
-    <button class="btn wide" data-web>${ICON.ext}Open on CurseForge</button>`;
+    <button class="btn wide" data-web>Open on CurseForge${FX.icons.arrow}</button></div>`;
   $('#sheet-body').onclick = async (e) => {
     if (e.target.closest('[data-web]')) return openUrl(d.url);
     const b = e.target.closest('[data-f]');
@@ -302,7 +334,7 @@ async function projectSheet(p) {
   };
   $('#sheet-body').addEventListener('click', (e) => {
     const m = e.target.closest('[data-mc]');
-    if (m) shareFile(m.dataset.mc);
+    if (m) shareFile(m.dataset.mc, m);
   });
 }
 
@@ -346,6 +378,7 @@ async function loadLibrary() {
   el.innerHTML = state.lib.length
     ? state.lib.map(libHTML).join('')
     : `<div class="empty">${ICON.empty}<b>No packs yet</b><span class="small">Get one in Discover, or import a file or link with +.</span><button class="btn primary sm" id="go-disc">Browse packs</button></div>`;
+  FX.reveal(el);
   const go = $('#go-disc');
   if (go) go.onclick = () => show('discover');
 }
@@ -354,7 +387,7 @@ function refreshBadge() {
   const n = isJava() ? 0 : state.lib.length;
   const b = $('#lib-count');
   b.hidden = !n;
-  b.textContent = n;
+  FX.digits(b, n ? String(n) : '');
   if (nativeBar) invoke('set_badge', { id: 'library', value: n ? String(n) : null }).catch(() => {});
 }
 async function refreshCount() {
@@ -366,7 +399,7 @@ $('#library').addEventListener('click', (e) => {
   if (!card) return;
   const x = state.lib[+card.dataset.i];
   const b = e.target.closest('[data-act]');
-  if (b && b.dataset.act === 'mc') return shareFile(x.file);
+  if (b && b.dataset.act === 'mc') return shareFile(x.file, b);
   packSheet(x);
 });
 
@@ -375,7 +408,7 @@ function packSheet(x) {
     ${x.description ? `<p class="muted">${esc(x.description)}</p>` : ''}
     <div class="tags row wrap">${libTags(x)}</div>
     ${x.warnings.map((w) => `<div class="warnbox ${w.startsWith('Vibrant') ? 'info' : ''}">${esc(w)}</div>`).join('')}
-    ${x.packs.length > 1 ? `<b>Inside</b><div class="packlist">${x.packs.map((p) => `<div><b>${esc(p.name)}</b><span>${esc(p.kind)}${p.version ? ' · v' + esc(p.version) : ''}</span></div>`).join('')}</div>` : ''}
+    ${x.packs.length > 1 ? `<b>Inside</b><div class="packlist fx-stack">${x.packs.map((p, i) => `<div style="--i:${i}"><b>${esc(p.name)}</b><span>${esc(p.kind)}${p.version ? ' · v' + esc(p.version) : ''}</span></div>`).join('')}</div>` : ''}
     <div class="muted small">File: ${esc(x.file)}</div>
     <div class="actions">
       <button class="btn primary" data-a="share" ${x.ext === 'unknown' ? 'disabled' : ''}>${ICON.share}Open in Minecraft</button>
@@ -386,7 +419,7 @@ function packSheet(x) {
   $('#sheet-body').onclick = async (e) => {
     const a = e.target.closest('[data-a]')?.dataset.a;
     if (!a) return;
-    if (a === 'share') return shareFile(x.file);
+    if (a === 'share') return shareFile(x.file, e.target.closest('[data-a]'));
     if (a === 'openin') {
       try {
         const r = await invoke('open_in', { file: x.file });
@@ -397,7 +430,7 @@ function packSheet(x) {
     if (a === 'reveal') return invoke('reveal', { file: x.file }).catch(fail);
     if (a === 'del') {
       const b = e.target.closest('[data-a]');
-      if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Tap again to delete'; return; }
+      if (b.dataset.sure !== '1') { b.dataset.sure = '1'; FX.haptic('rigid'); FX.swap(b, 'Tap again to delete'); return; }
       try {
         await invoke('delete_pack', { file: x.file });
         for (const [k, v] of state.downloaded) if (v === x.file) state.downloaded.delete(k);
@@ -409,11 +442,15 @@ function packSheet(x) {
   };
 }
 
-async function shareFile(file) {
+async function shareFile(file, btn) {
   if (!file) return;
   try {
     const r = await invoke('share_pack', { file });
-    if (r && r.completed && /minecraft|copy/i.test(r.activity || '')) toast('Sent to Minecraft.');
+    if (r && r.completed && /minecraft|copy/i.test(r.activity || '')) {
+      toast('Sent to Minecraft.', false, 'ok');
+      FX.haptic('success');
+      FX.burst(btn);
+    }
   } catch (e) {
     fail(e);
   }
@@ -427,7 +464,7 @@ $$('[data-link]').forEach((b) => b.addEventListener('click', () => openUrl(b.dat
 $('#files-btn').addEventListener('click', () => invoke('reveal', { file: null }).catch(fail));
 
 // ---------- import ----------
-function importSheet() {
+function importSheet(focusLink = false) {
   openSheet(`<h2>Import</h2>
     <p class="muted small">Paste a direct link to a .mcpack, .mcaddon, .mcworld or .zip, or pick a file you downloaded in Safari.</p>
     <input type="url" id="imp-url" placeholder="https://…/pack.mcpack" autocapitalize="off" autocorrect="off" inputmode="url">
@@ -438,23 +475,28 @@ function importSheet() {
     <p class="muted small">Vesper checks the pack and fixes .zip files so Minecraft accepts them.</p>`);
   $('#imp-go').onclick = async () => {
     const url = $('#imp-url').value.trim();
-    if (!url) return $('#imp-url').focus();
+    if (!url) { FX.shake($('#imp-url')); return $('#imp-url').focus(); }
     const info = await getFile({ url }, null, $('#imp-go'));
     if (info) { closeSheet(); show('library'); }
   };
-  $('#imp-file').onclick = async () => {
-    try {
-      const info = await invoke('import_pick');
-      toast(`Added ${info.title}.`);
-      closeSheet();
-      show('library');
-    } catch (err) {
-      if (!/cancel/i.test(String((err && err.message) || err))) fail(err);
-    }
-  };
+  $('#imp-file').onclick = pickFile;
+  if (focusLink) setTimeout(() => $('#imp-url') && $('#imp-url').focus(), 350);
 }
-$('#import-btn').addEventListener('click', () => (isJava() ? javaSoonSheet() : importSheet()));
-$('#import-btn2').addEventListener('click', importSheet);
+async function pickFile() {
+  try {
+    const info = await invoke('import_pick');
+    toast(`Added ${info.title}.`, false, 'ok');
+    closeSheet();
+    show('library');
+  } catch (err) {
+    if (!/cancel/i.test(String((err && err.message) || err))) fail(err);
+  }
+}
+$('#import-btn').addEventListener('click', (e) => (isJava() ? javaSoonSheet() : FX.plusMenu(e.currentTarget, [
+  { label: 'Paste a link', icon: ICON.link, run: () => importSheet(true) },
+  { label: 'Choose a file', icon: ICON.file, run: pickFile },
+])));
+$('#import-btn2').addEventListener('click', () => importSheet());
 // ---------- edition switch ----------
 function setEd(ed, first = false) {
   state.ed = ed;
@@ -472,7 +514,7 @@ function setEd(ed, first = false) {
 }
 $('#edswitch').addEventListener('click', (e) => {
   const b = e.target.closest('[data-ed]');
-  if (b && b.dataset.ed !== state.ed) setEd(b.dataset.ed);
+  if (b && b.dataset.ed !== state.ed) { FX.haptic('select'); setEd(b.dataset.ed); }
 });
 
 // ---------- Java: Horizon (Minecraft: Java Edition in Rust, linked into the app) ----------
@@ -483,24 +525,24 @@ let login = null; // { user_code, device_code, ... } while signing in
 function accountHTML() {
   if (!window.__VESPER_APP__) return '';
   if (login) {
-    return `<div class="card">
+    return `<div class="card acc-card">
       <h3>Sign in with Microsoft</h3>
       <p class="muted small">Enter this code on Microsoft's page (it's copied for you), sign in with the account that owns Minecraft: Java Edition, then come back here.</p>
-      <div class="code-box" style="font:700 28px/1.2 ui-monospace,monospace;letter-spacing:.12em;text-align:center;padding:10px 0">${esc(login.user_code)}</div>
+      <div class="code-box fx-glow" style="font:700 28px/1.2 ui-monospace,monospace;letter-spacing:.12em;text-align:center;padding:10px 0">${esc(login.user_code)}</div>
       <div class="row gap wrap">
         <button class="btn primary grow" data-acc="open">Open Microsoft</button>
         <button class="btn sm" data-acc="cancel">Cancel</button>
       </div>
-      <p class="muted small">Waiting for Microsoft…</p>
+      <p class="small"><span class="fx-shimmer">Waiting for Microsoft…</span></p>
     </div>`;
   }
   if (account.signedIn) {
-    return `<div class="card">
+    return `<div class="card acc-card">
       <div class="row between"><div><h3>${esc(account.name || 'Player')}</h3><div class="muted small">Microsoft account · Java Edition</div></div>
       <button class="btn sm" data-acc="out">Sign out</button></div>
     </div>`;
   }
-  return `<div class="card">
+  return `<div class="card acc-card">
     <h3>Microsoft account</h3>
     <p class="muted small">Sign in to play as yourself, with your name and skin, and to join online servers. Without it you play offline.</p>
     <button class="btn primary" data-acc="in">Sign in with Microsoft</button>
@@ -517,13 +559,16 @@ async function signIn() {
   invoke('account_open_link', { code: c.user_code }).catch(() => {});
   try {
     account = await invoke('account_login_finish', { device_code: c.device_code, interval: c.interval, expires_in: c.expires_in });
-    toast(`Signed in as ${account.name}.`);
-  } catch (e) {
-    if (!/cancelled/i.test(String(e?.message || e))) fail(e);
-  } finally {
+    toast(`Signed in as ${account.name}.`, false, 'ok');
     login = null;
     invoke('account_close_link').catch(() => {});
     renderHorizon();
+    FX.confetti($('.java-soon [data-hz="play"]') || $('.java-soon .acc-card'));
+  } catch (e) {
+    login = null;
+    invoke('account_close_link').catch(() => {});
+    renderHorizon();
+    if (!/cancelled/i.test(String(e?.message || e))) { fail(e); FX.shake($('.java-soon .acc-card')); }
   }
 }
 const horizonOpts = () => ({
@@ -538,7 +583,7 @@ function horizonHTML() {
       <p class="muted">This build of Vesper doesn't include <b>Horizon</b>, Minecraft: Java Edition rewritten in Rust. It runs as normal app code, without JIT, StikDebug or a VPN app.</p>
       <div class="row gap wrap">
         <button class="btn sm primary" data-soon="bedrock">Switch to Bedrock</button>
-        <button class="btn sm" data-soon="horizon">Horizon on GitHub</button>
+        <button class="btn sm" data-soon="horizon">Horizon on GitHub${FX.icons.arrow}</button>
       </div>
     </div>`;
   }
@@ -559,18 +604,17 @@ function horizonHTML() {
   }
   const o = horizonOpts();
   const acc = accountHTML();
-  const dist = [4, 6, 8, 10, 12, 16].map((d) => `<option value="${d}"${d === o.distance ? ' selected' : ''}>${d} chunks</option>`).join('');
   return `${acc}<div class="card soon">
     <h3>Java Edition</h3>
     <p class="muted small">Horizon ${horizon.running ? 'is running.' : 'is ready. Saves, options and logs are in Files › Vesper › Horizon.'}</p>
     <input type="text" data-hz-opt="world" value="${esc(o.world)}" placeholder="World name" maxlength="64" autocapitalize="off" autocorrect="off">
     <div class="row gap wrap">
-      <select data-hz-opt="distance" aria-label="Render distance">${dist}</select>
-      <label class="row gap small"><input type="checkbox" data-hz-opt="creative"${o.creative ? ' checked' : ''}> Creative</label>
+      <button class="btn sm fx-select" data-hz-menu="distance" aria-label="Render distance" aria-haspopup="menu"><span>${o.distance} chunks</span>${FX.icons.chev}</button>
+      <label class="row gap small fx-cb"><input type="checkbox" data-hz-opt="creative"${o.creative ? ' checked' : ''}><span class="box">${FX.icons.check}</span>Creative</label>
     </div>
     <p class="muted small">Test build: the world opens straight away. Left stick moves (push past the edge to sprint); drag elsewhere to look, tap to place or use, hold to break. In menus, tap to click. To get back to Vesper, close the app from the app switcher.</p>
     <div class="row gap wrap">
-      <button class="btn primary grow" data-hz="play"${horizon.running ? ' disabled' : ''}>${account.signedIn ? `Play as ${esc(account.name || 'Player')}` : 'Play offline'}</button>
+      <button class="btn primary grow${horizon.running ? '' : ' fx-glow'}" data-hz="play"${horizon.running ? ' disabled' : ''}>${account.signedIn ? `Play as ${esc(account.name || 'Player')}` : 'Play offline'}</button>
       ${account.signedIn ? `<button class="btn sm" data-hz="offline"${horizon.running ? ' disabled' : ''}>Offline</button>` : ''}
       <button class="btn sm" data-hz="folder">Open folder</button>
     </div>
@@ -603,6 +647,12 @@ document.addEventListener('click', async (e) => {
     closeSheet();
     return setEd('bedrock');
   }
+  const mz = e.target.closest('[data-hz-menu]');
+  if (mz) {
+    const v = await FX.menu(mz, [4, 6, 8, 10, 12, 16].map((d) => [String(d), `${d} chunks`]), String(horizonOpts().distance));
+    if (v) { store.set('hzDistance', v); renderHorizon(); }
+    return;
+  }
   const ab = e.target.closest('[data-acc]');
   if (ab) {
     const act = ab.dataset.acc;
@@ -621,17 +671,22 @@ document.addEventListener('click', async (e) => {
     if (act === 'check') {
       await refreshHorizon();
       const ok = !!(horizon && horizon.ready);
-      toast(ok ? 'Resources found. Ready to play.' : 'No resources yet: Horizon/resources needs horizon-resources.json.', !ok);
+      toast(ok ? 'Resources found. Ready to play.' : 'No resources yet: Horizon/resources needs horizon-resources.json.', !ok, ok ? 'ok' : '');
     } else if (act === 'folder') {
       await invoke('horizon_reveal');
     } else if (act === 'play' || act === 'offline') {
       b.disabled = true;
+      b.dataset.label = b.innerHTML;
+      FX.haptic('medium');
+      FX.swap(b, '<span class="fx-shimmer">Starting…</span>');
       const r = await invoke('horizon_play', { ...horizonOpts(), offline: act === 'offline' });
-      toast(r && r.online ? `Starting Java Edition as ${r.name}…` : 'Starting Java Edition offline…');
+      toast(r && r.online ? `Starting Java Edition as ${r.name}…` : 'Starting Java Edition offline…', false, 'busy');
     }
   } catch (err) {
     b.disabled = false;
+    if (b.dataset.label) FX.swap(b, b.dataset.label);
     fail(err);
+    FX.shake(b);
   }
 });
 refreshHorizon();
@@ -670,6 +725,11 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && is
 })();
 
 // ---------- start ----------
+FX.tilt($('#results'), '.item');
+FX.tilt($('#library'), '.item');
+FX.liftGroup(document, '.chip');
+FX.liftGroup(document, '.shots img');
+FX.arrows(document);
 setupNativeBar();
 setEd(state.ed, true);
 refreshCount();

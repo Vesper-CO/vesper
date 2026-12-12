@@ -6,6 +6,7 @@
   <meta name="color-scheme" content="dark">
   <title>Vesper</title>
   <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="fx.css">
 </head>
 <body>
   <canvas id="sky" aria-hidden="true"></canvas>
@@ -29,17 +30,12 @@
       <div class="search only-b">
         <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
         <input id="q" type="search" placeholder="Search packs" autocomplete="off" autocorrect="off" enterkeyhint="search">
+        <button class="fx-clear" id="q-clear" aria-label="Clear search" hidden><svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7 7 17"/></svg></button>
       </div>
       <div class="chips scroll only-b" id="classes"></div>
       <div class="row between only-b">
         <span class="muted small" id="count"></span>
-        <select id="sort" aria-label="Sort">
-          <option value="popularity">Popular</option>
-          <option value="downloads">Most downloaded</option>
-          <option value="updated">Recently updated</option>
-          <option value="featured">Featured</option>
-          <option value="name">Name</option>
-        </select>
+        <button class="btn sm fx-select" id="sort" aria-label="Sort" aria-haspopup="menu"><span>Popular</span><svg viewBox="0 0 24 24" class="fx-chev"><path d="m7 10 5 5 5-5"/></svg></button>
       </div>
       <div class="list only-b" id="results"></div>
       <button class="btn wide only-b" id="more" hidden>Load more</button>
@@ -141,6 +137,7 @@
   <div class="toast" id="toast" hidden></div>
 
   <script src="bridge.js"></script>
+  <script src="fx.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
