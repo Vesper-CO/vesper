@@ -2,6 +2,14 @@
 // release was published on GitHub. Add an entry with every release (one newer than the running app shows as "Coming next").
 export const CHANGELOG = [
   {
+    version: '1.0.4', date: '2026-12-12',
+    title: 'Minecraft’s own font',
+    items: [
+      'The in-game HUD uses Minecraft’s own font on Java versions, read from your game, with sharp pixels and the game’s spacing.',
+      'The + menu on Instances uses the same colour as Play, and its labels show above the cards instead of behind them.',
+    ],
+  },
+  {
     version: '1.0.3', date: '2026-12-12',
     title: 'A smoother Vesper',
     items: [
