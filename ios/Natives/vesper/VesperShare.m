@@ -96,6 +96,7 @@ typedef NS_ENUM(int, Stage) { StageMagic, StageLen, StagePath, StageSize, StageD
 @property(nonatomic, copy) NSString *incoming;
 @property(nonatomic, copy) NSString *error;
 @property(nonatomic, copy) NSString *path;
+@property(nonatomic, copy) NSURLRequest *doneRequest; // tells the computer it can close its window
 @end
 
 @implementation VesperShareReceiver {
@@ -265,6 +266,10 @@ static BOOL SafePath(NSString *p) {
     if (self.error) [fm removeItemAtPath:self.incoming error:nil];
     [s finishTasksAndInvalidate];
     if (self.progress && !self.error) self.progress(total, total);
+    if (!self.error && self.doneRequest) {
+        NSURLSession *tell = [NSURLSession sessionWithConfiguration:NSURLSessionConfiguration.ephemeralSessionConfiguration];
+        [[tell dataTaskWithRequest:self.doneRequest completionHandler:^(NSData *d, NSURLResponse *r, NSError *e) { [tell finishTasksAndInvalidate]; }] resume];
+    }
     void (^done)(NSDictionary *, NSString *) = self.done;
     NSDictionary *result = @{@"files": @(files), @"bytes": @(got)};
     NSString *error = self.error;
@@ -318,6 +323,7 @@ void VesperShareReceive(NSString *host, NSInteger port, NSString *code,
             UIApplication.sharedApplication.idleTimerDisabled = YES; // a locked phone would pause the transfer
             VesperShareReceiver *rx = [VesperShareReceiver new];
             rx.incoming = incoming;
+            rx.doneRequest = Request(host, port, @"/v1/done", code);
             rx.progress = progress;
             rx.done = ^(NSDictionary *result, NSString *err) { receiver = nil; done(result, err); };
             NSOperationQueue *q = [NSOperationQueue new];

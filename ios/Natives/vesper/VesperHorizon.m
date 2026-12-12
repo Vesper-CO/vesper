@@ -12,7 +12,9 @@
 extern int vesper_horizon_main(void);
 #endif
 
-static BOOL started;
+static BOOL started, ended;
+static int endCode;
+NSString *const VesperHorizonEndedNotification = @"VesperHorizonEnded";
 
 static NSString *HorizonDir(void) {
     NSString *docs = [NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES) firstObject];
@@ -57,7 +59,8 @@ NSDictionary *VesperHorizonStatus(void) {
 #else
     BOOL available = NO;
 #endif
-    return @{@"available": @(available), @"ready": @(ResourcesReady(dir)), @"folder": dir, @"running": @(started)};
+    return @{@"available": @(available), @"ready": @(ResourcesReady(dir)), @"folder": dir,
+             @"running": @(started && !ended), @"ended": @(ended), @"code": @(endCode)};
 }
 
 #ifdef VESPER_HORIZON
@@ -89,13 +92,39 @@ static void StartHorizon(NSArray<NSString *> *args, NSString *logs) {
     int code = vesper_horizon_main(); // runs the main run loop while the game plays
     fprintf(stderr, "Vesper: Horizon ended (%d)\n", code);
     UIApplication.sharedApplication.idleTimerDisabled = NO;
+    ended = YES;
+    endCode = code;
+    [NSNotificationCenter.defaultCenter postNotificationName:VesperHorizonEndedNotification object:nil userInfo:@{@"code": @(code)}];
 }
 #endif
+
+static NSString *Tail(NSString *path, NSUInteger bytes) {
+    NSFileHandle *h = [NSFileHandle fileHandleForReadingAtPath:path];
+    if (!h) return nil;
+    unsigned long long size = [h seekToEndOfFile];
+    [h seekToFileOffset:size > bytes ? size - bytes : 0];
+    NSData *d = [h readDataToEndOfFile];
+    [h closeFile];
+    NSString *s = [[NSString alloc] initWithData:d encoding:NSUTF8StringEncoding] ?: [[NSString alloc] initWithData:d encoding:NSISOLatin1StringEncoding];
+    return size > bytes ? [@"…" stringByAppendingString:s ?: @""] : s;
+}
+
+NSString *VesperHorizonLogTail(void) {
+    NSString *dir = HorizonDir();
+    NSMutableString *out = [NSMutableString string];
+    NSArray *logs = @[@"logs/vesper-horizon.log", @"logs/logs/latest.log", @"game/logs/latest.log", @"logs/latest.log"];
+    for (NSString *rel in logs) {
+        NSString *t = Tail([dir stringByAppendingPathComponent:rel], 6000);
+        if (t.length) [out appendFormat:@"== %@\n%@\n\n", rel, t];
+    }
+    return out.length ? out : @"No logs yet. Press Play first.";
+}
 
 NSString *VesperHorizonPlay(NSDictionary *opts) {
 #ifndef VESPER_HORIZON
     return @"This build of Vesper has no Horizon.";
 #else
+    if (ended) return @"Horizon stopped. To play again, close Vesper from the app switcher and open it again.";
     if (started) return @"Horizon is already running.";
     NSString *dir = HorizonDir();
     if (!ResourcesReady(dir)) return @"Copy the prepared resources into Horizon/resources first.";

@@ -17,3 +17,10 @@ NSDictionary *VesperHorizonStatus(void);
 // creative (bool), session_file (path of the account's session JSON; offline without it).
 // Returns an error message, or nil when the game is starting.
 NSString *VesperHorizonPlay(NSDictionary *opts);
+
+// Posted on the main thread when Horizon returns (it could not start, or the game ended):
+// userInfo {code}. The game can't be started again in the same run of the app.
+extern NSString *const VesperHorizonEndedNotification;
+
+// The end of vesper-horizon.log (Horizon's output) and of the game's latest.log, for a bug report.
+NSString *VesperHorizonLogTail(void);

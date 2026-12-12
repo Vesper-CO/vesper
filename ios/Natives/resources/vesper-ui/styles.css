@@ -168,3 +168,7 @@ html:not(.ed-java) .only-j, .ed-java .only-b { display: none !important; }
 /* Get from computer: the transfer's progress */
 #sh-bar { height: 6px; border-radius: 6px; background: rgba(255, 255, 255, .08); overflow: hidden; }
 #sh-bar i { display: block; height: 100%; border-radius: 6px; background: var(--btn-grad); transition: width .25s; }
+
+/* Horizon's log */
+pre.log { max-height: 50vh; overflow: auto; margin: 0; padding: 10px 12px; border-radius: 12px; background: rgba(0, 0, 0, .35);
+  border: 1px solid var(--line); font: 11px/1.45 ui-monospace, Menlo, monospace; white-space: pre-wrap; word-break: break-word; user-select: text; -webkit-user-select: text; }

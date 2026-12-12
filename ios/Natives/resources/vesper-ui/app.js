@@ -594,9 +594,9 @@ function horizonHTML() {
       <h3>Set up Java Edition</h3>
       <p class="muted">Java Edition runs on <b>Horizon</b>, Minecraft: Java Edition in Rust, with no JIT. It needs the game's resources, made once from your own copy of Minecraft: Java Edition by Vesper on a computer.</p>
       <ol class="steps">
-        <li>On your computer, open Vesper, pick the <b>Rust</b> edition and press Play once. That prepares the resources.</li>
-        <li>There, open <b>Settings › iPhone › Send to iPhone</b>.</li>
-        <li>Here, tap <b>Get from computer</b>, pick it and enter the code it shows. Keep both on the same Wi-Fi.</li>
+        <li><b>Prepare on your computer</b><span>Open Vesper, pick the Rust edition and press Play once.</span></li>
+        <li><b>Send from your computer</b><span>There, open Settings › iPhone › Send to iPhone.</span></li>
+        <li><b>Get it here</b><span>Tap Get from computer, pick it and enter the code it shows. Keep both on the same Wi-Fi.</span></li>
       </ol>
       <div class="row gap wrap">
         <button class="btn sm primary fx-glow" data-hz="receive">Get from computer</button>
@@ -609,7 +609,9 @@ function horizonHTML() {
   const acc = accountHTML();
   return `${acc}<div class="card soon">
     <h3>Java Edition</h3>
-    <p class="muted small">Horizon ${horizon.running ? 'is running.' : 'is ready. Saves, options and logs are in Files › Vesper › Horizon.'}</p>
+    <p class="muted small">${horizon.ended
+      ? `Horizon stopped (code ${esc(String(horizon.code))}). Tap <b>Show log</b> to see why. To play again, close Vesper from the app switcher and open it again.`
+      : `Horizon ${horizon.running ? 'is starting. The game covers this screen once it has loaded.' : 'is ready. Saves, options and logs are in Files › Vesper › Horizon.'}`}</p>
     <input type="text" data-hz-opt="world" value="${esc(o.world)}" placeholder="World name" maxlength="64" autocapitalize="off" autocorrect="off">
     <div class="row gap wrap">
       <button class="btn sm fx-select" data-hz-menu="distance" aria-label="Render distance" aria-haspopup="menu"><span>${o.distance} chunks</span>${FX.icons.chev}</button>
@@ -617,8 +619,9 @@ function horizonHTML() {
     </div>
     <p class="muted small">Test build: the world opens straight away. Left stick moves (push past the edge to sprint); drag elsewhere to look, tap to place or use, hold to break. In menus, tap to click. To get back to Vesper, close the app from the app switcher.</p>
     <div class="row gap wrap">
-      <button class="btn primary grow${horizon.running ? '' : ' fx-glow'}" data-hz="play"${horizon.running ? ' disabled' : ''}>${account.signedIn ? `Play as ${esc(account.name || 'Player')}` : 'Play offline'}</button>
-      ${account.signedIn ? `<button class="btn sm" data-hz="offline"${horizon.running ? ' disabled' : ''}>Offline</button>` : ''}
+      <button class="btn primary grow${horizon.running || horizon.ended ? '' : ' fx-glow'}" data-hz="play"${horizon.running || horizon.ended ? ' disabled' : ''}>${horizon.running ? 'Starting…' : account.signedIn ? 'Play' : 'Play offline'}</button>
+      ${account.signedIn ? `<button class="btn sm" data-hz="offline"${horizon.running || horizon.ended ? ' disabled' : ''}>Offline</button>` : ''}
+      <button class="btn sm" data-hz="log">Show log</button>
       <button class="btn sm" data-hz="folder">Open folder</button>
     </div>
   </div>`;
@@ -632,6 +635,21 @@ async function refreshHorizon() {
   await refreshAccount();
   renderHorizon();
 }
+// ---------- Horizon's log, for a bug report ----------
+function logSheet(title, text) {
+  openSheet(`<h2>${esc(title)}</h2>
+    <p class="muted small">Screenshot this or tap Copy, and send it with your bug report. The full logs are in Files › Vesper › Horizon › logs.</p>
+    <pre class="log">${esc(text || '')}</pre>
+    <button class="btn wide" id="log-copy">Copy</button>`);
+  $('#log-copy').onclick = async () => {
+    try { await navigator.clipboard.writeText(text || ''); toast('Copied.', false, 'ok'); } catch { toast('Copy failed: select the text instead.', true); }
+  };
+}
+listen('horizon-ended', async (ev) => {
+  await refreshHorizon();
+  logSheet(`Horizon stopped (code ${ev.payload.code})`, ev.payload.log);
+});
+
 // ---------- Get from computer (desktop Vesper: Settings › iPhone › Send to iPhone) ----------
 const mbs = (n) => `${Math.round(n / 1048576)} MB`;
 async function receiveSheet() {
@@ -749,6 +767,9 @@ document.addEventListener('click', async (e) => {
   try {
     if (act === 'receive') {
       return receiveSheet();
+    } else if (act === 'log') {
+      const r = await invoke('horizon_log');
+      return logSheet('Horizon log', r.text);
     } else if (act === 'check') {
       await refreshHorizon();
       const ok = !!(horizon && horizon.ready);
@@ -762,6 +783,7 @@ document.addEventListener('click', async (e) => {
       FX.swap(b, '<span class="fx-shimmer">Starting…</span>');
       const r = await invoke('horizon_play', { ...horizonOpts(), offline: act === 'offline' });
       toast(r && r.online ? `Starting Java Edition as ${r.name}…` : 'Starting Java Edition offline…', false, 'busy');
+      setTimeout(refreshHorizon, 900);
     }
   } catch (err) {
     b.disabled = false;

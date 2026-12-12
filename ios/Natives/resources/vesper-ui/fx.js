@@ -298,11 +298,15 @@ const FX = (() => {
       const mh = m.offsetHeight;
       m.style.width = mw + 'px';
       const below = r.top + mh < innerHeight - 100;
-      m.style.right = Math.max(8, innerWidth - r.right) + 'px';
+      // Grow leftwards from the button's right edge when that fits, else rightwards from its left
+      // edge; always on screen. It opens out of the button, wherever the button sits inside it.
+      const left = Math.min(Math.max(8, r.right - mw >= 8 ? r.right - mw : r.left), innerWidth - mw - 8);
+      m.style.left = left + 'px';
       m.style.top = (below ? r.top : r.bottom - mh) + 'px';
+      const l = Math.max(0, r.left - left), rr = Math.max(0, left + mw - r.right);
       const from = below
-        ? `inset(0px 0px ${mh - r.height}px ${mw - r.width}px round 11px)`
-        : `inset(${mh - r.height}px 0px 0px ${mw - r.width}px round 11px)`;
+        ? `inset(0px ${rr}px ${mh - r.height}px ${l}px round 11px)`
+        : `inset(${mh - r.height}px ${rr}px 0px ${l}px round 11px)`;
       if (!still()) {
         m.animate([{ clipPath: from, opacity: 0.7 }, { clipPath: 'inset(0px 0px 0px 0px round 16px)', opacity: 1 }], { duration: 420, easing: 'cubic-bezier(.34,1.25,.64,1)' });
       }

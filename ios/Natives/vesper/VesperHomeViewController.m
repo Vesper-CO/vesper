@@ -104,6 +104,11 @@ static NSError *VError(NSString *msg) {
     self.view.backgroundColor = bg;
     self.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
 
+    __weak VesperHomeViewController *weakSelf = self;
+    [NSNotificationCenter.defaultCenter addObserverForName:VesperHorizonEndedNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) {
+        [weakSelf emit:@"horizon-ended" payload:@{@"code": n.userInfo[@"code"] ?: @0, @"log": VesperHorizonLogTail()}];
+    }];
+
     WKWebViewConfiguration *config = [WKWebViewConfiguration new];
     [config.userContentController addScriptMessageHandler:self name:@"vesper"];
     config.allowsInlineMediaPlayback = YES;
@@ -209,6 +214,8 @@ static NSError *VError(NSString *msg) {
         [self reveal:p reply:reply];
     } else if ([cmd isEqualToString:@"horizon_status"]) {
         reply(VesperHorizonStatus(), nil);
+    } else if ([cmd isEqualToString:@"horizon_log"]) {
+        reply(@{@"text": VesperHorizonLogTail()}, nil);
     } else if ([cmd isEqualToString:@"horizon_play"]) {
         [self horizonPlay:a reply:reply];
     } else if ([cmd isEqualToString:@"share_browse"]) {
