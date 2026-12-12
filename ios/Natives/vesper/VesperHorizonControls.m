@@ -7,22 +7,24 @@ extern void vesper_horizon_look(double dx, double dy);
 extern void vesper_horizon_pointer(double x, double y);
 extern void vesper_horizon_scroll(float lines);
 extern bool vesper_horizon_captured(void);
+extern void vesper_horizon_text(const char *text);
 
 // The same order as KEYS in lib.rs.
 typedef NS_ENUM(unsigned, VHKey) {
     VHKeyW, VHKeyA, VHKeyS, VHKeyD, VHKeySpace, VHKeyShift, VHKeyCtrl, VHKeyE, VHKeyQ, VHKeyEscape,
     VHKey1, VHKey2, VHKey3, VHKey4, VHKey5, VHKey6, VHKey7, VHKey8, VHKey9,
-    VHKeyEnter, VHKeyT, VHKeyF5, VHKeySlash, VHKeyF3, VHKeyTab,
+    VHKeyEnter, VHKeyT, VHKeyF5, VHKeySlash, VHKeyF3, VHKeyTab, VHKeyBackspace,
 };
 
 enum { VHLeft = 0, VHRight = 1 };
 
-typedef NS_ENUM(NSInteger, VHRole) { VHRoleNone, VHRoleStick, VHRoleLook, VHRoleButton, VHRolePoint, VHRoleScroll };
+typedef NS_ENUM(NSInteger, VHRole) { VHRoleNone, VHRoleStick, VHRoleLook, VHRoleButton, VHRolePoint, VHRoleScroll, VHRoleHotbar };
 
 static const CGFloat kStickRadius = 62, kButton = 58, kLookScale = 2.2, kTapMove = 12;
 static const NSTimeInterval kHold = 0.32, kTap = 0.28;
 
 @interface VHButton : UILabel
+@property(nonatomic) NSString *name;  // which control (the label shows an icon)
 @property(nonatomic) NSString *action;
 @property(nonatomic) BOOL menu;   // also shown while a menu is open
 @property(nonatomic) BOOL toggle; // sneak: stays down until tapped again
@@ -42,7 +44,7 @@ static const NSTimeInterval kHold = 0.32, kTap = 0.28;
 @implementation VHTouch
 @end
 
-@interface VesperHorizonControls ()
+@interface VesperHorizonControls () <UIKeyInput>
 @property(nonatomic) NSMapTable<UITouch *, VHTouch *> *touches;
 @property(nonatomic) NSMutableArray<VHButton *> *buttons;
 @property(nonatomic) UIView *stickBase, *stickKnob;
@@ -98,14 +100,16 @@ static const NSTimeInterval kHold = 0.32, kTap = 0.28;
 
     _stickBase = [[UIView alloc] initWithFrame:CGRectMake(0, 0, kStickRadius * 2, kStickRadius * 2)];
     _stickBase.layer.cornerRadius = kStickRadius;
-    _stickBase.backgroundColor = [UIColor colorWithWhite:1 alpha:0.12];
-    _stickBase.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.35].CGColor;
-    _stickBase.layer.borderWidth = 1.5;
+    _stickBase.backgroundColor = [UIColor colorWithWhite:0 alpha:0.3];
+    _stickBase.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.45].CGColor;
+    _stickBase.layer.borderWidth = 2;
     _stickBase.userInteractionEnabled = NO;
     [self addSubview:_stickBase];
     _stickKnob = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 52, 52)];
     _stickKnob.layer.cornerRadius = 26;
-    _stickKnob.backgroundColor = [UIColor colorWithWhite:1 alpha:0.4];
+    _stickKnob.backgroundColor = [UIColor colorWithWhite:0.85 alpha:0.55];
+    _stickKnob.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.7].CGColor;
+    _stickKnob.layer.borderWidth = 2;
     _stickKnob.userInteractionEnabled = NO;
     [self addSubview:_stickKnob];
 
@@ -115,11 +119,10 @@ static const NSTimeInterval kHold = 0.32, kTap = 0.28;
     [self button:@"Hit" action:[NSString stringWithFormat:@"mouse:%d", VHLeft] menu:NO toggle:NO];
     [self button:@"Bag" action:[NSString stringWithFormat:@"key:%u", VHKeyE] menu:YES toggle:NO];
     [self button:@"Drop" action:[NSString stringWithFormat:@"key:%u", VHKeyQ] menu:NO toggle:NO];
-    [self button:@"‹" action:@"scroll:1" menu:NO toggle:NO];
-    [self button:@"›" action:@"scroll:-1" menu:NO toggle:NO];
     [self button:@"View" action:[NSString stringWithFormat:@"key:%u", VHKeyF5] menu:NO toggle:NO];
     [self button:@"Chat" action:[NSString stringWithFormat:@"key:%u", VHKeyT] menu:NO toggle:NO];
     [self button:@"❚❚" action:[NSString stringWithFormat:@"key:%u", VHKeyEscape] menu:YES toggle:NO];
+    [self button:@"Keys" action:@"keyboard:0" menu:YES toggle:NO];
 
     __weak typeof(self) weak = self;
     _modeTimer = [NSTimer scheduledTimerWithTimeInterval:0.2 repeats:YES block:^(NSTimer *t) {
@@ -133,21 +136,39 @@ static const NSTimeInterval kHold = 0.32, kTap = 0.28;
     [_modeTimer invalidate];
 }
 
+// Each control's icon (SF Symbols), in the style of a phone game's touch buttons: square,
+// translucent grey, a light edge, a white glyph.
+static NSString *IconFor(NSString *name) {
+    return @{
+        @"Jump": @"chevron.up", @"Sneak": @"chevron.down", @"Hit": @"hand.point.up.left.fill",
+        @"Drop": @"arrow.down.to.line", @"Bag": @"ellipsis", @"Chat": @"bubble.left.fill",
+        @"View": @"eye.fill", @"❚❚": @"pause.fill", @"Keys": @"keyboard",
+    }[name];
+}
+
 - (void)button:(NSString *)title action:(NSString *)action menu:(BOOL)menu toggle:(BOOL)toggle {
     VHButton *b = [[VHButton alloc] initWithFrame:CGRectMake(0, 0, kButton, kButton)];
-    b.text = title;
+    b.name = title;
     b.action = action;
     b.menu = menu;
     b.toggle = toggle;
     b.textAlignment = NSTextAlignmentCenter;
     b.textColor = UIColor.whiteColor;
-    b.font = [UIFont systemFontOfSize:14 weight:UIFontWeightSemibold];
-    b.adjustsFontSizeToFitWidth = YES;
-    b.minimumScaleFactor = 0.6;
-    b.layer.cornerRadius = 14;
+    UIImageSymbolConfiguration *cfg = [UIImageSymbolConfiguration configurationWithPointSize:22 weight:UIImageSymbolWeightBold];
+    UIImage *icon = [[UIImage systemImageNamed:IconFor(title) withConfiguration:cfg] imageWithTintColor:UIColor.whiteColor renderingMode:UIImageRenderingModeAlwaysOriginal];
+    if (icon) {
+        NSTextAttachment *a = [NSTextAttachment new];
+        a.image = icon;
+        b.attributedText = [NSAttributedString attributedStringWithAttachment:a];
+    } else {
+        b.text = title;
+        b.font = [UIFont systemFontOfSize:14 weight:UIFontWeightBold];
+    }
+    b.accessibilityLabel = title;
+    b.layer.cornerRadius = 5;
     b.layer.masksToBounds = YES;
-    b.layer.borderWidth = 1.5;
-    b.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.35].CGColor;
+    b.layer.borderWidth = 2;
+    b.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.45].CGColor;
     b.userInteractionEnabled = NO;
     [self paint:b down:NO];
     [_buttons addObject:b];
@@ -156,11 +177,12 @@ static const NSTimeInterval kHold = 0.32, kTap = 0.28;
 
 - (void)paint:(VHButton *)b down:(BOOL)down {
     BOOL lit = down || b.on;
-    b.backgroundColor = [UIColor colorWithWhite:lit ? 1 : 0 alpha:lit ? 0.45 : 0.28];
+    b.backgroundColor = lit ? [UIColor colorWithWhite:0.75 alpha:0.55] : [UIColor colorWithWhite:0.12 alpha:0.42];
+    b.layer.borderColor = [UIColor colorWithWhite:1 alpha:lit ? 0.8 : 0.45].CGColor;
 }
 
 - (VHButton *)named:(NSString *)title {
-    for (VHButton *b in _buttons) if ([b.text isEqualToString:title]) return b;
+    for (VHButton *b in _buttons) if ([b.name isEqualToString:title]) return b;
     return nil;
 }
 
@@ -181,16 +203,55 @@ static const NSTimeInterval kHold = 0.32, kTap = 0.28;
     at(@"Sneak", right - kButton / 2 - g, bottom - kButton / 2);
     at(@"Hit", right - kButton / 2, bottom - kButton / 2 - g);
     at(@"Drop", right - kButton / 2 - g, bottom - kButton / 2 - g);
-    at(@"‹", w / 2 - g / 2 - kButton / 4, bottom - kButton / 4);
-    at(@"›", w / 2 + g / 2 + kButton / 4, bottom - kButton / 4);
     at(@"❚❚", left + kButton / 2, top + kButton / 2);
     at(@"Chat", left + kButton / 2 + g, top + kButton / 2);
+    at(@"Keys", left + kButton / 2 + g * 2, top + kButton / 2);
     at(@"View", right - kButton / 2 - g, top + kButton / 2);
     at(@"Bag", right - kButton / 2, top + kButton / 2);
-    for (NSString *t in @[@"‹", @"›"]) {
-        VHButton *b = [self named:t];
-        b.bounds = CGRectMake(0, 0, kButton, kButton / 2 + 6);
+}
+
+#pragma mark - hotbar
+
+// The GUI scale in the game's options (0: automatic), read again at most every 2 s.
+static NSInteger GuiScaleSetting(void) {
+    static NSInteger value;
+    static CFAbsoluteTime read;
+    CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
+    if (now - read < 2) return value;
+    read = now;
+    value = 0;
+    NSString *docs = [NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES) firstObject];
+    NSString *text = [NSString stringWithContentsOfFile:[docs stringByAppendingPathComponent:@"Horizon/game/options.txt"] encoding:NSUTF8StringEncoding error:nil];
+    for (NSString *line in [text componentsSeparatedByString:@"\n"]) {
+        if ([line hasPrefix:@"guiScale:"]) { value = MAX(0, [[line substringFromIndex:9] integerValue]); break; }
     }
+    return value;
+}
+
+// Where the game draws its hotbar, in this view's points: Minecraft's GUI scale is the largest
+// whole number (up to the setting) that keeps the screen at least 320 x 240 GUI pixels, and the
+// hotbar is 182 x 22 of them, centred at the bottom.
+- (CGRect)hotbarRect {
+    CGFloat scale = self.superview.contentScaleFactor ?: UIScreen.mainScreen.scale;
+    CGFloat w = self.bounds.size.width, h = self.bounds.size.height;
+    CGFloat pw = w * scale, ph = h * scale;
+    NSInteger want = GuiScaleSetting(), i = 1;
+    while (i != want && i < pw && i < ph && pw / (i + 1) >= 320 && ph / (i + 1) >= 240) i++;
+    CGFloat u = i / scale; // points per GUI pixel
+    return CGRectMake(floor(w / 2 - 91 * u), h - 22 * u, 182 * u, 22 * u);
+}
+
+// The slot (0 to 8) under p, or -1. A little above the bar counts too.
+- (NSInteger)slotAt:(CGPoint)p {
+    CGRect r = [self hotbarRect];
+    if (p.x < r.origin.x || p.x >= CGRectGetMaxX(r) || p.y < r.origin.y - 8) return -1;
+    return MIN(8, MAX(0, (NSInteger)floor((p.x - r.origin.x) / (r.size.width / 9))));
+}
+
+- (void)selectSlot:(NSInteger)slot {
+    if (slot < 0) return;
+    [self key:VHKey1 + (unsigned)slot down:YES];
+    [self key:VHKey1 + (unsigned)slot down:NO];
 }
 
 #pragma mark - mode
@@ -221,6 +282,10 @@ static const NSTimeInterval kHold = 0.32, kTap = 0.28;
     if ([kind isEqualToString:@"key"]) vesper_horizon_key((unsigned)n, down);
     else if ([kind isEqualToString:@"mouse"]) vesper_horizon_mouse_button((unsigned)n, down);
     else if ([kind isEqualToString:@"scroll"] && down) vesper_horizon_scroll((float)n);
+    else if ([kind isEqualToString:@"keyboard"] && down) {
+        if (self.isFirstResponder) [self resignFirstResponder];
+        else [self becomeFirstResponder];
+    }
 }
 
 // Pixels of the game view, which share the scale of Horizon's view (this view's superview).
@@ -277,6 +342,15 @@ static const NSTimeInterval kHold = 0.32, kTap = 0.28;
         }
         if (s.role != VHRoleNone) continue;
 
+        // Playing: tap a hotbar slot to hold it, or slide along the bar.
+        NSInteger slot = _captured ? [self slotAt:p] : -1;
+        if (slot >= 0) {
+            s.role = VHRoleHotbar;
+            [self selectSlot:slot];
+            s.start = CGPointMake(slot, 0);
+            continue;
+        }
+
         if (!_captured) {
             if ([self countRole:VHRolePoint] + [self countRole:VHRoleScroll] >= 1) {
                 // A second finger in a menu: scroll; the first finger's click is let go.
@@ -327,6 +401,12 @@ static const NSTimeInterval kHold = 0.32, kTap = 0.28;
             case VHRoleStick: [self moveStick:p]; break;
             case VHRoleLook: vesper_horizon_look((p.x - prev.x) * kLookScale, (p.y - prev.y) * kLookScale); break;
             case VHRolePoint: [self pointAt:p]; break;
+            case VHRoleHotbar: {
+                CGRect bar = [self hotbarRect];
+                NSInteger slot = MIN(8, MAX(0, (NSInteger)floor((p.x - bar.origin.x) / (bar.size.width / 9))));
+                if (slot != (NSInteger)s.start.x) { [self selectSlot:slot]; s.start = CGPointMake(slot, 0); }
+                break;
+            }
             case VHRoleScroll: {
                 CGFloat dy = p.y - s.start.y;
                 if (fabs(dy) >= 24) {
@@ -368,6 +448,31 @@ static const NSTimeInterval kHold = 0.32, kTap = 0.28;
         default: break;
     }
     [_touches removeObjectForKey:t];
+}
+
+#pragma mark - typing (the iOS keyboard, for world names, server addresses and chat)
+
+- (BOOL)canBecomeFirstResponder { return YES; }
+- (BOOL)hasText { return YES; }
+- (UITextAutocorrectionType)autocorrectionType { return UITextAutocorrectionTypeNo; }
+- (UITextAutocapitalizationType)autocapitalizationType { return UITextAutocapitalizationTypeNone; }
+- (UITextSpellCheckingType)spellCheckingType { return UITextSpellCheckingTypeNo; }
+- (UITextSmartQuotesType)smartQuotesType { return UITextSmartQuotesTypeNo; }
+- (UITextSmartDashesType)smartDashesType { return UITextSmartDashesTypeNo; }
+- (UIKeyboardAppearance)keyboardAppearance { return UIKeyboardAppearanceDark; }
+
+- (void)insertText:(NSString *)text {
+    if ([text isEqualToString:@"\n"]) {
+        [self key:VHKeyEnter down:YES];
+        [self key:VHKeyEnter down:NO];
+        return;
+    }
+    vesper_horizon_text(text.UTF8String);
+}
+
+- (void)deleteBackward {
+    [self key:VHKeyBackspace down:YES];
+    [self key:VHKeyBackspace down:NO];
 }
 
 - (void)touchesEnded:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {

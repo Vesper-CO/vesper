@@ -573,11 +573,7 @@ async function signIn() {
     if (!/cancelled/i.test(String(e?.message || e))) { fail(e); FX.shake($('.java-soon .acc-card')); }
   }
 }
-const horizonOpts = () => ({
-  world: store.get('hzWorld') || 'Vesper',
-  distance: Number(store.get('hzDistance') || 8),
-  creative: store.get('hzCreative') === '1',
-});
+
 function horizonHTML() {
   if (!horizon || !horizon.available) {
     return `<div class="card soon">
@@ -605,19 +601,13 @@ function horizonHTML() {
       <p class="muted small">Or copy the files by hand into <b>Files › On My iPhone › Vesper › Horizon › resources</b>.</p>
     </div>`;
   }
-  const o = horizonOpts();
   const acc = accountHTML();
   return `${acc}<div class="card soon">
     <h3>Java Edition</h3>
     <p class="muted small">${horizon.ended
       ? `Horizon stopped (code ${esc(String(horizon.code))}). Tap <b>Show log</b> to see why. To play again, close Vesper from the app switcher and open it again.`
       : `Horizon ${horizon.running ? 'is starting. The game covers this screen once it has loaded.' : 'is ready. Saves, options and logs are in Files › Vesper › Horizon.'}`}</p>
-    <input type="text" data-hz-opt="world" value="${esc(o.world)}" placeholder="World name" maxlength="64" autocapitalize="off" autocorrect="off">
-    <div class="row gap wrap">
-      <button class="btn sm fx-select" data-hz-menu="distance" aria-label="Render distance" aria-haspopup="menu"><span>${o.distance} chunks</span>${FX.icons.chev}</button>
-      <label class="row gap small fx-cb"><input type="checkbox" data-hz-opt="creative"${o.creative ? ' checked' : ''}><span class="box">${FX.icons.check}</span>Creative</label>
-    </div>
-    <p class="muted small">Test build: the world opens straight away. Left stick moves (push past the edge to sprint); drag elsewhere to look, tap to place or use, hold to break. In menus, tap to click. To get back to Vesper, close the app from the app switcher.</p>
+    <p class="muted small">Opens Minecraft's title screen: Singleplayer, Multiplayer and Options, as on a computer. In menus, tap to click and use the keyboard button to type. Playing: the left stick moves (push past the edge to sprint), drag elsewhere to look, tap to place or use, hold to break, and tap the hotbar to pick a slot. To get back to Vesper, close the app from the app switcher.</p>
     <button class="btn primary wide hz-play${horizon.running || horizon.ended ? '' : ' fx-glow'}" data-hz="play"${horizon.running || horizon.ended ? ' disabled' : ''}>${horizon.running ? 'Starting…' : account.signedIn ? 'Play' : 'Play offline'}</button>
     <div class="row gap wrap">
       ${account.signedIn ? `<button class="btn sm" data-hz="offline"${horizon.running || horizon.ended ? ' disabled' : ''}>Play offline</button>` : ''}
@@ -729,26 +719,12 @@ async function receiveSheet() {
 function javaSoonSheet() {
   openSheet(`<h2>Java Edition</h2>${horizonHTML()}`);
 }
-document.addEventListener('change', (e) => {
-  const el = e.target.closest('[data-hz-opt]');
-  if (!el) return;
-  const k = el.dataset.hzOpt;
-  if (k === 'world') store.set('hzWorld', el.value.trim());
-  if (k === 'distance') store.set('hzDistance', el.value);
-  if (k === 'creative') store.set('hzCreative', el.checked ? '1' : '0');
-});
 document.addEventListener('click', async (e) => {
   const s = e.target.closest('[data-soon]');
   if (s) {
     if (s.dataset.soon === 'horizon') return openUrl(HORIZON_URL);
     closeSheet();
     return setEd('bedrock');
-  }
-  const mz = e.target.closest('[data-hz-menu]');
-  if (mz) {
-    const v = await FX.menu(mz, [4, 6, 8, 10, 12, 16].map((d) => [String(d), `${d} chunks`]), String(horizonOpts().distance));
-    if (v) { store.set('hzDistance', v); renderHorizon(); }
-    return;
   }
   const ab = e.target.closest('[data-acc]');
   if (ab) {
@@ -781,7 +757,7 @@ document.addEventListener('click', async (e) => {
       b.dataset.label = b.innerHTML;
       FX.haptic('medium');
       FX.swap(b, '<span class="fx-shimmer">Starting…</span>');
-      const r = await invoke('horizon_play', { ...horizonOpts(), offline: act === 'offline' });
+      const r = await invoke('horizon_play', { offline: act === 'offline' });
       toast(r && r.online ? `Starting Java Edition as ${r.name}…` : 'Starting Java Edition offline…', false, 'busy');
       setTimeout(refreshHorizon, 900);
     }

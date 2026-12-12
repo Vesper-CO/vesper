@@ -82,7 +82,7 @@ use winit::keyboard::KeyCode;
 use winit::platform::ios::vesper as input;
 
 /// The keys the controls press, by index; VesperHorizon.h's VesperHorizonKey has the same order.
-const KEYS: [KeyCode; 25] = [
+const KEYS: [KeyCode; 26] = [
     KeyCode::KeyW,
     KeyCode::KeyA,
     KeyCode::KeyS,
@@ -108,6 +108,7 @@ const KEYS: [KeyCode; 25] = [
     KeyCode::Slash,
     KeyCode::F3,
     KeyCode::Tab,
+    KeyCode::Backspace,
 ];
 
 #[unsafe(no_mangle)]
@@ -144,6 +145,19 @@ pub extern "C" fn vesper_horizon_pointer(x: f64, y: f64) {
 #[unsafe(no_mangle)]
 pub extern "C" fn vesper_horizon_scroll(lines: f32) {
     input::scroll(0.0, lines);
+}
+
+/// Text typed on the on-screen keyboard (UTF-8, NUL-terminated): world names, server addresses, chat.
+#[unsafe(no_mangle)]
+pub extern "C" fn vesper_horizon_text(text: *const std::ffi::c_char) {
+    if text.is_null() {
+        return;
+    }
+    // SAFETY: the caller passes a NUL-terminated string that lives for the call.
+    let text = unsafe { std::ffi::CStr::from_ptr(text) };
+    if let Ok(text) = text.to_str() {
+        input::text(text);
+    }
 }
 
 /// Whether the game holds the pointer (playing) rather than showing a menu.

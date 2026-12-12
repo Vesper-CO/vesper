@@ -14,7 +14,7 @@ use crate::event::{
     DeviceEvent, ElementState, Event, KeyEvent, MouseButton, MouseScrollDelta, TouchPhase,
     WindowEvent,
 };
-use crate::keyboard::{Key, KeyCode, KeyLocation, NamedKey, NativeKey, PhysicalKey};
+use crate::keyboard::{Key, KeyCode, KeyLocation, NamedKey, NativeKey, NativeKeyCode, PhysicalKey};
 use crate::window::WindowId as RootWindowId;
 
 thread_local! {
@@ -102,6 +102,28 @@ pub fn key(code: KeyCode, pressed: bool) {
         },
         is_synthetic: false,
     });
+}
+
+/// Typed text, one key press and release per character, carrying it as a keyboard's text does.
+pub fn text(text: &str) {
+    for ch in text.chars() {
+        let s: crate::keyboard::SmolStr = ch.to_string().into();
+        for pressed in [true, false] {
+            send(WindowEvent::KeyboardInput {
+                device_id: DEVICE_ID,
+                event: KeyEvent {
+                    physical_key: PhysicalKey::Unidentified(NativeKeyCode::Unidentified),
+                    logical_key: Key::Character(s.clone()),
+                    text: if pressed { Some(s.clone()) } else { None },
+                    location: KeyLocation::Standard,
+                    state: if pressed { ElementState::Pressed } else { ElementState::Released },
+                    repeat: false,
+                    platform_specific: KeyEventExtra {},
+                },
+                is_synthetic: false,
+            });
+        }
+    }
 }
 
 /// A mouse button pressed or released.

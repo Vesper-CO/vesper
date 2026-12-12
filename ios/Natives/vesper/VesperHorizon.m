@@ -133,22 +133,15 @@ NSString *VesperHorizonPlay(NSDictionary *opts) {
     NSString *dir = HorizonDir();
     if (!ResourcesReady(dir)) return @"Copy the prepared resources into Horizon/resources first.";
 
-    NSString *world = [opts[@"world"] isKindOfClass:NSString.class] ? opts[@"world"] : @"";
-    world = [world stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
-    if (!world.length || [world containsString:@"/"] || [world hasPrefix:@"."] || world.length > 64) world = @"Vesper";
-    NSInteger distance = [opts[@"distance"] respondsToSelector:@selector(integerValue)] ? [opts[@"distance"] integerValue] : 8;
-    distance = MAX(2, MIN(32, distance));
-
     NSString *logs = [dir stringByAppendingPathComponent:@"logs"];
     NSMutableArray<NSString *> *args = [NSMutableArray arrayWithObjects:
         NSBundle.mainBundle.executablePath,
         @"--resources", ResourcesDir(dir),
         @"--game-dir", [dir stringByAppendingPathComponent:@"game"],
         @"--home", logs,
-        @"--world", world,
-        @"--render-distance", [NSString stringWithFormat:@"%ld", (long)distance],
         nil];
-    if ([opts[@"creative"] boolValue]) [args addObject:@"--creative"];
+    // No --world: the game opens on its title screen (Singleplayer, Multiplayer, Options), as on
+    // desktop Vesper. Render distance, game mode and the rest are the game's own settings.
     // Set by VesperHomeViewController only (never from the page): the signed-in account, a
     // one-time file that Horizon reads and deletes. Without it Horizon plays offline.
     NSString *session = [opts[@"session_file"] isKindOfClass:NSString.class] ? opts[@"session_file"] : nil;
