@@ -1,5 +1,7 @@
 #import <UIKit/UIKit.h>
 #import <crt_externs.h>
+#import <os/proc.h>
+#import <mach/mach.h>
 #import <stdio.h>
 #import <stdlib.h>
 #import "VesperHorizon.h"
@@ -64,6 +66,30 @@ NSDictionary *VesperHorizonStatus(void) {
 }
 
 #ifdef VESPER_HORIZON
+// Memory in use and memory iOS still allows this app, in MB, for the log: when iOS ends the app
+// for using too much, nothing else is written, so these lines are the only trace.
+static void LogMemory(const char *when) {
+    task_vm_info_data_t info;
+    mach_msg_type_number_t n = TASK_VM_INFO_COUNT;
+    unsigned long long used = task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&info, &n) == KERN_SUCCESS ? info.phys_footprint : 0;
+    fprintf(stderr, "Vesper: memory %s: %llu MB used, %zu MB left (device %llu MB)\n", when, used >> 20,
+            os_proc_available_memory() >> 20, NSProcessInfo.processInfo.physicalMemory >> 20);
+}
+
+static void WatchMemory(void) {
+    LogMemory("at start");
+    [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidReceiveMemoryWarningNotification object:nil
+                                                     queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+        LogMemory("iOS warned it is low");
+    }];
+    // Every 2 s for the first two minutes, while the game loads.
+    __block int ticks = 0;
+    [NSTimer scheduledTimerWithTimeInterval:2 repeats:YES block:^(NSTimer *t) {
+        LogMemory("loading");
+        if (++ticks >= 60) [t invalidate];
+    }];
+}
+
 static void StartHorizon(NSArray<NSString *> *args, NSString *logs) {
     // Horizon's own output (startup errors, panics) goes to a file the player can find in Files.
     NSString *log = [logs stringByAppendingPathComponent:@"vesper-horizon.log"];
@@ -72,6 +98,7 @@ static void StartHorizon(NSArray<NSString *> *args, NSString *logs) {
     fprintf(stderr, "Vesper: starting Horizon:");
     for (NSString *a in args) fprintf(stderr, " %s", a.UTF8String);
     fprintf(stderr, "\n");
+    WatchMemory();
 
     // The same as desktop Vesper: no "I'm playing" ping, no Horizon cosmetics, no Discord.
     setenv("HORIZON_TELEMETRY_URL", "off", 1);
