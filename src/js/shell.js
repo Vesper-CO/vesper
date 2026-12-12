@@ -27,7 +27,7 @@ export function buildNav() {
     + `<a class="nav-item" href="${COMMUNITY}" data-ext="${COMMUNITY}" data-label="Community">${ICON.community}<span>Community</span></a>`;
   $('#whats-new').onclick = openChangelog;
   appVersion().then((v) => { if (localStorage.getItem(SEEN_KEY) !== v) $('#whats-new .dot').hidden = false; });
-  $('#side-top').innerHTML = '<small>Menu</small><button class="side-toggle" id="side-toggle"></button>';
+  $('#side-top').innerHTML = '<button class="side-toggle" id="side-toggle"></button><small>Menu</small>';
   setCollapsed(localStorage.getItem(SIDE_KEY) === '1', false);
   $('#side-toggle').onclick = () => setCollapsed(!$('#app').classList.contains('collapsed'));
   document.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b' && !e.target.closest('input,textarea')) { e.preventDefault(); setCollapsed(!$('#app').classList.contains('collapsed')); } });
