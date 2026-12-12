@@ -82,9 +82,11 @@ function openSheet(html) {
   $('#sheet').hidden = false;
   $('#sheet').scrollTop = 0;
 }
+let sharing = null; // the Get from computer sheet, while it's open
 function closeSheet() {
   $('#scrim').hidden = true;
   $('#sheet').hidden = true;
+  if (sharing) { sharing.close(); sharing = null; }
 }
 $('#scrim').addEventListener('click', closeSheet);
 // swipe the sheet down to close
@@ -590,16 +592,17 @@ function horizonHTML() {
   if (!horizon.ready) {
     return `${accountHTML()}<div class="card soon">
       <h3>Set up Java Edition</h3>
-      <p class="muted">Java Edition runs on <b>Horizon</b>, Minecraft: Java Edition in Rust, with no JIT. It needs the game's resources, made from your own copy of Minecraft: Java Edition on a computer.</p>
+      <p class="muted">Java Edition runs on <b>Horizon</b>, Minecraft: Java Edition in Rust, with no JIT. It needs the game's resources, made once from your own copy of Minecraft: Java Edition by Vesper on a computer.</p>
       <ol class="steps">
         <li>On your computer, open Vesper, pick the <b>Rust</b> edition and press Play once. That prepares the resources.</li>
-        <li>Copy everything inside <b>%APPDATA%\Vesper\rust\prepared\&lt;build&gt;</b> (the folder with <b>horizon-resources.json</b>) to this iPhone: <b>Files › On My iPhone › Vesper › Horizon › resources</b>.</li>
-        <li>Come back here and tap <b>Check again</b>.</li>
+        <li>There, open <b>Settings › iPhone › Send to iPhone</b>.</li>
+        <li>Here, tap <b>Get from computer</b>, pick it and enter the code it shows. Keep both on the same Wi-Fi.</li>
       </ol>
       <div class="row gap wrap">
-        <button class="btn sm primary" data-hz="check">Check again</button>
-        <button class="btn sm" data-hz="folder">Open Horizon folder</button>
+        <button class="btn sm primary fx-glow" data-hz="receive">Get from computer</button>
+        <button class="btn sm" data-hz="check">Check again</button>
       </div>
+      <p class="muted small">Or copy the files by hand into <b>Files › On My iPhone › Vesper › Horizon › resources</b>.</p>
     </div>`;
   }
   const o = horizonOpts();
@@ -628,6 +631,82 @@ async function refreshHorizon() {
   try { horizon = await invoke('horizon_status'); } catch { horizon = null; }
   await refreshAccount();
   renderHorizon();
+}
+// ---------- Get from computer (desktop Vesper: Settings › iPhone › Send to iPhone) ----------
+const mbs = (n) => `${Math.round(n / 1048576)} MB`;
+async function receiveSheet() {
+  let computers = [];
+  let pick = null;
+  let busy = false;
+  openSheet(`<h2>Get from computer</h2>
+    <p class="muted small">On your computer, Vesper shows a code under <b>Settings › iPhone › Send to iPhone</b>. iOS may ask to find devices on your network: allow it.</p>
+    <div id="sh-list" class="list"><p class="small"><span class="fx-shimmer">Looking for computers on this Wi-Fi…</span></p></div>
+    <input type="text" id="sh-addr" placeholder="Not listed? Type the address it shows" autocapitalize="off" autocorrect="off" inputmode="url">
+    <input type="text" id="sh-code" placeholder="6-digit code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" style="font:700 22px/1.2 ui-monospace,monospace;letter-spacing:.2em;text-align:center">
+    <div class="bar" id="sh-bar" hidden><i style="width:0%"></i></div>
+    <p class="small muted" id="sh-state"></p>
+    <button class="btn primary wide" id="sh-go">Receive</button>`);
+  const list = $('#sh-list');
+  const draw = () => {
+    if (!list.isConnected) return;
+    list.innerHTML = computers.length
+      ? computers.map((c, i) => `<button class="btn wide${pick && pick.host === c.host && pick.port === c.port ? ' primary' : ''}" data-pc="${i}">${esc(c.name)}</button>`).join('')
+      : '<p class="small"><span class="fx-shimmer">Looking for computers on this Wi-Fi…</span></p>';
+  };
+  const unFound = await listen('share-found', (ev) => {
+    computers = Array.isArray(ev.payload) ? ev.payload : [];
+    if (computers.length === 1 && !pick) pick = computers[0];
+    draw();
+  });
+  const unProg = await listen('share-progress', (ev) => {
+    const { got, total } = ev.payload;
+    const bar = $('#sh-bar');
+    if (!bar) return;
+    bar.hidden = false;
+    bar.firstElementChild.style.width = total > 0 ? `${Math.round((got / total) * 100)}%` : '0%';
+    $('#sh-state').textContent = total > 0 ? `Receiving… ${mbs(got)} of ${mbs(total)}` : `Receiving… ${mbs(got)}`;
+  });
+  sharing = { close: () => { unFound(); unProg(); invoke('share_stop_browse').catch(() => {}); if (busy) toast('Still receiving in the background. Keep Vesper open.', false, 'busy'); } };
+  invoke('share_browse').catch(() => {});
+  list.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-pc]');
+    if (!b) return;
+    pick = computers[+b.dataset.pc];
+    $('#sh-addr').value = '';
+    FX.haptic('select');
+    draw();
+  });
+  $('#sh-code').addEventListener('input', (e) => { e.target.value = e.target.value.replace(/\D/g, '').slice(0, 6); });
+  $('#sh-go').onclick = async () => {
+    if (busy) return;
+    const typed = $('#sh-addr').value.trim().replace(/^https?:\/\//, '').replace(/\/.*$/, '');
+    const m = typed.match(/^(.+):(\d{1,5})$/);
+    const to = m ? { host: m[1], port: Number(m[2]) } : pick;
+    const code = $('#sh-code').value;
+    if (!to) { FX.shake($('#sh-addr')); $('#sh-state').textContent = typed ? 'Type the address with its port, like 192.168.1.20:53111.' : 'Pick your computer, or type the address it shows.'; return; }
+    if (code.length !== 6) { FX.shake($('#sh-code')); return $('#sh-code').focus(); }
+    busy = true;
+    const go = $('#sh-go');
+    go.disabled = true;
+    FX.swap(go, '<span class="fx-shimmer">Connecting…</span>');
+    try {
+      const r = await invoke('share_receive', { host: to.host, port: to.port, code });
+      busy = false;
+      toast(`Received ${Number(r.files).toLocaleString()} files. Java Edition is ready.`, false, 'ok');
+      FX.haptic('success');
+      closeSheet();
+      await refreshHorizon();
+      FX.confetti($('.java-soon [data-hz="play"]'));
+    } catch (e) {
+      busy = false;
+      if (!go.isConnected) return fail(e);
+      go.disabled = false;
+      FX.swap(go, 'Try again');
+      $('#sh-state').textContent = String((e && e.message) || e);
+      FX.shake(go);
+      FX.haptic('error');
+    }
+  };
 }
 function javaSoonSheet() {
   openSheet(`<h2>Java Edition</h2>${horizonHTML()}`);
@@ -668,7 +747,9 @@ document.addEventListener('click', async (e) => {
   if (!b) return;
   const act = b.dataset.hz;
   try {
-    if (act === 'check') {
+    if (act === 'receive') {
+      return receiveSheet();
+    } else if (act === 'check') {
       await refreshHorizon();
       const ok = !!(horizon && horizon.ready);
       toast(ok ? 'Resources found. Ready to play.' : 'No resources yet: Horizon/resources needs horizon-resources.json.', !ok, ok ? 'ok' : '');
