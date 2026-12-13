@@ -2,6 +2,15 @@
 // release was published on GitHub. Add an entry with every release (one newer than the running app shows as "Coming next").
 export const CHANGELOG = [
   {
+    version: '1.0.5', date: '2026-12-13',
+    title: 'Vesper on iPhone and iPad',
+    items: [
+      'Vesper for iOS 1.0.0 is out: Bedrock packs from CurseForge, and Minecraft: Java Edition 26.3 through Vesper Rust, with touch controls in the style of phone Minecraft. Get the .ipa from the website or the release, and install it with Sideloadly, AltStore or a similar tool.',
+      'Send to iPhone (Settings › iPhone): send the Rust game files Vesper prepared from your own Minecraft to Vesper on your iPhone or iPad over Wi-Fi, checked with a code.',
+      'On iPhone: native mods from Horizon’s library built in, Vesper’s own mods made for touch screens (auto sprint, coordinates, hotbar refill and more), game profiles, and settings tuned to your device.',
+    ],
+  },
+  {
     version: '1.0.4', date: '2026-12-12',
     title: 'Minecraft’s own font',
     items: [

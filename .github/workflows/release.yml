@@ -10,6 +10,8 @@ name: Release
 #   Vesper-linux-x86_64.AppImage       Linux, any distribution (also what the Linux updater installs)
 #   Vesper-linux-amd64.deb             Debian, Ubuntu, Mint...
 #   Vesper-macOS.dmg                   macOS 11+, Apple silicon and Intel (universal)
+#   Vesper-<iOS version>.ipa           iPhone and iPad, unsigned, for Sideloadly or AltStore (ios/, its own version
+#                                      in ios/Natives/Info.plist; the website finds it as the release's .ipa)
 on:
   push:
     tags:
@@ -207,6 +209,31 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
+  ios:
+    # Vesper for iOS, built from the same tag by ios-ipa.yml. It takes the longest (Horizon and its mods compile on
+    # macOS), so it doesn't hold the desktop release back: ios-upload adds it to the release when it's done.
+    uses: ./.github/workflows/ios-ipa.yml
+    with:
+      ref: ${{ inputs.tag || github.ref }}
+    secrets: inherit
+
+  ios-upload:
+    name: Add the iOS app to the release
+    needs: [ios, publish]
+    if: always() && needs.ios.result == 'success' && needs.publish.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: vesper-ios-ipa
+          path: ios-dist
+      - name: Upload the IPA
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          ls -l ios-dist
+          gh release upload "$TAG" ios-dist/*.ipa --clobber --repo "${{ github.repository }}"
+
   publish:
     # Publish whatever was built as long as Windows was: a Linux or macOS failure must not hold back the update
     # every existing install is waiting for (the script names what is missing).
@@ -235,7 +262,7 @@ jobs:
         run: |
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             gh release create "$TAG" --title "Vesper $TAG" --prerelease=${{ contains(inputs.tag || github.ref_name, '-') }} --generate-notes \
-              --notes "Download Vesper for your system below (Windows: Vesper-Setup.exe, macOS: Vesper-macOS.dmg, Linux: the AppImage or the .deb), or from https://playvesper.xyz. Existing installs update themselves."
+              --notes "Download Vesper for your system below (Windows: Vesper-Setup.exe, macOS: Vesper-macOS.dmg, Linux: the AppImage or the .deb, iPhone and iPad: the .ipa, to install with Sideloadly or AltStore; it's added a little after the others), or from https://playvesper.xyz. Existing installs update themselves."
           fi
           gh release upload "$TAG" dist/* --clobber
           echo "Release assets:"
@@ -247,8 +274,9 @@ jobs:
     # would announce it twice. Needs the DISCORD_RELEASES_WEBHOOK secret (skipped without it). To ping a role, set
     # the repository variables DISCORD_RELEASE_ROLE (releases) and DISCORD_BETA_ROLE (tags with "-") to role ids.
     name: Announce in Discord
-    needs: publish
-    if: github.event_name == 'push'
+    # After the iOS app too, so the post can link it; posted anyway if the iOS build failed.
+    needs: [publish, ios-upload]
+    if: always() && github.event_name == 'push' && needs.publish.result == 'success'
     runs-on: ubuntu-latest
     env:
       WEBHOOK: ${{ secrets.DISCORD_RELEASES_WEBHOOK }}
@@ -271,6 +299,8 @@ jobs:
             has Vesper-linux-amd64.deb && downloads+=" · [.deb]($dl/Vesper-linux-amd64.deb)"
             downloads+=$'\n'
           fi
+          ipa=$(jq -r '[.assets[].name | select(endswith(".ipa"))][0] // ""' <<<"$rel")
+          [ -n "$ipa" ] && downloads+="📱 **iPhone & iPad** · [$ipa]($dl/$ipa) (sideload with Sideloadly or AltStore)"$'\n'
           downloads+="🌐 [playvesper.xyz](https://playvesper.xyz) picks the right one for you"
           notes=$(jq -r '.body // ""' <<<"$rel" | head -c 3000)
           # Vesper's purples: the accent for releases, its lighter tint for betas.
