@@ -25,6 +25,10 @@ extern NSString *const VesperHorizonEndedNotification;
 // Nothing may run JavaScript (WebKit) from then until VesperHorizonEndedNotification: WebKit
 // checks the stack it runs on and ends the app when it is the game's (an A12 iPad did).
 extern NSString *const VesperHorizonWillStartNotification;
+// Posted on the main thread after Quit Game: the game waits on its title screen, hidden, and
+// VesperHorizonPlay brings it back (posting VesperHorizonWillStartNotification again).
+extern NSString *const VesperHorizonPausedNotification;
+BOOL VesperHorizonIsPaused(void);
 
 // Sets the profile in use's graphics options to what fits this device's memory (render and
 // simulation distance, clouds, particles and the like), keeping its other options. Returns

@@ -603,19 +603,21 @@ function horizonHTML() {
     </div>`;
   }
   const acc = accountHTML();
+  const busy = horizon.running || horizon.paused; // paused: Quit Game, the game waits on its title screen
   return `${acc}<div class="card soon">
     <h3>Java Edition</h3>
     <p class="muted small">${horizon.ended
       ? `${horizon.code ? `The game stopped (code ${esc(String(horizon.code))}). Tap <b>Show log</b> to see why.` : 'The game has closed.'} To play again, Vesper needs a fresh start: tap <b>Close Vesper</b>, then open it from your Home Screen. Your profile, mods and settings are kept.`
+      : horizon.paused ? 'The game is waiting on its title screen. Tap <b>Play</b> to go back to it.'
       : `Java Edition ${horizon.running ? 'is starting. The game covers this screen once it has loaded.' : 'is ready. Saves, options and logs are in Files › Vesper › Horizon.'}`}</p>
-    ${profiles ? `<button class="btn sm wide hz-prof" data-hz="profiles"${horizon.running ? ' disabled' : ''}><span>Profile</span><b>${esc(profileName())}</b></button>` : ''}
+    ${profiles ? `<button class="btn sm wide hz-prof" data-hz="profiles"${busy ? ' disabled' : ''}><span>Profile</span><b>${esc(profileName())}</b></button>` : ''}
     ${horizon.ended ? '<button class="btn primary wide" data-hz="exit">Close Vesper</button>'
       : `<button class="btn primary wide hz-play${horizon.running ? '' : ' fx-glow'}" data-hz="play"${horizon.running ? ' disabled' : ''}>${horizon.running ? 'Starting…' : account.signedIn ? 'Play' : 'Play offline'}</button>`}
     <div class="row gap wrap">
-      ${account.signedIn ? `<button class="btn sm" data-hz="offline"${horizon.running || horizon.ended ? ' disabled' : ''}>Play offline</button>` : ''}
+      ${account.signedIn ? `<button class="btn sm" data-hz="offline"${busy || horizon.ended ? ' disabled' : ''}>Play offline</button>` : ''}
       <button class="btn sm" data-hz="log">Show log</button>
       <button class="btn sm" data-hz="folder">Open folder</button>
-      <button class="btn sm" data-hz="tune"${horizon.running ? ' disabled' : ''}>Settings for this device</button>
+      <button class="btn sm" data-hz="tune"${busy ? ' disabled' : ''}>Settings for this device</button>
     </div>
     <label class="hz-size"><span>Touch controls size</span>
       <input type="range" min="60" max="160" step="5" value="${controlsSize}" data-hz-size${horizon.running ? ' disabled' : ''}>
@@ -924,6 +926,7 @@ function logSheet(title, text) {
     try { await navigator.clipboard.writeText(text || ''); toast('Copied.', false, 'ok'); } catch { toast('Copy failed: select the text instead.', true); }
   };
 }
+listen('horizon-paused', () => refreshHorizon());
 listen('horizon-ended', async (ev) => {
   await refreshHorizon();
   // 0: the player quit the game. Anything else: it stopped on its own, so show why.
@@ -1061,7 +1064,7 @@ document.addEventListener('click', async (e) => {
       FX.haptic('medium');
       FX.swap(b, '<span class="fx-shimmer">Starting…</span>');
       const r = await invoke('horizon_play', { offline: act === 'offline' });
-      toast(r && r.online ? `Starting Java Edition as ${r.name}…` : 'Starting Java Edition offline…', false, 'busy');
+      toast(r && r.resumed ? 'Back to the game…' : r && r.online ? `Starting Java Edition as ${r.name}…` : 'Starting Java Edition offline…', false, 'busy');
       setTimeout(refreshHorizon, 900);
     }
   } catch (err) {

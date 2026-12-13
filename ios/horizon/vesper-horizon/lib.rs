@@ -104,6 +104,11 @@ pub extern "C" fn vesper_horizon_main() -> i32 {
         return 1;
     }
     let top = (base as usize + size) & !15;
+    // Where the main stack is left: Vesper's page runs there again while the game is paused.
+    let here: usize;
+    // SAFETY: reads sp only.
+    unsafe { std::arch::asm!("mov {}, sp", out(reg) here) };
+    input::set_main_stack(here);
     // SAFETY: switches sp to the top of the mapping (16-byte aligned, AAPCS64), calls run_game
     // there with x0 = null, and puts sp back from x20, which the callee preserves. The mapping
     // is never unmapped: the game may keep pointers into its stack until the process ends.
@@ -160,6 +165,18 @@ const KEYS: [KeyCode; 27] = [
     // Vesper Zoom's key (vesper-mods/vesper_zoom): the touch controls hold it while two fingers pinch.
     KeyCode::KeyC,
 ];
+
+/// Play after Quit Game: the game takes the main run loop back from Vesper's page.
+#[unsafe(no_mangle)]
+pub extern "C" fn vesper_horizon_resume() {
+    input::resume();
+}
+
+/// The game's window has focus (true) or lost it.
+#[unsafe(no_mangle)]
+pub extern "C" fn vesper_horizon_focused(focused: bool) {
+    input::focused(focused);
+}
 
 #[unsafe(no_mangle)]
 pub extern "C" fn vesper_horizon_key(key: u32, pressed: bool) {

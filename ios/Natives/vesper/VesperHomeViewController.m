@@ -117,6 +117,17 @@ static NSError *VError(NSString *msg) {
         [me.webView.configuration.userContentController removeScriptMessageHandlerForName:@"vesper"];
         [me.webView removeFromSuperview];
     }];
+    [NSNotificationCenter.defaultCenter addObserverForName:VesperHorizonPausedNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) {
+        VesperHomeViewController *me = weakSelf;
+        if (!me) return;
+        if (me.gameRunning) {
+            me.gameRunning = NO;
+            [me.webView.configuration.userContentController addScriptMessageHandler:me name:@"vesper"];
+            me.webView.frame = me.view.bounds;
+            [me.view addSubview:me.webView];
+        }
+        [me emit:@"horizon-paused" payload:@{}];
+    }];
     [NSNotificationCenter.defaultCenter addObserverForName:VesperHorizonEndedNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) {
         VesperHomeViewController *me = weakSelf;
         if (!me) return;
@@ -428,6 +439,10 @@ static NSError *VError(NSString *msg) {
 - (void)horizonPlay:(NSDictionary *)a reply:(VesperReply)reply {
     NSMutableDictionary *opts = [a mutableCopy];
     [opts removeObjectForKey:@"session_file"]; // only set here, never from the page
+    if (VesperHorizonIsPaused()) { // back to the game, already signed in or offline
+        NSString *error = VesperHorizonPlay(opts);
+        return reply(error ? nil : @{@"resumed": @YES}, error);
+    }
     if ([a[@"offline"] boolValue] || ![VesperAccountStatus()[@"signedIn"] boolValue]) {
         NSString *error = VesperHorizonPlay(opts);
         return reply(error ? nil : @{@"online": @NO}, error);

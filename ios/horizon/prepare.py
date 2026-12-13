@@ -134,6 +134,16 @@ impl Default for Layout {
             }'''))
 
 
+# Quit Game on the title screen goes back to Vesper's page and keeps the game there, ready to
+# play again (winit-vesper.rs); an iOS app can't end itself, and the game can't start twice.
+edit('crates/horizon-client/src/game/interface/startup_menu.rs', lambda s: rep(s,
+    '            Action::Quit => event_loop.exit(),\n',
+    '            #[cfg(target_os = "ios")]\n'
+    '            Action::Quit => winit::platform::ios::vesper::quit_to_vesper(),\n'
+    '            #[cfg(not(target_os = "ios"))]\n'
+    '            Action::Quit => event_loop.exit(),\n'))
+
+
 # ---------- 2. The guest stack on iOS's main thread ----------
 # iOS gives the main thread 1 MiB, and an app can't link a bigger one. Vesper's library
 # (vesper-horizon) moves the main thread onto a mapped stack of the full size before the
@@ -230,9 +240,9 @@ def vendor_winit(src):
             app_state::handle_nonuser_event(self.mtm, EventWrapper::StaticEvent(Event::Resumed));
             loop {
                 unsafe { core_foundation::runloop::CFRunLoopRun() };
-                // Vesper: Quit Game stopped the loop (vesper.rs). The game shuts down as when iOS
-                // ends an app (its windows destroyed, then LoopExiting), then Vesper's page comes
-                // back; the main run loop goes on running here for it (run never returns).
+                // Vesper: the game ended (an error; Quit Game only pauses it, vesper.rs) and stopped
+                // the loop. It shuts down as when iOS ends an app (its windows destroyed, then
+                // LoopExiting), then Vesper's page comes back; run never returns.
                 if super::vesper::exit_requested() && !super::vesper::quit_done() {
                     if let Some(app) = &application {
                         app_state::terminated(app);
@@ -241,7 +251,10 @@ def vendor_winit(src):
                         fn vesper_horizon_quit();
                     }
                     unsafe { vesper_horizon_quit() };
+                    super::vesper::pause_for_good();
                 }
+                // Quit Game, or the game ended: Vesper's page runs here, on the main stack.
+                super::vesper::run_paused();
             }
         }
 ''')
@@ -265,6 +278,15 @@ def vendor_winit(src):
         return s
 
     edit(ios + '/event_loop.rs', event_loop)
+
+    # While Vesper's page shows (Quit Game), the run loop observers leave the game alone.
+    def app_state(s):
+        for f in ('handle_wakeup_transition', 'handle_main_events_cleared', 'handle_events_cleared'):
+            s = rep(s, 'pub fn %s(mtm: MainThreadMarker) {\n' % f,
+                    'pub fn %s(mtm: MainThreadMarker) {\n    if super::vesper::paused() {\n        return;\n    }\n' % f)
+        return s
+
+    edit(ios + '/app_state.rs', app_state)
 
     # Windows: in an app with scenes (Vesper's), a window shows only in a scene.
     def window(s):

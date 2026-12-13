@@ -25,6 +25,97 @@ thread_local! {
     static EXIT: Cell<bool> = const { Cell::new(false) };
     static QUIT_DONE: Cell<bool> = const { Cell::new(false) };
     static MODIFIERS: Cell<ModifiersState> = const { Cell::new(ModifiersState::empty()) };
+    static PAUSED: Cell<bool> = const { Cell::new(false) };
+    static MAIN_SP: Cell<usize> = const { Cell::new(0) };
+}
+
+// ---------- Quit Game: back to Vesper, with the game kept on its title screen ----------
+//
+// The game runs on a stack of its own (vesper-horizon), and so does the main run loop it runs.
+// WebKit won't work on that stack, so while Vesper's page shows, the main run loop runs on the
+// main thread's own stack again, below the frame that left it, and the game gets no events.
+
+/// Where the main thread's own stack was left for the game's (vesper-horizon).
+pub fn set_main_stack(sp: usize) {
+    MAIN_SP.set(sp);
+}
+
+/// Vesper's page is showing: the game gets nothing until `resume`.
+pub(crate) fn paused() -> bool {
+    PAUSED.get()
+}
+
+fn stop_main_loop() {
+    // SAFETY: CFRunLoopGetMain has no preconditions; stopping it makes CFRunLoopRun return.
+    unsafe { core_foundation::runloop::CFRunLoopStop(core_foundation::runloop::CFRunLoopGetMain()) };
+}
+
+/// Quit Game on the title screen: the game lets its keys go, and Vesper's page comes back.
+pub fn quit_to_vesper() {
+    if MAIN_SP.get() == 0 || PAUSED.get() {
+        return;
+    }
+    send(WindowEvent::Focused(false));
+    PAUSED.set(true);
+    extern "C" {
+        fn vesper_horizon_paused();
+    }
+    // SAFETY: Vesper's own function (VesperHorizon.m), main thread; it does its work later.
+    unsafe { vesper_horizon_paused() };
+    stop_main_loop();
+}
+
+/// Play again: the game takes the main run loop back.
+pub fn resume() {
+    if PAUSED.replace(false) {
+        stop_main_loop();
+    }
+}
+
+/// The game is over for good: Vesper's page stays.
+pub(crate) fn pause_for_good() {
+    if MAIN_SP.get() != 0 {
+        PAUSED.set(true);
+    }
+}
+
+extern "C" fn paused_loop(_: *mut std::ffi::c_void) {
+    while PAUSED.get() {
+        // SAFETY: runs the main thread's run loop on the main thread.
+        unsafe { core_foundation::runloop::CFRunLoopRun() };
+    }
+}
+
+/// Runs the main run loop on the main thread's own stack while the game is paused.
+pub(crate) fn run_paused() {
+    let sp = MAIN_SP.get();
+    if !PAUSED.get() || sp == 0 {
+        return;
+    }
+    // Below the deepest frame on the main stack (vesper_horizon_main's), which nothing has used
+    // since; a page kept free, and 16-byte aligned (AAPCS64).
+    let top = (sp - 4096) & !15;
+    // SAFETY: as vesper_horizon_main's switch: sp moves to `top`, paused_loop runs there with
+    // x0 = null, and sp comes back from x20, which the callee preserves.
+    #[cfg(target_arch = "aarch64")]
+    unsafe {
+        std::arch::asm!(
+            "mov x20, sp",
+            "mov sp, {top}",
+            "blr {f}",
+            "mov sp, x20",
+            top = in(reg) top,
+            f = in(reg) paused_loop as extern "C" fn(*mut std::ffi::c_void),
+            in("x0") std::ptr::null_mut::<std::ffi::c_void>(),
+            out("x20") _,
+            clobber_abi("C"),
+        );
+    }
+}
+
+/// The window has focus again (Play), or lost it.
+pub fn focused(focused: bool) {
+    send(WindowEvent::Focused(focused));
 }
 
 /// The game asked to exit (Quit Game): stop the main run loop once, so the attached loop in
@@ -80,6 +171,9 @@ pub(crate) fn set_window(id: WindowId) {
 }
 
 fn send(event: WindowEvent) {
+    if PAUSED.get() {
+        return;
+    }
     let (Some(mtm), Some(id)) = (MainThreadMarker::new(), WINDOW.get()) else { return };
     app_state::handle_nonuser_events(
         mtm,

@@ -13,12 +13,16 @@
 #ifdef VESPER_HORIZON
 // ios/horizon/vesper-horizon/lib.rs
 extern int vesper_horizon_main(void);
+extern void vesper_horizon_resume(void);
+extern void vesper_horizon_focused(bool focused);
 #endif
 
-static BOOL started, ended;
+static BOOL started, ended, paused;
+static NSArray<UIWindow *> *gameWindows; // hidden while the game is paused (Quit Game)
 static int endCode;
 NSString *const VesperHorizonEndedNotification = @"VesperHorizonEnded";
 NSString *const VesperHorizonWillStartNotification = @"VesperHorizonWillStart";
+NSString *const VesperHorizonPausedNotification = @"VesperHorizonPaused";
 
 static NSString *HorizonDir(void) {
     NSString *docs = [NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES) firstObject];
@@ -117,7 +121,7 @@ static NSString *TuneOptions(NSString *gameDir, BOOL force) {
 }
 
 NSString *VesperHorizonTuneSettings(void) {
-    if (started && !ended) return @"The game is running. Change its settings in Options.";
+    if (started && !ended) return @"The game is open. Change its settings in its Options.";
     NSString *error = TuneOptions(VesperHorizonGameDir(), YES);
     if (error) return error;
     double gb = MemoryGB();
@@ -132,7 +136,12 @@ NSDictionary *VesperHorizonStatus(void) {
     BOOL available = NO;
 #endif
     return @{@"available": @(available), @"ready": @(ResourcesReady(dir)), @"folder": dir,
-             @"running": @(started && !ended), @"ended": @(ended), @"code": @(endCode)};
+             @"running": @(started && !ended && !paused), @"paused": @(paused && !ended),
+             @"ended": @(ended), @"code": @(endCode)};
+}
+
+BOOL VesperHorizonIsPaused(void) {
+    return paused && !ended;
 }
 
 #ifdef VESPER_HORIZON
@@ -161,6 +170,7 @@ static void WatchMemory(void) {
 }
 
 static void VesperHorizonEnded(int code);
+static NSArray<UIWindow *> *HideGame(void);
 
 static void StartHorizon(NSArray<NSString *> *args, NSString *logs) {
     // Horizon's own output (startup errors, panics) goes to a file the player can find in Files.
@@ -207,18 +217,56 @@ static void VesperHorizonEnded(int code) {
     ended = YES;
     endCode = code;
     // The game's windows stay up after it ends: hide them so Vesper's page shows again.
+    gameWindows = HideGame();
+    [NSNotificationCenter.defaultCenter postNotificationName:VesperHorizonEndedNotification object:nil userInfo:@{@"code": @(code)}];
+}
+
+// Hides the game's windows and shows Vesper's; returns the windows hidden.
+static NSArray<UIWindow *> *HideGame(void) {
+    NSMutableArray<UIWindow *> *hidden = [NSMutableArray array];
     for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
         if (![scene isKindOfClass:UIWindowScene.class]) continue;
         for (UIWindow *window in ((UIWindowScene *)scene).windows) {
             if ([window.rootViewController isKindOfClass:NSClassFromString(@"VesperHomeViewController")]) [window makeKeyAndVisible];
-            else window.hidden = YES;
+            else if (!window.hidden) { window.hidden = YES; [hidden addObject:window]; }
         }
     }
-    [NSNotificationCenter.defaultCenter postNotificationName:VesperHorizonEndedNotification object:nil userInfo:@{@"code": @(code)}];
+    return hidden;
 }
 
-// Quit Game (winit, prepare.py): the game shut down; Vesper's run loop goes on.
-void vesper_horizon_quit(void) { VesperHorizonEnded(0); }
+// The game ended on an error (winit, prepare.py). Called on the game's stack: the page is told
+// once the main run loop runs on the main stack again, from the main queue.
+void vesper_horizon_quit(void) {
+    dispatch_async(dispatch_get_main_queue(), ^{ VesperHorizonEnded(1); });
+}
+
+// Quit Game on the title screen (winit-vesper.rs): the game stays there, Vesper's page comes
+// back. Called on the game's stack, as above.
+void vesper_horizon_paused(void) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        paused = YES;
+        UIApplication.sharedApplication.idleTimerDisabled = NO;
+        gameWindows = HideGame();
+        fprintf(stderr, "Vesper: back to Vesper, the game waits on its title screen\n");
+        [NSNotificationCenter.defaultCenter postNotificationName:VesperHorizonPausedNotification object:nil];
+    });
+}
+
+// Play after Quit Game: the game's windows again, and the game takes the main run loop back.
+static void ResumeHorizon(void) {
+    [NSTimer scheduledTimerWithTimeInterval:0.25 repeats:NO block:^(NSTimer *timer) {
+        if (!paused || ended) return;
+        paused = NO;
+        UIApplication.sharedApplication.idleTimerDisabled = YES;
+        [NSNotificationCenter.defaultCenter postNotificationName:VesperHorizonWillStartNotification object:nil];
+        for (UIWindow *window in gameWindows) window.hidden = NO;
+        [gameWindows.lastObject makeKeyAndVisible];
+        gameWindows = nil;
+        vesper_horizon_resume();
+        // Once the game runs again (a timer in its run loop): it has the focus back.
+        [NSTimer scheduledTimerWithTimeInterval:0.1 repeats:NO block:^(NSTimer *t) { vesper_horizon_focused(true); }];
+    }];
+}
 #endif
 
 static NSString *Tail(NSString *path, NSUInteger bytes) {
@@ -248,6 +296,7 @@ NSString *VesperHorizonPlay(NSDictionary *opts) {
     return @"This build of Vesper has no Horizon.";
 #else
     if (ended) return @"The game has closed. To play again, tap Close Vesper, then open Vesper from your Home Screen.";
+    if (paused) { ResumeHorizon(); return nil; }
     if (started) return @"Horizon is already running.";
     NSString *dir = HorizonDir();
     if (!ResourcesReady(dir)) return @"Copy the prepared resources into Horizon/resources first.";
