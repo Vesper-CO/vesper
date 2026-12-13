@@ -164,7 +164,8 @@ final class Launcher {
 
             // ---------- Microsoft account and Horizon's mod library: not on Android yet ----------
             case "account_status":
-                return new JSONObject().put("signedIn", false);
+                // The page shows a note instead of a sign-in button that can't work.
+                return new JSONObject().put("signedIn", false).put("unavailable", true);
             case "account_login_start":
                 throw new Game.Fail("Microsoft sign-in isn't in Vesper for Android yet. Play offline for now.");
             case "account_login_finish":

@@ -17,7 +17,7 @@ import android.view.WindowManager;
  */
 public class GameActivity extends NativeActivity {
     static final String EXTRA_ARGS = "args", EXTRA_ENV = "env", EXTRA_LOG = "log", EXTRA_GAME_DIR = "gameDir",
-            EXTRA_CONTROLS = "controlsSize";
+            EXTRA_CONTROLS = "controlsSize", EXTRA_TOKEN = "token";
 
     private Controls controls;
     private static boolean prepared;
@@ -26,9 +26,13 @@ public class GameActivity extends NativeActivity {
     protected void onCreate(Bundle savedInstanceState) {
         Intent intent = getIntent();
         String[] args = intent.getStringArrayExtra(EXTRA_ARGS);
-        if (args == null) {
-            // Not started by the launcher (Android brought back a process it had ended): go there instead,
-            // without starting a game that has no arguments (NativeActivity's onCreate would).
+        if (args == null || (!prepared && !Game.takeLaunch(this, intent.getStringExtra(EXTRA_TOKEN)))) {
+            // Not a Play from the launcher: Android starting this again after the game's process ended or
+            // crashed. Go back to the launcher instead of starting the game again (NativeActivity's onCreate
+            // would), which would loop if the game can't start.
+            // super.onCreate isn't called: it would start the game. finish() first, so Android drops this
+            // activity instead of starting it once more when the process ends (before Android checks).
+            finish();
             startActivity(new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             Process.killProcess(Process.myPid());
             return;

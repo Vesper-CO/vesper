@@ -3,7 +3,8 @@
     python3 prepare.py WINIT_SRC
 
 WINIT_SRC is winit 0.30.13 from cargo's registry (after `cargo fetch`). The script
-1. keeps Horizon's desktop-only code off Android (hidapi, the launcher's holder),
+1. keeps Horizon's desktop-only code off Android (hidapi, the launcher's holder) and lets its guest
+   stack check measure Android's threads,
 2. hands the game its command line (an app's library has none) and tells the touch controls
    what the crosshair is on,
 3. copies winit into third_party/winit with Vesper's Android changes and patches the workspace to it,
@@ -102,6 +103,68 @@ def leases(s):
 
 if os.path.exists('crates/horizon-mod-package/src/runtime_leases.rs'):
     edit('crates/horizon-mod-package/src/runtime_leases.rs', leases)
+
+
+# Horizon's guest stack check knows Linux, Apple and Windows, and refuses anything else. On Android
+# the game's thread runs on the stack vesper-horizon-android maps for it (its bounds are in
+# VESPER_STACK), which bionic doesn't know about; other threads are measured like Linux's.
+GUARD = 'any(target_os = "linux", target_vendor = "apple", windows)'
+ANDROID_CHECK = r"""    // Vesper: Android. The game's thread is on the stack vesper-horizon-android mapped for it.
+    #[cfg(target_os = "android")]
+    {
+        let anchor = 0u8;
+        let anchor = std::hint::black_box(&raw const anchor).addr();
+        let start = VESPER_STACK[0].load(std::sync::atomic::Ordering::Acquire);
+        let end = VESPER_STACK[1].load(std::sync::atomic::Ordering::Acquire);
+        if (start..end).contains(&anchor) {
+            return if anchor - start >= REQUIRED {
+                Ok(())
+            } else {
+                too_small(anchor - start, "the stack Vesper mapped, below this frame")
+            };
+        }
+        let mut attr = std::mem::MaybeUninit::<libc::pthread_attr_t>::uninit();
+        // SAFETY: pthread_self is live and attr is writable. Destroy only on success.
+        unsafe {
+            if libc::pthread_getattr_np(libc::pthread_self(), attr.as_mut_ptr()) != 0 {
+                return refuse(format!(
+                    "cannot inspect the calling thread stack: pthread_getattr_np failed; needs {} KiB",
+                    REQUIRED / 1024
+                ));
+            }
+            let mut attr = attr.assume_init();
+            let mut size = 0;
+            let result = libc::pthread_attr_getstacksize(&attr, &mut size);
+            libc::pthread_attr_destroy(&mut attr);
+            if result != 0 {
+                return refuse(format!(
+                    "cannot inspect the calling thread stack: pthread_attr_getstacksize failed; needs {} KiB",
+                    REQUIRED / 1024
+                ));
+            }
+            if size < REQUIRED {
+                return too_small(size, "pthread_getattr_np");
+            }
+        }
+    }
+"""
+
+
+def guest_stack(s):
+    if 'Vesper: Android' in s:
+        return s
+    s = s.replace(GUARD, 'any(target_os = "linux", target_os = "android", target_vendor = "apple", windows)')
+    s = rep(s, 'pub use constants::{GUEST_STACK_BYTES, HOST_HEADROOM};\n',
+            'pub use constants::{GUEST_STACK_BYTES, HOST_HEADROOM};\n\n'
+            '/// Vesper: the game thread\'s stack on Android (start, end), which vesper-horizon-android maps.\n'
+            '#[cfg(target_os = "android")]\n'
+            'pub static VESPER_STACK: [std::sync::atomic::AtomicUsize; 2] =\n'
+            '    [std::sync::atomic::AtomicUsize::new(0), std::sync::atomic::AtomicUsize::new(0)];\n')
+    return rep(s, '    #[cfg(target_os = "linux")]\n    {\n        // SAFETY: gettid only reads',
+               ANDROID_CHECK + '    #[cfg(target_os = "linux")]\n    {\n        // SAFETY: gettid only reads')
+
+
+edit('crates/horizon-guest-stack/src/lib.rs', guest_stack)
 
 
 # ---------- 2. What the crosshair is on, for the touch controls ----------

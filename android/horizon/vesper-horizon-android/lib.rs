@@ -10,7 +10,9 @@
 //! The rest are the touch controls' calls (Controls.java), on Android's UI thread: winit's
 //! `vesper` module (prepare.py) queues their input for the game's loop.
 
-use std::ffi::{OsString, c_void};
+use std::ffi::{CString, OsString, c_void};
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicPtr, Ordering};
 
 use jni::JNIEnv;
 use jni::objects::{JClass, JDoubleArray, JObjectArray, JString};
@@ -27,13 +29,71 @@ static GAME_IDENTITY: [u8; horizon_game::GAME_IDENTITY.len()] = horizon_game::GA
 const STACK_BYTES: usize =
     horizon_guest_stack::GUEST_STACK_BYTES + 2 * horizon_guest_stack::HOST_HEADROOM;
 
+/// The log file `Horizon.prepare` was given.
+static LOG: OnceLock<CString> = OnceLock::new();
+/// The Java VM and the game's activity (a global reference android-activity keeps while the
+/// `AndroidApp` lives, which is until the process ends), for finishing it when the game ends.
+static VM: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
+static ACTIVITY: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
+
+/// Sends this process's output (fds 1 and 2) to the log file, after what is already in it.
+fn log_to_file(truncate: bool) {
+    let Some(path) = LOG.get() else { return };
+    let mode = if truncate { libc::O_TRUNC } else { libc::O_APPEND };
+    // SAFETY: a NUL-terminated path; the descriptors are this process's.
+    unsafe {
+        let fd = libc::open(path.as_ptr(), libc::O_WRONLY | libc::O_CREAT | mode, 0o644);
+        if fd >= 0 {
+            libc::dup2(fd, 1);
+            libc::dup2(fd, 2);
+            libc::close(fd);
+        }
+    }
+}
+
+/// The game has ended, however it ended (`exit`, a panic, or `main` returning): finish the
+/// activity, whose `onDestroy` ends the process, and wait for that. A process that died with its
+/// activity still open would be started again by Android, game and all.
+fn finish_and_wait() {
+    let activity = ACTIVITY.swap(std::ptr::null_mut(), Ordering::AcqRel);
+    let vm = VM.load(Ordering::Acquire);
+    if activity.is_null() || vm.is_null() {
+        return;
+    }
+    // SAFETY: the VM pointer is android-activity's JavaVM; the activity is a live global reference
+    // (see VM above), borrowed here and not deleted.
+    let finished = unsafe { jni::JavaVM::from_raw(vm.cast()) }.and_then(|vm| {
+        let mut env = vm.attach_current_thread_permanently()?;
+        let activity = unsafe { jni::objects::JObject::from_raw(activity.cast()) };
+        env.call_method(&activity, "finish", "()V", &[])?;
+        Ok(())
+    });
+    if let Err(error) = finished {
+        eprintln!("Vesper: couldn't finish the game's activity: {error}");
+        return;
+    }
+    // onDestroy normally comes within a frame or two; if not, end anyway.
+    std::thread::sleep(std::time::Duration::from_secs(5));
+}
+
+extern "C" fn at_exit() {
+    eprintln!("Vesper: Horizon exited");
+    finish_and_wait();
+}
+
 /// android-activity calls this on its own thread once the activity is created.
 #[unsafe(no_mangle)]
 fn android_main(app: AndroidApp) {
+    // android-activity sent stdout and stderr to logcat as the activity started: back to the file.
+    log_to_file(false);
+    VM.store(app.vm_as_ptr(), Ordering::Release);
+    ACTIVITY.store(app.activity_as_ptr(), Ordering::Release);
+    // SAFETY: registers a plain function with no captured state.
+    unsafe { libc::atexit(at_exit) };
     input::set_app(app);
     let code = run_on_game_stack();
     eprintln!("Vesper: Horizon ended ({code})");
-    // android-activity finishes the activity when this returns; the app ends the game's process.
+    finish_and_wait();
 }
 
 extern "C" fn run_game(_: *mut c_void) {
@@ -44,6 +104,7 @@ extern "C" fn run_game(_: *mut c_void) {
     });
     if ended.is_err() {
         eprintln!("Horizon: the game panicked");
+        finish_and_wait();
         std::process::abort();
     }
 }
@@ -74,6 +135,9 @@ fn run_on_game_stack() -> i32 {
         return 1;
     }
     let top = (base as usize + size) & !15;
+    // Horizon's stack check (horizon-guest-stack, prepare.py) measures this thread by these bounds.
+    horizon_guest_stack::VESPER_STACK[0].store(base as usize + page, Ordering::Release);
+    horizon_guest_stack::VESPER_STACK[1].store(top, Ordering::Release);
     // SAFETY: switches sp to the top of the mapping (16-byte aligned, AAPCS64), calls run_game
     // there with x0 = null, and puts sp back from x20, which the callee preserves. The mapping
     // is never unmapped: the game may keep pointers into its stack until the process ends.
@@ -118,17 +182,10 @@ pub extern "system" fn Java_xyz_playvesper_android_Horizon_prepare<'l>(
     vars: JObjectArray<'l>,
     log: JString<'l>,
 ) {
-    if let Ok(log) = env.get_string(&log).map(String::from) {
-        if let Ok(path) = std::ffi::CString::new(log) {
-            // SAFETY: a NUL-terminated path; the descriptors are this process's.
-            unsafe {
-                let fd = libc::open(path.as_ptr(), libc::O_WRONLY | libc::O_CREAT | libc::O_TRUNC, 0o644);
-                if fd >= 0 {
-                    libc::dup2(fd, 1);
-                    libc::dup2(fd, 2);
-                    libc::close(fd);
-                }
-            }
+    if let Ok(path) = env.get_string(&log).map(String::from) {
+        if let Ok(path) = CString::new(path) {
+            let _ = LOG.set(path);
+            log_to_file(true);
         }
     }
     for var in strings(&mut env, &vars) {

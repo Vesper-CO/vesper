@@ -545,6 +545,12 @@ function accountHTML() {
       <button class="btn sm" data-acc="out">Sign out</button></div>
     </div>`;
   }
+  if (account.unavailable) {
+    return `<div class="card acc-card">
+    <h3>Microsoft account</h3>
+    <p class="muted small">Signing in isn't in Vesper for Android yet, so you play offline.</p>
+  </div>`;
+  }
   return `<div class="card acc-card">
     <h3>Microsoft account</h3>
     <p class="muted small">Sign in to play as yourself, with your name and skin, and to join online servers. Without it you play offline.</p>

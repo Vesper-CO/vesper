@@ -374,8 +374,13 @@ final class Game {
         else if ("opengl".equals(api)) env.add("WGPU_BACKEND=gl");
         // On 4 GB and less, the allocator hands freed memory back at once: Android ends apps by what they hold.
         if (memoryGB(c) < 4.5) env.add("MIMALLOC_PURGE_DELAY=0");
+        // One start per Play: the game activity takes this token, so Android starting it again (after the game
+        // ended or crashed) goes back to the launcher instead of into a loop.
+        String token = UUID.randomUUID().toString();
+        if (!write(launchToken(c), token)) throw new Fail("Couldn't start the game: the app's storage isn't writable.");
         Intent intent = new Intent(c, GameActivity.class)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                .putExtra(GameActivity.EXTRA_TOKEN, token)
                 .putExtra(GameActivity.EXTRA_ARGS, args)
                 .putExtra(GameActivity.EXTRA_ENV, env.toArray(new String[0]))
                 .putExtra(GameActivity.EXTRA_LOG, new File(logs, "vesper-horizon.log").getPath())
@@ -383,6 +388,19 @@ final class Game {
                 .putExtra(GameActivity.EXTRA_CONTROLS, controlsSize(c));
         c.startActivity(intent);
         return new JSONObject().put("online", false).put("graphics", api);
+    }
+
+    static File launchToken(Context c) {
+        return new File(c.getFilesDir(), "game-launch");
+    }
+
+    /** Whether `token` is the one the last Play wrote; it can be taken once. */
+    static boolean takeLaunch(Context c, String token) {
+        File f = launchToken(c);
+        String expected = read(f);
+        boolean ok = token != null && expected != null && token.equals(expected.trim());
+        if (ok) f.delete();
+        return ok;
     }
 
     private static String tail(File f, int bytes) {
