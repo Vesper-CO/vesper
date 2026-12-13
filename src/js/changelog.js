@@ -2,6 +2,17 @@
 // release was published on GitHub. Add an entry with every release (one newer than the running app shows as "Coming next").
 export const CHANGELOG = [
   {
+    version: '1.0.6', date: '2026-12-13',
+    title: 'Vesper on Android',
+    items: [
+      'Vesper for Android is out: Bedrock packs from CurseForge, and Minecraft: Java Edition 26.3 through Vesper Rust on 64-bit Android phones and tablets, drawn with Vulkan or OpenGL ES, with touch controls. Get the .apk from the website or the release and open it on your phone.',
+      'Sign in with Microsoft on Android to play online servers as yourself, with your name and skin, or play offline.',
+      'Send to iPhone also sends the Rust game files to Vesper on Android.',
+      'On iPhone and iPad: a square joystick, sneaking that stays on while you walk, the HUD centred, and Quit Game takes you back to Vesper, ready to play again.',
+      'The website has a step-by-step guide for iPhone and for Android.',
+    ],
+  },
+  {
     version: '1.0.5', date: '2026-12-13',
     title: 'Vesper on iPhone and iPad',
     items: [

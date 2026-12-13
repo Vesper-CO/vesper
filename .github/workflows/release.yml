@@ -289,7 +289,7 @@ jobs:
         run: |
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             gh release create "$TAG" --title "Vesper $TAG" --prerelease=${{ contains(inputs.tag || github.ref_name, '-') }} --generate-notes \
-              --notes "Download Vesper for your system below (Windows: Vesper-Setup.exe, macOS: Vesper-macOS.dmg, Linux: the AppImage or the .deb, iPhone and iPad: the .ipa, to install with Sideloadly or AltStore, Android: the .apk; those two are added a little after the others), or from https://playvesper.xyz. Existing installs update themselves."
+              --notes "Download Vesper for your system below (Windows: Vesper-Setup.exe, macOS: Vesper-macOS.dmg, Linux: the AppImage or the .deb, iPhone and iPad: the .ipa, to install with Sideloadly or AltStore, Android: the .apk; those two are added a little after the others), or from https://playvesper.xyz, which has a step-by-step guide for phones. Existing installs update themselves."
           fi
           gh release upload "$TAG" dist/* --clobber
           echo "Release assets:"

@@ -15,8 +15,8 @@ android {
         minSdk 26
         targetSdk 35
         // The same version as desktop Vesper and Vesper for iOS.
-        versionCode 10005
-        versionName '1.0.5'
+        versionCode 10006
+        versionName '1.0.6'
         ndk { abiFilters 'arm64-v8a' }
         // CurseForge's key for Bedrock search (the one desktop Vesper ships in its public source).
         buildConfigField 'String', 'CF_KEY', "\"${(System.getenv('VESPER_CF_KEY') ?: '').replace('"', '')}\""
