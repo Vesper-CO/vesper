@@ -120,28 +120,32 @@ static NSError *VError(NSString *msg) {
     [NSNotificationCenter.defaultCenter addObserverForName:VesperHorizonPausedNotification object:nil queue:nil usingBlock:^(NSNotification *n) {
         VesperHomeViewController *me = weakSelf;
         if (!me) return;
-        if (me.gameRunning) {
-            me.gameRunning = NO;
-            [me.webView.configuration.userContentController addScriptMessageHandler:me name:@"vesper"];
-            me.webView.frame = me.view.bounds;
-            [me.view addSubview:me.webView];
-        }
-        [me emit:@"horizon-paused" payload:@{}];
-        // A page whose process iOS ended while the game played comes back blank: load it again.
-        [me.webView evaluateJavaScript:@"1" completionHandler:^(id r, NSError *e) { if (e) [me.webView reload]; }];
+        [me pageAgain];
     }];
     [NSNotificationCenter.defaultCenter addObserverForName:VesperHorizonEndedNotification object:nil queue:nil usingBlock:^(NSNotification *n) {
         VesperHomeViewController *me = weakSelf;
         if (!me) return;
-        if (me.gameRunning) {
-            me.gameRunning = NO;
-            [me.webView.configuration.userContentController addScriptMessageHandler:me name:@"vesper"];
-            me.webView.frame = me.view.bounds;
-            [me.view addSubview:me.webView];
-        }
+        [me pageAgain];
         [me emit:@"horizon-ended" payload:@{@"code": n.userInfo[@"code"] ?: @0, @"log": VesperHorizonLogTail()}];
     }];
 
+    [self makeWebView];
+}
+
+// Back from the game: a new page. The one put away when the game started stays as it was: iOS
+// suspends a page out of sight, and one put back didn't come to life again (an iPhone 17).
+- (void)pageAgain {
+    if (!self.gameRunning) return;
+    self.gameRunning = NO;
+    [self.webView removeFromSuperview];
+    self.webView.navigationDelegate = nil;
+    self.webView = nil;
+    [self makeWebView];
+    fprintf(stderr, "Vesper: back from the game, the page loads again\n");
+}
+
+- (void)makeWebView {
+    UIColor *bg = [UIColor colorWithRed:0x0b / 255.0 green:0x0b / 255.0 blue:0x17 / 255.0 alpha:1];
     WKWebViewConfiguration *config = [WKWebViewConfiguration new];
     [config.userContentController addScriptMessageHandler:self name:@"vesper"];
     config.allowsInlineMediaPlayback = YES;
@@ -153,7 +157,8 @@ static NSError *VError(NSString *msg) {
     self.webView.scrollView.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
     self.webView.scrollView.bounces = NO;
     self.webView.navigationDelegate = self;
-    [self.view addSubview:self.webView];
+    if (self.tabBar) [self.view insertSubview:self.webView belowSubview:self.tabBar];
+    else [self.view addSubview:self.webView];
 
     NSURL *index = [NSBundle.mainBundle URLForResource:@"index" withExtension:@"html" subdirectory:@"vesper-ui"];
     if (index) {
@@ -733,7 +738,12 @@ static NSError *VError(NSString *msg) {
 
 // iOS may end the page's process to make room while the game plays: load the page again.
 - (void)webViewWebContentProcessDidTerminate:(WKWebView *)webView {
+    fprintf(stderr, "Vesper: the page's process ended\n");
     if (!self.gameRunning) [webView reload];
+}
+
+- (void)webView:(WKWebView *)webView didFinishNavigation:(WKNavigation *)navigation {
+    fprintf(stderr, "Vesper: page loaded\n");
 }
 
 - (void)webView:(WKWebView *)webView decidePolicyForNavigationAction:(WKNavigationAction *)action decisionHandler:(void (^)(WKNavigationActionPolicy))decisionHandler {
