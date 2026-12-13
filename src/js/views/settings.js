@@ -21,8 +21,8 @@ export async function render(el) {
       <label class="field"><span>Default memory for new instances: <b id="ramv">${ramLabel(s.default_ram_mb)}</b></span><input type="range" id="ram" min="1024" max="16384" step="512" value="${s.default_ram_mb}"></label>
       <label class="field"><span>Custom Java (optional)</span><input type="text" id="java" value="${esc(s.java_path)}" placeholder="Leave empty to use the Java that Mojang provides"></label>
     </div>
-    <h2>iPhone</h2>
-    <div class="card"><div class="row" style="justify-content:space-between;align-items:center;gap:14px"><span>Play Java Edition on your iPhone<br><small class="muted">Sends this computer's Rust resources to Vesper for iOS over your Wi-Fi. They are made from your own Minecraft, so nothing leaves your network.</small></span><button class="btn primary" id="phone">Send to iPhone</button></div></div>
+    <h2>Phone</h2>
+    <div class="card"><div class="row" style="justify-content:space-between;align-items:center;gap:14px"><span>Play Java Edition on your phone<br><small class="muted">Sends this computer's Rust resources to Vesper for iOS and Android over your Wi-Fi. They are made from your own Minecraft, so nothing leaves your network.</small></span><button class="btn primary" id="phone">Send to phone</button></div></div>
     <h2>Discord</h2>
     <div class="card" id="dc"></div>
     <h2>Updates</h2>
@@ -60,26 +60,26 @@ async function sendToPhone() {
   let info;
   try { info = await invoke('phone_share_start'); } catch (e) { return toast(errMsg(e), 'error'); }
   let un = null;
-  const m = modal(`<h2>Send to iPhone</h2>
-    <p class="muted">On your iPhone, open Vesper, switch to <b>Java</b> and tap <b>Get from computer</b>. Pick <b>${esc(info.name)}</b> and enter this code:</p>
+  const m = modal(`<h2>Send to phone</h2>
+    <p class="muted">On your phone, open Vesper, switch to <b>Java</b> and tap <b>Get from computer</b>. Pick <b>${esc(info.name)}</b> and enter this code:</p>
     <div style="font:700 40px/1.1 ui-monospace,Consolas,monospace;letter-spacing:.18em;text-align:center;padding:12px 0">${esc(info.code)}</div>
     ${info.address ? `<p class="muted" style="text-align:center;margin-top:0">Not listed on the phone? Type <b>${esc(info.address)}</b> there instead.</p>` : ''}
-    <p id="ps-state">Waiting for your iPhone… (${info.files.toLocaleString()} files, ${mb(info.bytes)})</p>
+    <p id="ps-state">Waiting for your phone… (${info.files.toLocaleString()} files, ${mb(info.bytes)})</p>
     <div class="bar" id="ps-bar" hidden><i style="width:0%"></i></div>
-    <p class="muted" style="font-size:12.5px">The phone and this computer must be on the same Wi-Fi. If Windows asks whether Vesper may use the network, allow it, and tick <b>Public networks</b> too if your Wi-Fi is set to Public, or the iPhone won't find this computer.</p>
+    <p class="muted" style="font-size:12.5px">The phone and this computer must be on the same Wi-Fi. If Windows asks whether Vesper may use the network, allow it, and tick <b>Public networks</b> too if your Wi-Fi is set to Public, or the phone won't find this computer.</p>
     <div class="foot"><button class="btn" id="ps-stop">Stop sharing</button></div>`, { onClose: () => { invoke('phone_share_stop').catch(() => {}); if (un) un(); } });
   const state = $('#ps-state', m.el);
   const bar = $('#ps-bar', m.el);
   $('#ps-stop', m.el).onclick = m.close;
   un = await listen('phone-share', (p) => {
     if (!state.isConnected) return;
-    if (p.state === 'connected') state.textContent = 'iPhone connected. Starting…';
+    if (p.state === 'connected') state.textContent = 'Phone connected. Starting…';
     else if (p.state === 'sending' || p.state === 'sent') {
       bar.hidden = false;
       bar.firstElementChild.style.width = `${Math.round((p.sent / p.total) * 100)}%`;
-      state.textContent = p.state === 'sent' ? 'Sent. Your iPhone is checking the files.' : `Sending… ${mb(p.sent)} of ${mb(p.total)}`;
-    } else if (p.state === 'done') { toast('Your iPhone has the files. Java Edition is ready there.', 'ok'); m.close(); }
-    else if (p.state === 'wrong-code') state.textContent = `The iPhone entered a wrong code (${p.tries_left} tries left).`;
+      state.textContent = p.state === 'sent' ? 'Sent. Your phone is checking the files.' : `Sending… ${mb(p.sent)} of ${mb(p.total)}`;
+    } else if (p.state === 'done') { toast('Your phone has the files. Java Edition is ready there.', 'ok'); m.close(); }
+    else if (p.state === 'wrong-code') state.textContent = `The phone entered a wrong code (${p.tries_left} tries left).`;
     else if (p.state === 'closed') state.textContent = p.reason;
     else if (p.state === 'error') state.textContent = `The transfer stopped: ${p.message}`;
   });

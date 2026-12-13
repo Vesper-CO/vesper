@@ -7,7 +7,7 @@ export const CHANGELOG = [
     items: [
       'Vesper for Android is out: Bedrock packs from CurseForge, and Minecraft: Java Edition 26.3 through Vesper Rust on 64-bit Android phones and tablets, drawn with Vulkan or OpenGL ES, with touch controls. Get the .apk from the website or the release and open it on your phone.',
       'Sign in with Microsoft on Android to play online servers as yourself, with your name and skin, or play offline.',
-      'Send to iPhone also sends the Rust game files to Vesper on Android.',
+      'Send to iPhone is now Send to phone (Settings › Phone), and sends the Rust game files to Vesper on Android too.',
       'On iPhone and iPad: a square joystick, sneaking that stays on while you walk, the HUD centred, and Quit Game takes you back to Vesper, ready to play again.',
       'The website has a step-by-step guide for iPhone and for Android.',
     ],

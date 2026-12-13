@@ -23,6 +23,10 @@ on:
       tag:
         description: 'Existing tag to build and publish, for example v1.0.0'
         required: true
+      skip_ios:
+        description: "Leave the release's iOS app as it is (rebuild everything else)"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -214,6 +218,7 @@ jobs:
   ios:
     # Vesper for iOS, built from the same tag by ios-ipa.yml. It takes the longest (Horizon and its mods compile on
     # macOS), so it doesn't hold the desktop release back: ios-upload adds it to the release when it's done.
+    if: ${{ !inputs.skip_ios }}
     uses: ./.github/workflows/ios-ipa.yml
     with:
       ref: ${{ inputs.tag || github.ref }}

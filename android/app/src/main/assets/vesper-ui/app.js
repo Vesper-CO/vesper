@@ -592,7 +592,7 @@ function horizonHTML() {
       <p class="muted">Java Edition runs on <b>Horizon</b>, Minecraft: Java Edition in Rust, with no JIT. It needs the game's resources, made once from your own copy of Minecraft: Java Edition by Vesper on a computer.</p>
       <ol class="steps">
         <li><b>Prepare on your computer</b><span>Open Vesper, pick the Rust edition and press Play once.</span></li>
-        <li><b>Send from your computer</b><span>There, open Settings › iPhone › Send to iPhone. It sends to Android too.</span></li>
+        <li><b>Send from your computer</b><span>There, open Settings › Phone › Send to phone.</span></li>
         <li><b>Get it here</b><span>Tap Get from computer, pick it and enter the code it shows. Keep both on the same Wi-Fi.</span></li>
       </ol>
       <div class="row gap wrap">
@@ -948,14 +948,14 @@ listen('horizon-ended', async (ev) => {
   else toast('The game has closed. Tap Play to play again.');
 });
 
-// ---------- Get from computer (desktop Vesper: Settings › iPhone › Send to iPhone) ----------
+// ---------- Get from computer (desktop Vesper: Settings › Phone › Send to phone) ----------
 const mbs = (n) => `${Math.round(n / 1048576)} MB`;
 async function receiveSheet() {
   let computers = [];
   let pick = null;
   let busy = false;
   openSheet(`<h2>Get from computer</h2>
-    <p class="muted small">On your computer, Vesper shows a code under <b>Settings › iPhone › Send to iPhone</b>. Keep both on the same Wi-Fi.</p>
+    <p class="muted small">On your computer, Vesper shows a code under <b>Settings › Phone › Send to phone</b>. Keep both on the same Wi-Fi.</p>
     <div id="sh-list" class="list"><p class="small"><span class="fx-shimmer">Looking for computers on this Wi-Fi…</span></p></div>
     <input type="text" id="sh-addr" placeholder="Not listed? Type the address it shows" autocapitalize="off" autocorrect="off" inputmode="url">
     <input type="text" id="sh-code" placeholder="6-digit code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" style="font:700 22px/1.2 ui-monospace,monospace;letter-spacing:.2em;text-align:center">
