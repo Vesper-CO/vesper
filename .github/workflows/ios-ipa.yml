@@ -4,7 +4,7 @@ name: Vesper iOS IPA
 
 on:
   push:
-    branches: [main, ios]
+    branches: [main]
     tags-ignore: ['**']
     paths: ['ios/**', '.github/workflows/ios-ipa.yml']
   pull_request:
