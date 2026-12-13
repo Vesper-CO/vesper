@@ -31,6 +31,12 @@ on:
         required: false
         default: ''
         type: string
+      # A release (release.yml) builds its tag's commit, also when it is run by hand on a branch.
+      ref:
+        description: 'The commit, branch or tag to build (default: the one the run is for)'
+        required: false
+        default: ''
+        type: string
 
 concurrency:
   group: vesper-ios-ipa-${{ github.ref }}-${{ inputs.runner || 'macos-15' }}-${{ inputs.horizon_profile || 'fast' }}-${{ inputs.horizon_sha || 'pinned' }}
@@ -47,6 +53,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || '' }}
 
       - name: Use the newest Xcode (iOS 26 SDK for the Liquid Glass tab bar)
         run: |
@@ -155,10 +163,12 @@ jobs:
 
       - name: Rename IPA
         run: |
+          # Vesper-<the app's version>.ipa, e.g. Vesper-1.0.0.ipa (the website and releases find it by its .ipa).
           mkdir -p out
           suffix=""
           [ "${{ inputs.horizon_profile || 'fast' }}" = release ] && suffix="-release"
-          cp artifacts/xyz.playvesper.java-*-ios.ipa "out/Vesper-${GITHUB_SHA::7}${suffix}.ipa"
+          version=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' Natives/Info.plist)
+          cp artifacts/xyz.playvesper.java-*-ios.ipa "out/Vesper-${version}${suffix}.ipa"
           ls -la out
           ls -l out/*.ipa | awk '{printf "Size: ipa %.1f MB\n", $5/1048576}'
 
