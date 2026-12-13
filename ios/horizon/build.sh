@@ -38,6 +38,9 @@ python3 "$HERE/rebrand/rebrand.py" "$SRC"
 python3 "$HERE/prepare.py" "$WINIT"
 
 mkdir -p "$OUT"
+# Native mods from Horizon's library that the iPhone can build, compiled into the game; their packages go into the
+# app beside the executable (Makefile). VESPER_NATIVE_MODS=none builds without them.
+python3 "$HERE/native_mods.py" "$SRC" "$OUT/native-mods"
 # --print native-static-libs names what the Xcode link needs beside the library.
 cargo rustc -p vesper-horizon --lib --crate-type staticlib --profile "$PROFILE" --target "$TARGET" \
   -- --print native-static-libs 2>&1 | tee "$OUT/cargo.log"

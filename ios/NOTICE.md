@@ -26,6 +26,11 @@ Thank you to AngelAuraMC and Amethyst's contributors, and to
 
 ## Third-party components and their licenses
 
+- **Native mods from Horizon's mod library** that the build compiles into the game
+  (`horizon/native_mods.py`): each one's package, with its source, license and notices, is in the app at
+  `Vesper.app/horizon-native-mods/<id>/`, and `index.json` there lists each mod's license. Only licenses a
+  GPL-3.0 app may carry are taken.
+
 - [UnzipKit](https://github.com/abbeycode/UnzipKit) (prebuilt framework and headers):
   [BSD-2 License](https://github.com/abbeycode/UnzipKit/blob/master/LICENSE).
 - [Horizon](https://github.com/horizon-rust/horizon) (Minecraft: Java Edition rewritten in Rust),

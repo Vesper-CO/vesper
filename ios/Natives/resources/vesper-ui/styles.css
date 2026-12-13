@@ -98,6 +98,17 @@ select option { background: #1a1736; }
 .btn:active { transform: scale(.95); }
 .btn.primary { background: var(--btn-grad); color: var(--accent-ink); border-color: transparent; font-weight: 750; box-shadow: 0 6px 20px rgba(var(--btn-rgb),.4); }
 .btn.danger { color: var(--danger); }
+.prof-row { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; justify-content: flex-end; }
+.prof-row .btn.wide { flex-basis: 100%; text-align: left; justify-content: flex-start; min-width: 0; }
+.prof-row .btn.wide small { opacity: .7; font-weight: 500; margin-left: auto; white-space: nowrap; }
+.hz-prof { justify-content: space-between; }
+.tag.vesper { color: var(--accent); background: var(--accent-soft); }
+.hz-intro { margin: 0 2px 10px; }
+.hz-size { display: flex; align-items: center; gap: 10px; margin-top: 12px; font-size: 13px; color: var(--muted); }
+.hz-size span { white-space: nowrap; }
+.hz-size input { flex: 1; min-width: 0; accent-color: var(--accent); }
+.hz-size b { color: var(--text); min-width: 42px; text-align: right; font-variant-numeric: tabular-nums; }
+.hz-prof b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .btn.sm { padding: 7px 12px; font-size: 13px; border-radius: 10px; }
 .btn.wide, .btn.grow { flex: 1; width: 100%; }
 .btn:disabled { opacity: .5; }

@@ -9,7 +9,7 @@ $(VERBOSE).SILENT:
 SOURCEDIR   := $(shell printf "%q\n" "$(shell pwd)")
 OUTPUTDIR   := $(SOURCEDIR)/artifacts
 WORKINGDIR  := $(SOURCEDIR)/Natives/build
-VERSION     := 1.0
+VERSION     := 1.0.0
 RELEASE     ?= 0
 SDKPATH     ?= $(shell xcrun --sdk iphoneos --show-sdk-path)
 JOBS        ?= $(shell sysctl -n hw.logicalcpu)
@@ -69,6 +69,9 @@ payload: native assets
 	mkdir -p $(APP)/Base.lproj $(APP)/Frameworks
 	cp -R $(SOURCEDIR)/Natives/resources/en.lproj/LaunchScreen.storyboardc $(APP)/Base.lproj/
 	cp -R $(SOURCEDIR)/Natives/resources/* $(APP)/
+	# The native mods compiled into the game (horizon/native_mods.py): their packages, beside the executable.
+	rm -rf $(APP)/horizon-native-mods
+	if [ -d $(SOURCEDIR)/build/horizon/native-mods ]; then cp -R $(SOURCEDIR)/build/horizon/native-mods $(APP)/horizon-native-mods; fi
 	rm -rf $(OUTPUTDIR)/Payload
 	mkdir -p $(OUTPUTDIR)/Payload
 	cp -R $(APP) $(OUTPUTDIR)/Payload/

@@ -13,6 +13,12 @@ path = "lib.rs"
 [dependencies]
 horizon-game = { path = "../horizon-game" }
 horizon-guest-stack = { path = "../horizon-guest-stack" }
+# The game's start, as horizon-game's main does it, with the compiled-in native mods the player turned on.
+horizon-client = { path = "../horizon-client", default-features = false }
+horizon-mod-api = { path = "../horizon-mod-api" }
+horizon-mod-host = { path = "../horizon-mod-host", default-features = false }
+# Written by native_mods.py: the native mods from Horizon's library built into this game.
+vesper-native-mods = { path = "../vesper-native-mods" }
 libc = "0.2"
 minisign-verify = "0.3"
 vesper-target = { path = "../vesper-target" }

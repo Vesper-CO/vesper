@@ -1,0 +1,14 @@
+# Step Up: one of Vesper for iOS's own mods (ios/horizon/vesper-mods), compiled into the game by
+# ios/horizon/native_mods.py, which writes the build's Horizon commit into [native] in the app's copy.
+id = "vesper_step_up"
+name = "Step Up"
+version = "1.0.0"
+description = "Walks you up one-block steps without jumping, as on stairs: smoother than auto-jump on a touch stick."
+authors = ["Vesper"]
+api = "0.2"
+side = "server"
+
+[native]
+game = "26.3"
+horizon = "f1bb66f353cf67f2aa4665293fc75c8d91186fc7"
+mixins = "f1bb66f353cf67f2aa4665293fc75c8d91186fc7"

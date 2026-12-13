@@ -1,0 +1,14 @@
+# Death Point: one of Vesper for iOS's own mods (ios/horizon/vesper-mods), compiled into the game by
+# ios/horizon/native_mods.py, which writes the build's Horizon commit into [native] in the app's copy.
+id = "vesper_death_point"
+name = "Death Point"
+version = "1.0.0"
+description = "When you respawn, tells you in chat where you died (X Y Z and the dimension), so you can find your things."
+authors = ["Vesper"]
+api = "0.2"
+side = "server"
+
+[native]
+game = "26.3"
+horizon = "f1bb66f353cf67f2aa4665293fc75c8d91186fc7"
+mixins = "f1bb66f353cf67f2aa4665293fc75c8d91186fc7"

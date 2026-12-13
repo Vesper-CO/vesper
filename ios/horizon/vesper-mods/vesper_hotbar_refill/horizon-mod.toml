@@ -1,0 +1,14 @@
+# Hotbar Refill: one of Vesper for iOS's own mods (ios/horizon/vesper-mods), compiled into the game by
+# ios/horizon/native_mods.py, which writes the build's Horizon commit into [native] in the app's copy.
+id = "vesper_hotbar_refill"
+name = "Hotbar Refill"
+version = "1.0.0"
+description = "When the stack in your hand runs out (blocks placed, food eaten, a tool broken), refills that slot from your inventory with the same item. No inventory juggling on a small screen."
+authors = ["Vesper"]
+api = "0.2"
+side = "server"
+
+[native]
+game = "26.3"
+horizon = "f1bb66f353cf67f2aa4665293fc75c8d91186fc7"
+mixins = "f1bb66f353cf67f2aa4665293fc75c8d91186fc7"

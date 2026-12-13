@@ -21,12 +21,60 @@ extern "C" fn run_game(_: *mut c_void) {
     // A panic must not unwind out through the stack switch below.
     let ended = std::panic::catch_unwind(|| {
         std::hint::black_box(&GAME_IDENTITY);
-        horizon_game::main();
+        start_game();
     });
     if ended.is_err() {
         eprintln!("Horizon: the game panicked");
         std::process::abort();
     }
+}
+
+/// horizon_game::main, with the native mods compiled into this game (vesper-native-mods) that the
+/// player turned on: Horizon's launcher-made games start the same way, with their mods' entries
+/// and `BuiltMod` list. Each mod's package is in Vesper.app/horizon-native-mods/<id>/, beside the
+/// executable, where Horizon reads it.
+fn start_game() {
+    horizon_guest_stack::prepare_main();
+    horizon_mod_host::exit_if_compile_child();
+    let startup = horizon_client::entry::prepare();
+    let (mods, built) = chosen_mods(&enabled_mods());
+    horizon_mod_host::main_with(mods, &[], built, startup);
+}
+
+/// The compiled-in mods among `on`, as entries and the matching `BuiltMod` list.
+fn chosen_mods(
+    on: &std::collections::BTreeSet<String>,
+) -> (Vec<mod_api::ModEntry>, &'static [mod_api::__private::native::BuiltMod]) {
+    let mut entries = Vec::new();
+    let mut built = Vec::new();
+    for m in vesper_native_mods::ALL.iter().filter(|m| on.contains(m.id)) {
+        entries.push(mod_api::ModEntry::new(m.id, (m.hooks)()));
+        built.push(mod_api::__private::native::BuiltMod { id: m.id, version: m.version, side: m.side });
+    }
+    if !built.is_empty() {
+        let ids: Vec<_> = built.iter().map(|b| b.id).collect();
+        eprintln!("Vesper: native mods on: {}", ids.join(", "));
+    }
+    (entries, Box::leak(built.into_boxed_slice()))
+}
+
+/// The mods turned on in the game folder's horizon-mods.txt (`mod.<id>:true`), the file Vesper's
+/// Library and the game's own Mods screen write. A compiled-in mod is off until turned on, unlike
+/// on desktop, where Horizon's launcher builds only the mods that are on.
+fn enabled_mods() -> std::collections::BTreeSet<String> {
+    let mut args = std::env::args();
+    let mut dir = None;
+    while let Some(arg) = args.next() {
+        if arg == "--game-dir" {
+            dir = args.next();
+        }
+    }
+    let Some(dir) = dir else { return Default::default() };
+    let text = std::fs::read_to_string(std::path::Path::new(&dir).join("horizon-mods.txt")).unwrap_or_default();
+    text.lines()
+        .filter_map(|line| line.trim().strip_prefix("mod.")?.strip_suffix(":true"))
+        .map(str::to_owned)
+        .collect()
 }
 
 /// Runs the game. Returns only if it could not start (1) or if the game ended (0).
