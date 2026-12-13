@@ -1,5 +1,6 @@
 #import "VesperHorizonControls.h"
 #import "VesperHorizonProfiles.h"
+#import "VesperHorizonMods.h"
 
 // ios/horizon/vesper-horizon/lib.rs
 extern void vesper_horizon_key(unsigned key, bool pressed);
@@ -16,12 +17,12 @@ extern bool vesper_horizon_text_area(double *out);
 typedef NS_ENUM(unsigned, VHKey) {
     VHKeyW, VHKeyA, VHKeyS, VHKeyD, VHKeySpace, VHKeyShift, VHKeyCtrl, VHKeyE, VHKeyQ, VHKeyEscape,
     VHKey1, VHKey2, VHKey3, VHKey4, VHKey5, VHKey6, VHKey7, VHKey8, VHKey9,
-    VHKeyEnter, VHKeyT, VHKeyF5, VHKeySlash, VHKeyF3, VHKeyTab, VHKeyBackspace,
+    VHKeyEnter, VHKeyT, VHKeyF5, VHKeySlash, VHKeyF3, VHKeyTab, VHKeyBackspace, VHKeyC,
 };
 
 enum { VHLeft = 0, VHRight = 1 };
 
-typedef NS_ENUM(NSInteger, VHRole) { VHRoleNone, VHRoleStick, VHRoleLook, VHRoleButton, VHRolePoint, VHRoleScroll, VHRoleHotbar };
+typedef NS_ENUM(NSInteger, VHRole) { VHRoleNone, VHRoleStick, VHRoleLook, VHRoleButton, VHRolePoint, VHRoleScroll, VHRoleHotbar, VHRolePinch };
 
 // Sizes at the default control size (1.0), in points; the Controls size setting scales them.
 static const CGFloat kStickRadius = 62, kKnob = 54, kAction = 64, kTop = 32, kLookScale = 2.2, kTapMove = 12;
@@ -209,7 +210,13 @@ static CGImageRef StickArt(BOOL knob) {
 @property(nonatomic) BOOL captured;
 @property(nonatomic) NSTimer *modeTimer;
 @property(nonatomic) CGFloat size; // the Controls size setting (iPads a little larger)
+// Pinch to zoom (Vesper Zoom): the fingers' spread when the pinch began, and the zoom steps sent since.
+@property(nonatomic) CGFloat pinchFrom;
+@property(nonatomic) NSInteger pinchSteps;
 @end
+
+// One zoom step per this much change in the fingers' spread (Vesper Zoom zooms 1.25× a step).
+static const CGFloat kPinchStep = 1.25;
 
 @implementation VesperHorizonControls
 
@@ -566,6 +573,24 @@ static NSInteger GuiScaleSetting(void) {
             continue;
         }
 
+        // A second finger on the game while Vesper Zoom is on: the two pinch to zoom. The zoom key
+        // is held while they do, and the spread turns into scroll steps, as on a keyboard and mouse.
+        VHTouch *other = nil;
+        for (UITouch *o in _touches) {
+            VHTouch *os = [_touches objectForKey:o];
+            if (os != s && os.role == VHRoleLook) other = os;
+        }
+        if (other && [self countRole:VHRolePinch] == 0 && [VesperHorizonMods isOn:@"vesper_zoom"]) {
+            [other.holdTimer invalidate];
+            if (other.holding) { vesper_horizon_mouse_button(VHLeft, false); other.holding = NO; }
+            other.role = VHRolePinch;
+            s.role = VHRolePinch;
+            _pinchFrom = MAX(1, hypot(p.x - other.last.x, p.y - other.last.y));
+            _pinchSteps = 0;
+            vesper_horizon_key(VHKeyC, true);
+            continue;
+        }
+
         s.role = VHRoleLook;
         __weak VHTouch *weakTouch = s;
         s.holdTimer = [NSTimer scheduledTimerWithTimeInterval:kHold repeats:NO block:^(NSTimer *timer) {
@@ -593,6 +618,7 @@ static NSInteger GuiScaleSetting(void) {
         switch (s.role) {
             case VHRoleStick: [self moveStick:p]; break;
             case VHRoleLook: vesper_horizon_look((p.x - prev.x) * kLookScale, (p.y - prev.y) * kLookScale); break;
+            case VHRolePinch: [self pinchMoved]; break;
             case VHRolePoint: [self pointAt:p]; break;
             case VHRoleHotbar: {
                 CGRect bar = [self hotbarRect];
@@ -617,6 +643,20 @@ static NSInteger GuiScaleSetting(void) {
     }
 }
 
+- (void)pinchMoved {
+    NSMutableArray<VHTouch *> *two = [NSMutableArray array];
+    for (UITouch *o in _touches) {
+        VHTouch *os = [_touches objectForKey:o];
+        if (os.role == VHRolePinch) [two addObject:os];
+    }
+    if (two.count != 2) return;
+    CGFloat spread = MAX(1, hypot(two[0].last.x - two[1].last.x, two[0].last.y - two[1].last.y));
+    // Fingers apart zooms in (scroll up), together zooms out.
+    NSInteger steps = (NSInteger)floor(log(spread / _pinchFrom) / log(kPinchStep) + 0.5);
+    while (_pinchSteps < steps) { vesper_horizon_scroll(1); _pinchSteps++; }
+    while (_pinchSteps > steps) { vesper_horizon_scroll(-1); _pinchSteps--; }
+}
+
 - (void)end:(UITouch *)t cancelled:(BOOL)cancelled {
     VHTouch *s = [_touches objectForKey:t];
     if (!s) return;
@@ -638,6 +678,15 @@ static NSInteger GuiScaleSetting(void) {
                 unsigned button = vesper_horizon_target() == 2 ? VHLeft : VHRight;
                 vesper_horizon_mouse_button(button, true);
                 [self after:0.05 do:^{ vesper_horizon_mouse_button(button, false); }];
+            }
+            break;
+        case VHRolePinch:
+            // One finger up ends the pinch: the zoom key goes up, and the other finger does nothing
+            // more until it is lifted (so it can't turn the view or tap).
+            vesper_horizon_key(VHKeyC, false);
+            for (UITouch *o in _touches) {
+                VHTouch *os = [_touches objectForKey:o];
+                if (os != s && os.role == VHRolePinch) os.role = VHRoleNone;
             }
             break;
         case VHRolePoint:

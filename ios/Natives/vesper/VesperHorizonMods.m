@@ -598,6 +598,10 @@ static BOOL InGroup(NSDictionary *p, NSString *group) {
     });
 }
 
++ (BOOL)isOn:(NSString *)projectId {
+    return ItemFor(ReadItems(), projectId ?: @"") != nil && IsEnabled(projectId);
+}
+
 + (void)toggle:(NSString *)projectId reply:(VesperReply)reply {
     NSDictionary *item = ItemFor(ReadItems(), projectId ?: @"");
     if (!item) return reply(nil, @"That mod isn't installed.");

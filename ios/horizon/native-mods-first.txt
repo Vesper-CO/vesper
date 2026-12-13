@@ -1,0 +1,6 @@
+# Native mods from Horizon's library that get the app's room for native mods first (native_mods.py), ahead of
+# the most downloaded: small client mods that help on a touch screen and that a new mod's few downloads would
+# otherwise leave out. One id per line; `#` starts a comment. They still go through every other check.
+enemy_target_lock   # lock onto a mob or player: easier aiming with a finger
+moreoverlays        # light levels and chunk borders, without F3 or a keyboard
+betteradvancedtooltips

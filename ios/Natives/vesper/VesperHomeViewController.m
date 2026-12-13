@@ -187,6 +187,43 @@ static NSError *VError(NSString *msg) {
     }
 }
 
+// A sideloaded app can't update itself: GitHub's releases say whether a newer Vesper-<version>.ipa is
+// out. Replies {current, latest, newer, ipa, page}; the newest release (not a draft or a beta) that
+// carries an .ipa wins, so a desktop-only release doesn't hide one.
+- (void)checkUpdate:(VesperReply)reply {
+    NSString *current = NSBundle.mainBundle.infoDictionary[@"CFBundleShortVersionString"] ?: @"0";
+    NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:@"https://api.github.com/repos/Vesper-CO/vesper/releases?per_page=20"]];
+    [req setValue:@"application/vnd.github+json" forHTTPHeaderField:@"Accept"];
+    [req setValue:@"Vesper-iOS" forHTTPHeaderField:@"User-Agent"];
+    req.timeoutInterval = 15;
+    [[NSURLSession.sharedSession dataTaskWithRequest:req completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+        NSString *latest = nil, *ipa = nil, *page = nil;
+        id json = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+        NSRegularExpression *re = [NSRegularExpression regularExpressionWithPattern:@"^Vesper-([0-9]+(\\.[0-9]+)*)\\.ipa$" options:0 error:nil];
+        for (id r in ([json isKindOfClass:NSArray.class] ? json : @[])) {
+            NSDictionary *rel = [r isKindOfClass:NSDictionary.class] ? r : nil;
+            if (!rel || [rel[@"draft"] boolValue] || [rel[@"prerelease"] boolValue]) continue;
+            for (id as in ([rel[@"assets"] isKindOfClass:NSArray.class] ? rel[@"assets"] : @[])) {
+                NSString *name = [as isKindOfClass:NSDictionary.class] && [as[@"name"] isKindOfClass:NSString.class] ? as[@"name"] : @"";
+                NSString *url = [as isKindOfClass:NSDictionary.class] && [as[@"browser_download_url"] isKindOfClass:NSString.class] ? as[@"browser_download_url"] : @"";
+                NSTextCheckingResult *m = [re firstMatchInString:name options:0 range:NSMakeRange(0, name.length)];
+                if (!m || ![url hasPrefix:@"https://github.com/"]) continue;
+                NSString *v = [name substringWithRange:[m rangeAtIndex:1]];
+                if (!latest || [v compare:latest options:NSNumericSearch] == NSOrderedDescending) {
+                    latest = v;
+                    ipa = url;
+                    page = [rel[@"html_url"] isKindOfClass:NSString.class] ? rel[@"html_url"] : @"https://github.com/Vesper-CO/vesper/releases";
+                }
+            }
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (!latest) return reply(nil, @"Couldn't check for a newer Vesper.");
+            BOOL newer = [latest compare:current options:NSNumericSearch] == NSOrderedDescending;
+            reply(@{@"current": current, @"latest": latest, @"newer": @(newer), @"ipa": ipa, @"page": page}, nil);
+        });
+    }] resume];
+}
+
 - (void)handle:(NSString *)cmd args:(NSDictionary *)a reply:(VesperReply)reply {
     NSString *(^str)(NSString *) = ^NSString *(NSString *k) {
         id v = a[k];
@@ -348,6 +385,8 @@ static NSError *VError(NSString *msg) {
         });
     } else if ([cmd isEqualToString:@"horizon_reveal"]) {
         [self reveal:VesperHorizonStatus()[@"folder"] reply:reply];
+    } else if ([cmd isEqualToString:@"app_update"]) {
+        [self checkUpdate:reply];
     } else if ([cmd isEqualToString:@"open_url"]) {
         NSString *url = str(@"url") ?: @"";
         if (!([url hasPrefix:@"https://"] || [url hasPrefix:@"minecraft:"])) return reply(nil, @"Blocked link");
