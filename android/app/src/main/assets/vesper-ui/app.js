@@ -530,7 +530,7 @@ function accountHTML() {
   if (login) {
     return `<div class="card acc-card">
       <h3>Sign in with Microsoft</h3>
-      <p class="muted small">On Microsoft's page, paste this code (it's already copied), sign in with the account that owns Minecraft: Java Edition, then tap <b>Done</b> to come back.</p>
+      <p class="muted small">On Microsoft's page, paste this code (it's already copied) and sign in with the account that owns Minecraft: Java Edition. Then come back to Vesper: it notices by itself.</p>
       <div class="code-box fx-glow" style="font:700 28px/1.2 ui-monospace,monospace;letter-spacing:.12em;text-align:center;padding:10px 0">${esc(login.user_code)}</div>
       <div class="row gap wrap">
         <button class="btn primary grow" data-acc="open">Open Microsoft</button>
@@ -544,12 +544,6 @@ function accountHTML() {
       <div class="row between"><div><h3>${esc(account.name || 'Player')}</h3><div class="muted small">Microsoft account · Java Edition</div></div>
       <button class="btn sm" data-acc="out">Sign out</button></div>
     </div>`;
-  }
-  if (account.unavailable) {
-    return `<div class="card acc-card">
-    <h3>Microsoft account</h3>
-    <p class="muted small">Signing in isn't in Vesper for Android yet, so you play offline.</p>
-  </div>`;
   }
   return `<div class="card acc-card">
     <h3>Microsoft account</h3>

@@ -113,6 +113,60 @@ final class Launcher {
         });
     }
 
+    /**
+     * Play: with the signed-in account when there is one (offline: true skips it), else offline. The session goes
+     * to the game as a one-time file only this app can read; Horizon deletes it once read.
+     */
+    private JSONObject play(JSONObject a) throws Exception {
+        if (Game.running(app) || (a != null && a.optBoolean("offline")) || !Account.status(app).optBoolean("signedIn")) {
+            return Game.play(app, null);
+        }
+        JSONObject session = Account.session(app);
+        File file = new File(app.getFilesDir(), "horizon-session.json");
+        try (FileOutputStream out = new FileOutputStream(file)) {
+            out.write(session.toString().getBytes(StandardCharsets.UTF_8));
+        }
+        try {
+            android.system.Os.chmod(file.getPath(), 0600);
+            return Game.play(app, file.getPath()).put("name", session.optString("name"));
+        } catch (Exception e) {
+            //noinspection ResultOfMethodCallIgnored
+            file.delete();
+            throw e;
+        }
+    }
+
+    /**
+     * Microsoft's own verification page (as desktop Vesper opens it), in the player's browser, where they may already
+     * be signed in. The code is copied for pasting. Not microsoft.com/link?otc=CODE: that pre-filled route refuses
+     * third-party apps.
+     */
+    private void openMicrosoft(String code, String url) {
+        if (code != null && !code.isEmpty()) {
+            ClipboardManager cb = (ClipboardManager) app.getSystemService(Context.CLIPBOARD_SERVICE);
+            if (cb != null) cb.setPrimaryClip(ClipData.newPlainText("Microsoft code", code));
+        }
+        Uri page = Uri.parse(url == null ? "" : url);
+        String host = page.getHost() == null ? "" : page.getHost().toLowerCase(Locale.ROOT);
+        boolean microsoft = "https".equals(page.getScheme()) && (host.equals("microsoft.com") || host.endsWith(".microsoft.com")
+                || host.endsWith(".live.com") || host.endsWith(".microsoftonline.com"));
+        if (!microsoft) page = Uri.parse("https://www.microsoft.com/link");
+        try {
+            activity.startActivity(new Intent(Intent.ACTION_VIEW, page).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        } catch (ActivityNotFoundException e) {
+            throw new Game.Fail("No browser to open Microsoft's page. Go to microsoft.com/link and enter the code.");
+        }
+    }
+
+    /** Signing in is done: Vesper in front again, where Android allows it (else the player comes back themselves). */
+    private void backToVesper() {
+        try {
+            activity.startActivity(new Intent(app, MainActivity.class)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
+        } catch (RuntimeException ignored) {
+        }
+    }
+
     private void toast(String text) {
         activity.runOnUiThread(() -> Toast.makeText(app, text, Toast.LENGTH_LONG).show());
     }
@@ -143,7 +197,7 @@ final class Launcher {
             case "horizon_status":
                 return Game.status(app);
             case "horizon_play":
-                return Game.play(app);
+                return play(a);
             case "horizon_log":
                 return new JSONObject().put("text", Game.logTail(app));
             case "horizon_tune":
@@ -189,19 +243,27 @@ final class Launcher {
                 });
             }
 
-            // ---------- Microsoft account and Horizon's mod library: not on Android yet ----------
+            // ---------- Microsoft account (Account.java) ----------
             case "account_status":
-                // The page shows a note instead of a sign-in button that can't work.
-                return new JSONObject().put("signedIn", false).put("unavailable", true);
+                return Account.status(app);
             case "account_login_start":
-                throw new Game.Fail("Microsoft sign-in isn't in Vesper for Android yet. Play offline for now.");
+                return Account.loginStart();
             case "account_login_finish":
+                return Account.loginFinish(app, a.optString("device_code"), a.optInt("interval", 5), a.optInt("expires_in", 900));
             case "account_login_cancel":
+                Account.loginCancel();
+                return null;
             case "account_open_link":
+                openMicrosoft(a.optString("code"), a.optString("url"));
+                return null;
             case "account_close_link":
+                backToVesper();
                 return null;
             case "account_sign_out":
-                return new JSONObject().put("signedIn", false);
+                Account.signOut(app);
+                return Account.status(app);
+
+            // ---------- Horizon's mod library: not on Android yet ----------
             case "hzmods_installed":
                 return new JSONArray();
             case "hzmods_search":

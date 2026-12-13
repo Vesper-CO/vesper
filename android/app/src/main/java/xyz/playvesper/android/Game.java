@@ -17,6 +17,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -344,7 +345,7 @@ final class Game {
     }
 
     /** Starts the game, or brings back the running one. */
-    static JSONObject play(Context c) throws JSONException {
+    static JSONObject play(Context c, String sessionFile) throws JSONException {
         if (running(c)) {
             c.startActivity(new Intent(c, GameActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
             return new JSONObject().put("resumed", true);
@@ -355,9 +356,15 @@ final class Game {
         // A profile's first start: settings that fit this device instead of the game's (desktop) ones.
         tuneOptions(c, gameDir, false);
         File dir = horizonDir(c), logs = new File(dir, "logs");
-        String[] args = {"--resources", res.getPath(), "--game-dir", gameDir.getPath(), "--home", logs.getPath()};
-        // No --world: the game opens on its title screen, as on desktop Vesper. Without --session-file it plays
-        // offline.
+        List<String> argList = new ArrayList<>(Arrays.asList("--resources", res.getPath(), "--game-dir", gameDir.getPath(),
+                "--home", logs.getPath()));
+        // No --world: the game opens on its title screen, as on desktop Vesper. The signed-in account comes as a
+        // one-time session file (Launcher.play); without one it plays offline.
+        if (sessionFile != null) {
+            argList.add("--session-file");
+            argList.add(sessionFile);
+        }
+        String[] args = argList.toArray(new String[0]);
         List<String> env = new ArrayList<>();
         // The same as desktop Vesper: no "I'm playing" ping, no Horizon cosmetics, no Discord.
         env.add("HORIZON_TELEMETRY_URL=off");
@@ -392,7 +399,7 @@ final class Game {
                 .putExtra(GameActivity.EXTRA_GAME_DIR, gameDir.getPath())
                 .putExtra(GameActivity.EXTRA_CONTROLS, controlsSize(c));
         c.startActivity(intent);
-        return new JSONObject().put("online", false).put("graphics", api);
+        return new JSONObject().put("online", sessionFile != null).put("graphics", api);
     }
 
     /** A game this process started that hasn't been seen to end yet. */
