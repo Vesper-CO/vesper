@@ -106,6 +106,24 @@
 	.os-tabs{display:inline-flex;gap:6px;margin-top:20px;padding:5px;border-radius:14px;background:var(--glass);border:1px solid var(--line)}
 	.os-tabs button{font:inherit;font-size:14px;font-weight:650;color:var(--muted);background:none;border:0;padding:8px 16px;border-radius:10px;cursor:pointer}
 	.os-tabs button[aria-selected="true"]{background:var(--accent-soft);color:var(--accent)}
+	/* the phone guides: one step at a time, Continue for the next */
+	.guide{margin-top:18px;padding:30px;border-radius:22px;max-width:720px}
+	.guide[hidden],.guide-step[hidden]{display:none}
+	.guide-top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:18px}
+	.guide-count{color:var(--accent);font-weight:700;font-size:13px;letter-spacing:.6px;text-transform:uppercase}
+	.guide-dots{display:flex;gap:6px}
+	.guide-dots i{width:22px;height:5px;border-radius:99px;background:var(--line);transition:background .3s}
+	.guide-dots i.on{background:var(--accent)}
+	.guide-step h3{font-size:22px;font-weight:700;margin-bottom:8px}
+	.guide-step p{color:var(--muted);margin-bottom:10px}
+	.guide-step p b,.guide-step li b{color:var(--text)}
+	.guide-step ul{color:var(--muted);padding-left:20px;margin:0 0 10px}
+	.guide-step li{margin:4px 0}
+	.guide-step .tip{font-size:14px;padding:10px 14px;border-radius:12px;background:var(--accent-soft);color:var(--text)}
+	.guide-step .row-dl{display:flex;gap:10px;flex-wrap:wrap;margin:6px 0 12px}
+	.guide-nav{display:flex;justify-content:space-between;gap:10px;margin-top:22px}
+	.guide-nav [data-back][disabled]{visibility:hidden}
+	@media (max-width:600px){.guide{padding:22px 18px}.guide-dots i{width:12px}}
 	.chips{display:flex;gap:6px;flex-wrap:wrap}
 	.chip{padding:3px 11px;border-radius:99px;background:var(--glass2);color:var(--muted);font-size:13px;border:1px solid var(--line)}
 	.chip.accent{background:var(--accent-soft);color:var(--accent);border-color:transparent;font-weight:600}
@@ -232,7 +250,7 @@
 	.os-tabs button[aria-selected="true"]{background:none}
 	.os-pill{position:absolute;top:0;left:0;height:0;border-radius:10px;background:var(--accent-soft);box-shadow:inset 0 0 0 1px rgba(143,124,255,.3);
 	transition:transform .5s cubic-bezier(.34,1.4,.64,1),width .5s cubic-bezier(.34,1.4,.64,1)}
-	.steps.swap li{animation:step-in .45s cubic-bezier(.22,1,.36,1) backwards}
+	.steps.swap li,.guide-step.swap{animation:step-in .45s cubic-bezier(.22,1,.36,1) backwards}
 	@keyframes step-in{from{opacity:0;filter:blur(6px);transform:translateY(6px)}}
 	/* toast: in with a spring, out quicker, with a check that draws itself */
 	.toast{position:fixed;left:50%;bottom:26px;z-index:95;display:flex;gap:10px;align-items:center;padding:12px 18px;border-radius:14px;background:rgba(16,14,36,.92);color:#ecebf7;border:1px solid var(--line);
@@ -261,8 +279,9 @@
     <nav class="links" aria-label="Main">
       <a class="l" href="#features">Features</a>
       <a class="l" href="#rust">Vesper Rust</a>
-      <a class="l" href="#ios">iPhone</a>
+      <a class="l" href="#ios">iPhone &amp; Android</a>
       <a class="l" href="#install">Install</a>
+      <a class="l" href="#guide">Phone guide</a>
       <a class="l" href="#faq">FAQ</a>
       <a class="l" href="https://github.com/Vesper-CO/vesper">GitHub</a>
       <a class="btn discord" href="https://discord.gg/vDFRpQHCzp" target="_blank" rel="noopener" aria-label="Join the Vesper Discord" title="Discord"><svg class="dc" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.317 4.37a19.79 19.79 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.865-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.74 19.74 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028c.462-.63.874-1.295 1.226-1.994a.076.076 0 0 0-.041-.106 13.1 13.1 0 0 1-1.872-.892.077.077 0 0 1-.008-.128c.126-.094.252-.192.372-.291a.074.074 0 0 1 .078-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.009c.12.099.246.198.373.292a.077.077 0 0 1-.006.127 12.3 12.3 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.84 19.84 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.03zM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418z"/></svg></a>
@@ -275,16 +294,16 @@
   <div class="wrap">
     <section class="hero" style="padding-bottom:40px">
       <div>
-        <span class="eyebrow"><i></i> <span id="eyebrow-text">Now on iPhone and iPad</span></span>
+        <span class="eyebrow"><i></i> <span id="eyebrow-text">Now on Android</span></span>
         <h1>A lighter way to play Minecraft.</h1>
-        <p class="lead">Vesper is a small, fast launcher for Windows, macOS and Linux, and now an app for <a href="#ios">iPhone and iPad</a>. Manage instances, install mods from Modrinth in one click, launch Fabric, Quilt, Forge or NeoForge, or try <b>Vesper Rust</b>: Minecraft 26.3 running natively in Rust, with no Java at all.</p>
+        <p class="lead">Vesper is a small, fast launcher for Windows, macOS and Linux, and now an app for <a href="#ios">iPhone, iPad and Android</a>. Manage instances, install mods from Modrinth in one click, launch Fabric, Quilt, Forge or NeoForge, or try <b>Vesper Rust</b>: Minecraft 26.3 running natively in Rust, with no Java at all.</p>
         <div class="cta">
           <a class="btn primary big" id="dl" data-dl href="https://github.com/Vesper-CO/vesper/releases/latest/download/Vesper-Setup.exe" download>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 11l5 5 5-5M5 20h14"/></svg><span data-dl-label>Download for Windows</span></a>
           <a class="btn big more" href="#rust">See Vesper Rust<svg class="arrow" viewBox="0 0 16 16" aria-hidden="true"><path class="stem" d="M2 8h11"/><path d="M8.5 3.5L13 8l-4.5 4.5"/></svg></a>
         </div>
         <p class="meta" id="meta" data-dl-meta>Windows 10 or 11, 64-bit. No admin rights needed.</p>
-        <p class="meta alt" data-dl-alt>Also for <a href="https://github.com/Vesper-CO/vesper/releases/latest/download/Vesper-macOS.dmg">macOS</a>, Linux (<a href="https://github.com/Vesper-CO/vesper/releases/latest/download/Vesper-linux-x86_64.AppImage">AppImage</a>, <a href="https://github.com/Vesper-CO/vesper/releases/latest/download/Vesper-linux-amd64.deb">.deb</a>) and <a href="https://github.com/Vesper-CO/vesper/releases/latest">iPhone and iPad</a>.</p>
+        <p class="meta alt" data-dl-alt>Also for <a href="https://github.com/Vesper-CO/vesper/releases/latest/download/Vesper-macOS.dmg">macOS</a>, Linux (<a href="https://github.com/Vesper-CO/vesper/releases/latest/download/Vesper-linux-x86_64.AppImage">AppImage</a>, <a href="https://github.com/Vesper-CO/vesper/releases/latest/download/Vesper-linux-amd64.deb">.deb</a>), <a href="https://github.com/Vesper-CO/vesper/releases/latest">iPhone and iPad</a> and <a href="https://github.com/Vesper-CO/vesper/releases/latest">Android</a>.</p>
       </div>
 
       <div class="mock-stack" aria-hidden="true"><i class="layer l1"></i><i class="layer l2"></i>
@@ -351,8 +370,8 @@
     <section id="ios" class="rust glass reveal">
       <div class="kicker" style="color:#8f7cff">New · Vesper for iOS 1.0.5</div>
       <h2>Vesper on iPhone and iPad.</h2>
-      <p class="sub">The Vesper app for iPhone and iPad plays Bedrock packs and add-ons from CurseForge, and Minecraft: Java Edition 26.3 through Vesper Rust. Java Edition runs as normal app code: no JIT, no StikDebug and no VPN app. It is an unsigned .ipa that you install yourself with Sideloadly, AltStore or a similar tool.</p>
-      <div class="chips" style="margin-top:16px"><span class="chip rs">iOS 14+</span><span class="chip">iPhone · iPad</span><span class="chip">Java 26.3 · Bedrock packs</span><span class="chip">No JIT</span></div>
+      <p class="sub">The Vesper app for iPhone and iPad plays Bedrock packs and add-ons from CurseForge, and Minecraft: Java Edition 26.3 through Vesper Rust. Java Edition runs as normal app code: no JIT, no StikDebug and no VPN app. It is an unsigned .ipa that you install yourself with Sideloadly, AltStore or a similar tool. <b>Vesper for Android</b> does the same on 64-bit Android phones and tablets: an .apk you install straight from your browser. The <a href="#guide">phone guide</a> walks you through both.</p>
+      <div class="chips" style="margin-top:16px"><span class="chip rs">iOS 14+</span><span class="chip">iPhone · iPad · Android</span><span class="chip">Java 26.3 · Bedrock packs</span><span class="chip">No JIT</span></div>
 
       <div class="grid two">
         <div class="card"><div class="ico"><svg viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="3"/><path d="M11 18h2"/></svg></div><h3>Java Edition on your phone</h3>
@@ -373,6 +392,7 @@
         <button type="button" role="tab" data-os-tab="mac" aria-selected="false">macOS</button>
         <button type="button" role="tab" data-os-tab="linux" aria-selected="false">Linux</button>
         <button type="button" role="tab" data-os-tab="ios" aria-selected="false">iPhone &amp; iPad</button>
+        <button type="button" role="tab" data-os-tab="android" aria-selected="false">Android</button>
       </div>
       <ol class="steps" data-os-steps="windows">
         <li class="reveal"><span>Download <b>Vesper-Setup.exe</b> and run it, then click <b>Install</b>.</span></li>
@@ -395,16 +415,114 @@
         <li class="reveal"><span>Download <b>Vesper-<i>version</i>.ipa</b> (the button above, on your computer or your iPhone). It is unsigned, so you install it with a sideloading tool.</span></li>
         <li class="reveal"><span>With <b>Sideloadly</b> on Windows or macOS: connect your iPhone or iPad, drop the .ipa into Sideloadly and start it. AltStore, SideStore and similar tools work too.</span></li>
         <li class="reveal"><span>On the device, trust the app in <b>Settings › General › VPN &amp; Device Management</b>. On iOS 16 or newer, turn on <b>Settings › Privacy &amp; Security › Developer Mode</b> if iOS asks.</span></li>
-        <li class="reveal"><span>For Java Edition, open Vesper on your computer, play a Rust instance once, then use <b>Settings › iPhone › Send to iPhone</b> and <b>Get from computer</b> in the app. Bedrock packs need nothing else.</span></li>
+        <li class="reveal"><span>For Java Edition, open Vesper on your computer, play a Rust instance once, then use <b>Settings › iPhone › Send to iPhone</b> and <b>Get from computer</b> in the app. Bedrock packs need nothing else. The <a href="#guide">phone guide</a> has every step.</span></li>
+      </ol>
+      <ol class="steps" data-os-steps="android" hidden>
+        <li class="reveal"><span>On your phone, download <b>Vesper-<i>version</i>.apk</b>. It needs a 64-bit phone or tablet with Android 8 or newer.</span></li>
+        <li class="reveal"><span>Open the download. Android asks you to allow installs from your browser: tap <b>Settings</b>, turn on <b>Allow from this source</b>, go back and tap <b>Install</b>.</span></li>
+        <li class="reveal"><span>For Java Edition, open Vesper on your computer, play a Rust instance once, then use <b>Settings › iPhone › Send to iPhone</b> (it sends to Android too) and <b>Get from computer</b> in the app. Bedrock packs need nothing else. The <a href="#guide">phone guide</a> has every step.</span></li>
       </ol>
       <div class="note reveal"><b>You need to own Minecraft: Java Edition.</b> Vesper has no offline or cracked mode.</div>
+    </section>
+
+    <section id="guide">
+      <div class="reveal"><div class="kicker">Phone guide</div><h2>Java Edition on your phone, step by step.</h2>
+        <p class="sub">Your phone gets Minecraft’s game files from Vesper on your computer, so you set up both. Pick your phone and follow one step at a time.</p></div>
+      <div class="os-tabs reveal" role="tablist" aria-label="Your phone"><span class="os-pill" aria-hidden="true"></span>
+        <button type="button" role="tab" data-guide-tab="ios" aria-selected="true">iPhone &amp; iPad</button>
+        <button type="button" role="tab" data-guide-tab="android" aria-selected="false">Android</button>
+      </div>
+
+      <div class="guide glass reveal" data-guide="ios" aria-live="polite">
+        <div class="guide-top"><span class="guide-count" data-guide-count>Step 1 of 6</span><div class="guide-dots" data-guide-dots></div></div>
+        <div class="guide-step">
+          <h3>Download both versions of Vesper</h3>
+          <p>You need Vesper on your <b>computer</b> (Windows, macOS or Linux) and the <b>iPhone and iPad app</b>, a file called <b>Vesper-<i>version</i>.ipa</b>. Download the .ipa on your computer: that’s where you install it from.</p>
+          <div class="row-dl"><a class="btn primary" data-computer-link href="https://github.com/Vesper-CO/vesper/releases/latest">Vesper for computers</a><a class="btn" data-ipa-link href="https://github.com/Vesper-CO/vesper/releases/latest">iPhone &amp; iPad app (.ipa)</a></div>
+        </div>
+        <div class="guide-step" hidden>
+          <h3>Get Minecraft ready on your computer</h3>
+          <p>Install and open Vesper on your computer, then:</p>
+          <ul><li>Go to <b>Accounts</b> and sign in with the Microsoft account that owns Minecraft: Java Edition.</li>
+            <li>Create an instance with the <b>Rust</b> loader at <b>26.3</b> and press <b>Play</b> once. This prepares the game files your phone needs. You can close the game when it reaches the title screen.</li></ul>
+        </div>
+        <div class="guide-step" hidden>
+          <h3>Install the app on your iPhone or iPad</h3>
+          <p>The app isn’t on the App Store, so you install (sideload) the .ipa yourself. Any sideloading tool works: Sideloadly, eSign, KSign, AltStore or SideStore. <b>New to sideloading? Use Sideloadly</b>, free for Windows and macOS:</p>
+          <ul><li>Plug your iPhone or iPad into your computer and open Sideloadly.</li>
+            <li>Drag the .ipa into Sideloadly, enter your Apple ID and press <b>Start</b>.</li>
+            <li>On the device, open <b>Settings › General › VPN &amp; Device Management</b> and trust your Apple ID. On iOS 16 or newer, turn on <b>Settings › Privacy &amp; Security › Developer Mode</b> if iOS asks.</li></ul>
+          <p class="tip">With a free Apple ID the app stops opening after 7 days. Install it again with Sideloadly to renew it; your worlds stay.</p>
+        </div>
+        <div class="guide-step" hidden>
+          <h3>Sign in on your iPhone</h3>
+          <p>Open Vesper on your iPhone or iPad and sign in with the <b>same Microsoft account</b> you used on your computer.</p>
+        </div>
+        <div class="guide-step" hidden>
+          <h3>Send the game files to your phone</h3>
+          <p class="tip"><b>Your computer and your phone must be on the same Wi-Fi.</b></p>
+          <ul><li>On your <b>computer</b>, in Vesper, open <b>Settings › iPhone</b> and click <b>Send to iPhone</b>. It shows a code.</li>
+            <li>On your <b>iPhone</b>, in Vesper’s Java tab, tap <b>Get from computer</b>, pick your computer and type in the code. If iOS asks to find devices on your network, allow it.</li></ul>
+        </div>
+        <div class="guide-step" hidden>
+          <h3>Wait for the transfer, then play</h3>
+          <p>Keep Vesper open on both until the transfer finishes. It takes a few minutes. Then tap <b>Play</b>.</p>
+          <p>You can add mods too. Not many are made for phones yet, but some work.</p>
+          <p class="tip">That’s it. You only send the game files once; send them again after a big Minecraft update.</p>
+        </div>
+        <div class="guide-nav"><button type="button" class="btn" data-back disabled>Back</button><button type="button" class="btn primary" data-next>Continue</button></div>
+      </div>
+
+      <div class="guide glass reveal" data-guide="android" aria-live="polite" hidden>
+        <div class="guide-top"><span class="guide-count" data-guide-count>Step 1 of 6</span><div class="guide-dots" data-guide-dots></div></div>
+        <div class="guide-step">
+          <h3>Download both versions of Vesper</h3>
+          <p>You need Vesper on your <b>computer</b> (Windows, macOS or Linux) and the <b>Android app</b>, a file called <b>Vesper-<i>version</i>.apk</b>. Download the .apk on your phone: you install it right there.</p>
+          <div class="row-dl"><a class="btn primary" data-computer-link href="https://github.com/Vesper-CO/vesper/releases/latest">Vesper for computers</a><a class="btn" data-apk-link href="https://github.com/Vesper-CO/vesper/releases/latest">Android app (.apk)</a></div>
+          <p class="tip">It needs a 64-bit phone or tablet with Android 8 or newer. Most phones from the last few years are.</p>
+        </div>
+        <div class="guide-step" hidden>
+          <h3>Get Minecraft ready on your computer</h3>
+          <p>Install and open Vesper on your computer, then:</p>
+          <ul><li>Go to <b>Accounts</b> and sign in with the Microsoft account that owns Minecraft: Java Edition.</li>
+            <li>Create an instance with the <b>Rust</b> loader at <b>26.3</b> and press <b>Play</b> once. This prepares the game files your phone needs. You can close the game when it reaches the title screen.</li></ul>
+        </div>
+        <div class="guide-step" hidden>
+          <h3>Install the app on your phone</h3>
+          <p>No extra tools needed. On your phone:</p>
+          <ul><li>Open the downloaded <b>.apk</b> (from your browser’s downloads or the notification).</li>
+            <li>Android asks to allow installs from your browser: tap <b>Settings</b>, turn on <b>Allow from this source</b>, then go back.</li>
+            <li>Tap <b>Install</b>. If Play Protect warns about an unknown app, tap <b>More details › Install anyway</b>.</li></ul>
+        </div>
+        <div class="guide-step" hidden>
+          <h3>Open Vesper on your phone</h3>
+          <p>There’s no Microsoft sign-in on Android yet, so you skip that step: you play singleplayer worlds, and servers that allow offline players.</p>
+        </div>
+        <div class="guide-step" hidden>
+          <h3>Send the game files to your phone</h3>
+          <p class="tip"><b>Your computer and your phone must be on the same Wi-Fi.</b></p>
+          <ul><li>On your <b>computer</b>, in Vesper, open <b>Settings › iPhone</b> and click <b>Send to iPhone</b>. Don’t mind the name: it sends to Android too. It shows a code.</li>
+            <li>On your <b>phone</b>, in Vesper’s Java tab, tap <b>Get from computer</b>, pick your computer and type in the code.</li></ul>
+          <p>No Wi-Fi? Plug the phone into your computer instead and copy everything inside <b>%APPDATA%\Vesper\rust\prepared\<i>build</i></b> into <b>Android/data/xyz.playvesper.android/files/Horizon/resources</b> on the phone.</p>
+        </div>
+        <div class="guide-step" hidden>
+          <h3>Wait for the transfer, then play</h3>
+          <p>Keep Vesper open on both until the transfer finishes. It takes a few minutes. Then tap <b>Play</b>.</p>
+          <ul><li>Move with the stick on the left, and drag anywhere on the right to look around.</li>
+            <li>Hold on a block to break it, tap to use or place.</li>
+            <li>Mods aren’t in Vesper for Android yet.</li></ul>
+          <p class="tip">That’s it. You only send the game files once; send them again after a big Minecraft update.</p>
+        </div>
+        <div class="guide-nav"><button type="button" class="btn" data-back disabled>Back</button><button type="button" class="btn primary" data-next>Continue</button></div>
+      </div>
     </section>
 
     <section id="faq">
       <div class="reveal"><div class="kicker">Questions</div><h2>Good to know.</h2></div>
       <div class="faq">
-        <details class="reveal"><summary>Which systems does Vesper run on?</summary><p>Windows 10 and 11 (64-bit), macOS 11 or newer on Apple silicon and Intel, 64-bit Linux (an AppImage for any recent distribution, and a .deb), and iPhone and iPad with iOS 14 or newer. The download button picks the right one for the device you are on; the others are linked right under it.</p></details>
+        <details class="reveal"><summary>Which systems does Vesper run on?</summary><p>Windows 10 and 11 (64-bit), macOS 11 or newer on Apple silicon and Intel, 64-bit Linux (an AppImage for any recent distribution, and a .deb), iPhone and iPad with iOS 14 or newer, and 64-bit Android 8 or newer. The download button picks the right one for the device you are on; the others are linked right under it.</p></details>
         <details class="reveal"><summary>How do I install Vesper on my iPhone or iPad?</summary><p>Vesper for iOS is an unsigned .ipa, not an App Store app. Download it here, on your computer or on the device, and install it with Sideloadly, AltStore or a similar tool, which signs it with your own Apple ID. A free Apple ID’s signature lasts 7 days; reinstall, or let AltStore refresh it.</p></details>
+        <details class="reveal"><summary>How do I install Vesper on Android?</summary><p>Download the .apk on your phone and open it. Android asks once to allow installs from your browser; allow it and tap Install. It needs 64-bit Android 8 or newer. Java Edition’s game files come from Vesper on your computer, as on iPhone: the <a href="#guide">phone guide</a> has every step.</p></details>
         <details class="reveal"><summary>Does Vesper Rust replace the normal launcher?</summary><p>No. Java instances and Rust instances live side by side in the same launcher. Pick Rust only for the instances you want to run without Java.</p></details>
         <details class="reveal"><summary>Can I use my Fabric or Forge mods in Rust?</summary><p>No. Those are Java mods, and a Rust game cannot run Java code. Rust instances use mods from Horizon’s library, plus resource packs and shaders from Modrinth.</p></details>
         <details class="reveal"><summary>Is Vesper Rust made by Mojang?</summary><p>No. Vesper is unofficial and is not approved by or associated with Mojang or Microsoft. The Rust client is built from the open-source Horizon project, under its MIT licence.</p></details>
@@ -565,31 +683,43 @@ if ('IntersectionObserver' in window) {
     linux: { name: 'Linux', file: 'Vesper-linux-x86_64.AppImage', meta: '64-bit Linux, any recent distribution.' },
     // The iOS app's file carries its own version (Vesper-1.0.5.ipa): its link comes from the release, below.
     ios: { name: 'iPhone & iPad', file: null, meta: 'iOS 14 or newer. Unsigned: install it with Sideloadly or AltStore.' },
+    // So does the Android app's (Vesper-1.0.5.apk).
+    android: { name: 'Android', file: null, meta: '64-bit Android 8 or newer. Allow installing from your browser when asked.' },
   };
-  let ipa = `${REL}/latest`; // the .ipa's own link once the release is read
+  let ipa = `${REL}/latest`, apk = `${REL}/latest`; // the phone apps' own links once the release is read
   const ua = navigator.userAgent || '';
   const plat = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || '';
   const apple = /iPhone|iPad|iPod/i.test(ua) || (/Mac/i.test(plat) && navigator.maxTouchPoints > 1);
-  const os = apple ? 'ios' : /Android/i.test(ua) ? null : /Win/i.test(plat) || /Windows/i.test(ua) ? 'windows' : /Mac/i.test(plat) || /Mac OS X/i.test(ua) ? 'mac' : /Linux|X11|CrOS/i.test(plat + ' ' + ua) ? 'linux' : null;
+  const os = apple ? 'ios' : /Android/i.test(ua) ? 'android' : /Win/i.test(plat) || /Windows/i.test(ua) ? 'windows' : /Mac/i.test(plat) || /Mac OS X/i.test(ua) ? 'mac' : /Linux|X11|CrOS/i.test(plat + ' ' + ua) ? 'linux' : null;
   const linux = `Linux (<a href="${DL}Vesper-linux-x86_64.AppImage">AppImage</a>, <a href="${DL}Vesper-linux-amd64.deb">.deb</a>)`;
   const win = `<a href="${DL}Vesper-Setup.exe">Windows</a>`, mac = `<a href="${DL}Vesper-macOS.dmg">macOS</a>`;
   const all = ` · <a href="${REL}">All versions</a>`;
-  const phoneLink = () => `<a href="${ipa}">iPhone and iPad</a> (.ipa, for Sideloadly or AltStore)`;
+  const phoneLink = () => `<a href="${ipa}">iPhone and iPad</a> (.ipa, for Sideloadly or AltStore) and <a href="${apk}">Android</a> (.apk)`;
   const links = (current) => ({
-    windows: `Also for ${mac}, ${linux} and ${phoneLink()}.`,
-    mac: `Also for ${win}, ${linux} and ${phoneLink()}.`,
-    linux: `On Debian, Ubuntu or Mint: the <a href="${DL}Vesper-linux-amd64.deb">.deb</a>. Also for ${win}, ${mac} and ${phoneLink()}.`,
-    ios: `Install it with Sideloadly or AltStore. Vesper for computers: ${win}, ${mac} and ${linux}.`,
-  }[current] || `For ${win}, ${mac}, ${linux} and ${phoneLink()}.`) + all;
+    windows: `Also for ${mac}, ${linux}, ${phoneLink()}.`,
+    mac: `Also for ${win}, ${linux}, ${phoneLink()}.`,
+    linux: `On Debian, Ubuntu or Mint: the <a href="${DL}Vesper-linux-amd64.deb">.deb</a>. Also for ${win}, ${mac}, ${phoneLink()}.`,
+    ios: `Install it with Sideloadly or AltStore (see the <a href="#guide">phone guide</a>). Vesper for computers: ${win}, ${mac} and ${linux}.`,
+    android: `Open it from your downloads to install it (see the <a href="#guide">phone guide</a>). Vesper for computers: ${win}, ${mac} and ${linux}.`,
+  }[current] || `For ${win}, ${mac}, ${linux}, ${phoneLink()}.`) + all;
+  const phoneFile = (b) => b === builds.ios ? ipa : b === builds.android ? apk : `${REL}/latest`;
   const set = (b, version, size) => {
     document.querySelectorAll('[data-dl]').forEach((a) => {
-      const href = b && (b.file ? DL + b.file : ipa !== `${REL}/latest` ? ipa : null);
+      const href = b && (b.file ? DL + b.file : phoneFile(b) !== `${REL}/latest` ? phoneFile(b) : null);
       if (href) { a.href = href; a.setAttribute('download', ''); } else { a.href = REL + '/latest'; a.removeAttribute('download'); }
     });
     document.querySelectorAll('[data-dl-label]').forEach((el) => { el.textContent = b ? `Download for ${b.name}` : 'Download Vesper'; });
-    const meta = b ? (version ? `Version ${version}, ${size} MB. ${b.meta}` : b.meta) : 'Vesper runs on Windows, macOS and Linux computers, and on iPhone and iPad.';
+    const meta = b ? (version ? `Version ${version}, ${size} MB. ${b.meta}` : b.meta) : 'Vesper runs on Windows, macOS and Linux computers, and on iPhone, iPad and Android.';
     document.querySelectorAll('[data-dl-meta]').forEach((el) => { el.textContent = meta; });
     document.querySelectorAll('[data-dl-alt]').forEach((el) => { el.innerHTML = links(os); });
+    // The phone guide's buttons: the phone apps, and Vesper for this computer (or the releases page from a phone).
+    document.querySelectorAll('[data-ipa-link]').forEach((a) => { a.href = ipa; });
+    document.querySelectorAll('[data-apk-link]').forEach((a) => { a.href = apk; });
+    const computer = os && builds[os].file;
+    document.querySelectorAll('[data-computer-link]').forEach((a) => {
+      a.href = computer ? DL + computer : REL + '/latest';
+      a.textContent = computer ? `Vesper for ${builds[os].name}` : 'Vesper for computers';
+    });
   };
   set(os && builds[os]);
 
@@ -601,17 +731,46 @@ if ('IntersectionObserver' in window) {
   document.querySelectorAll('[data-os-tab]').forEach((t) => t.addEventListener('click', () => show(t.dataset.osTab)));
   if (os) show(os);
 
+  // The phone guides: one step at a time. Continue shows the next, Back the one before; the last starts over.
+  document.querySelectorAll('[data-guide]').forEach((g) => {
+    const steps = [...g.querySelectorAll('.guide-step')], dots = g.querySelector('[data-guide-dots]');
+    const count = g.querySelector('[data-guide-count]'), back = g.querySelector('[data-back]'), next = g.querySelector('[data-next]');
+    dots.innerHTML = steps.map(() => '<i></i>').join('');
+    let at = 0;
+    const go = (n, scroll) => {
+      at = n;
+      steps.forEach((st, i) => { st.hidden = i !== at; });
+      steps[at].classList.remove('swap'); void steps[at].offsetWidth; steps[at].classList.add('swap');
+      [...dots.children].forEach((d, i) => d.classList.toggle('on', i <= at));
+      count.textContent = `Step ${at + 1} of ${steps.length}`;
+      back.disabled = at === 0;
+      next.textContent = at === steps.length - 1 ? 'Start over' : 'Continue';
+      if (scroll && g.getBoundingClientRect().top < 70) g.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    };
+    next.addEventListener('click', () => go(at === steps.length - 1 ? 0 : at + 1, true));
+    back.addEventListener('click', () => go(Math.max(0, at - 1), true));
+    go(0);
+  });
+  const guideFor = (which) => {
+    document.querySelectorAll('[data-guide-tab]').forEach((t) => t.setAttribute('aria-selected', String(t.dataset.guideTab === which)));
+    document.querySelectorAll('[data-guide]').forEach((g) => { g.hidden = g.dataset.guide !== which; g.classList.add('in'); });
+  };
+  document.querySelectorAll('[data-guide-tab]').forEach((t) => t.addEventListener('click', () => guideFor(t.dataset.guideTab)));
+  if (os === 'android') guideFor('android');
+
   // Version and size from the newest release. A build missing from it (one system's build failed) sends that
   // system to the releases page instead of a broken link.
   fetch('https://api.github.com/repos/Vesper-CO/vesper/releases/latest').then((r) => r.ok ? r.json() : null).then((rel) => {
     if (!rel) return;
     const app = (rel.assets || []).find((a) => /^Vesper-.*\.ipa$/.test(a.name));
+    const droid = (rel.assets || []).find((a) => /^Vesper-.*\.apk$/.test(a.name));
     if (app) ipa = app.browser_download_url;
+    if (droid) apk = droid.browser_download_url;
     if (!os) { set(null); return; }
-    const asset = os === 'ios' ? app : (rel.assets || []).find((a) => a.name === builds[os].file);
-    if (!asset) { set(os === 'ios' ? builds.ios : null); return; }
-    // The iOS app has its own version, in its file name.
-    const version = os === 'ios' ? asset.name.replace(/^Vesper-|\.ipa$/g, '') : rel.tag_name.replace(/^v/, '');
+    const asset = os === 'ios' ? app : os === 'android' ? droid : (rel.assets || []).find((a) => a.name === builds[os].file);
+    if (!asset) { set(os === 'ios' || os === 'android' ? builds[os] : null); return; }
+    // The phone apps have their own versions, in their file names.
+    const version = os === 'ios' || os === 'android' ? asset.name.replace(/^Vesper-|\.(ipa|apk)$/g, '') : rel.tag_name.replace(/^v/, '');
     set(builds[os], version, (asset.size / 1048576).toFixed(1));
   }).catch(() => { /* keep the direct link */ });
 })();
@@ -666,7 +825,7 @@ if ('IntersectionObserver' in window) {
   };
 
   // the eyebrow rotates through what is new, with a soft blur between lines
-  const lines = ['Now on iPhone and iPad', 'Now with Minecraft in Rust', 'Now on Windows, macOS and Linux', 'Mods from Modrinth in one click', 'Free, and light on memory'];
+  const lines = ['Now on Android', 'Now on iPhone and iPad', 'Now with Minecraft in Rust', 'Now on Windows, macOS and Linux', 'Mods from Modrinth in one click', 'Free, and light on memory'];
   const eb = document.getElementById('eyebrow-text');
   if (eb && !reduced) { let i = 0; setInterval(() => { if (!document.hidden) swapText(eb, lines[i = (i + 1) % lines.length]); }, 3600); }
 
@@ -698,16 +857,17 @@ if ('IntersectionObserver' in window) {
   setTimeout(() => metas.forEach((m) => m.classList.remove('shimmer-text')), 6000);
 
   // install-step tabs: the pill slides and stretches to the chosen system, and the steps swap with a soft blur
-  const tabs = document.querySelector('.os-tabs'), pill = tabs?.querySelector('.os-pill');
-  const place = () => {
-    const on = tabs.querySelector('[aria-selected="true"]'); if (!on) return;
-    pill.style.width = on.offsetWidth + 'px'; pill.style.height = on.offsetHeight + 'px'; pill.style.transform = `translate(${on.offsetLeft}px,${on.offsetTop}px)`;
-  };
-  if (tabs && pill) {
+  // (the phone guide's tabs too)
+  document.querySelectorAll('.os-tabs').forEach((tabs) => {
+    const pill = tabs.querySelector('.os-pill'); if (!pill) return;
+    const place = () => {
+      const on = tabs.querySelector('[aria-selected="true"]'); if (!on) return;
+      pill.style.width = on.offsetWidth + 'px'; pill.style.height = on.offsetHeight + 'px'; pill.style.transform = `translate(${on.offsetLeft}px,${on.offsetTop}px)`;
+    };
     new MutationObserver(() => { place(); document.querySelectorAll('[data-os-steps]:not([hidden])').forEach((ol) => { ol.classList.remove('swap'); void ol.offsetWidth; ol.classList.add('swap'); }); })
       .observe(tabs, { attributes: true, subtree: true, attributeFilter: ['aria-selected'] });
     addEventListener('resize', place); place(); setTimeout(place, 700);
-  }
+  });
 })();
 </script>
 </body>
