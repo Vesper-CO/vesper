@@ -1,0 +1,300 @@
+"""Readies a Horizon checkout for Vesper for Android's build. Run it from the checkout:
+
+    python3 prepare.py WINIT_SRC
+
+WINIT_SRC is winit 0.30.13 from cargo's registry (after `cargo fetch`). The script
+1. keeps Horizon's desktop-only code off Android (hidapi, the launcher's holder),
+2. hands the game its command line (an app's library has none) and tells the touch controls
+   what the crosshair is on,
+3. copies winit into third_party/winit with Vesper's Android changes and patches the workspace to it,
+4. adds Vesper's crates (vesper-horizon-android, the .so the app loads, and vesper-android-glue).
+Each step is skipped when the checkout already has it. The iOS build has its own prepare.py
+(ios/horizon); the two don't share a checkout.
+"""
+import os
+import re
+import shutil
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def edit(path, fn):
+    s = open(path, encoding='utf-8').read()
+    t = fn(s)
+    if t == s:
+        print('unchanged:', path)
+        return
+    open(path, 'w', encoding='utf-8', newline='\n').write(t)
+    print('edited:', path)
+
+
+def rep(s, a, b):
+    """Replace a with b once; fine if b is already there."""
+    if a not in s:
+        assert b in s, 'not found: ' + a[:100]
+        return s
+    return s.replace(a, b, 1)
+
+
+# ---------- 1. Horizon's desktop-only code ----------
+
+# horizon-dualsense: hidapi's build script takes aarch64-linux-android for Linux and wants libudev.
+# Horizon keeps hidapi off iOS; Android goes the same way (no DualSense over USB HID on a phone).
+def no_hid(s):
+    if 'target_os = "android"' in s:
+        return s
+    return s.replace('target_os = "ios"', 'any(target_os = "ios", target_os = "android")')
+
+
+for root, _, files in os.walk('crates/horizon-dualsense'):
+    for f in files:
+        if f.endswith(('.rs', '.toml')):
+            p = os.path.join(root, f)
+            if 'target_os = "ios"' in open(p, encoding='utf-8').read():
+                edit(p, no_hid)
+
+# The launcher's holder exists only on desktops (Linux, macOS, Windows). Older Horizon enters and
+# acquires it on every OS; newer Horizon does it only on the desktops, as here.
+DESKTOP = '#[cfg(any(target_os = "linux", target_os = "macos", windows))]'
+
+
+def entry(s):
+    s = rep(s, '    horizon_mod_package::holder::enter();\n',
+            '    ' + DESKTOP + '\n    horizon_mod_package::holder::enter();\n')
+    s = rep(s, '    let capture = horizon_mod_package::holder::acquire(&launch);\n',
+            '    ' + DESKTOP + '\n    let capture = horizon_mod_package::holder::acquire(&launch);\n'
+            '    #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]\n    let capture = None;\n')
+    # An Android app's library has no command line (Rust's std reads it only in an executable's
+    # main): Vesper's app hands the game its arguments (vesper-android-glue).
+    s = rep(s, '        command.args(std::env::args_os().skip(1));\n',
+            '        #[cfg(not(target_os = "android"))]\n'
+            '        command.args(std::env::args_os().skip(1));\n'
+            '        // Vesper: the arguments Vesper\'s app gave the game.\n'
+            '        #[cfg(target_os = "android")]\n'
+            '        command.args(vesper_android_glue::args());\n')
+    return s
+
+
+def game_lib(s):
+    return rep(s, '    let startup = horizon_client::entry::prepare();\n    std::hint::black_box(&horizon_mod_package::holder::CAPABILITY);\n',
+               '    let startup = horizon_client::entry::prepare();\n    ' + DESKTOP + '\n    std::hint::black_box(&horizon_mod_package::holder::CAPABILITY);\n')
+
+
+edit('crates/horizon-client/src/entry.rs', entry)
+edit('crates/horizon-game/src/lib.rs', game_lib)
+
+HOLDER = 'all(feature = "runtime-process", any(target_os = "linux", target_os = "macos", windows))'
+
+
+def leases(s):
+    a = '    let units = crate::holder::lease_paths(executable, selection, data, directory)?;\n'
+    if a not in s or 'Vesper: no holder' in s:
+        return s
+    return s.replace(a, '    #[cfg(not(' + HOLDER + '))]\n'
+                        '    let units: Vec<(std::path::PathBuf, ())> = {\n'
+                        '        // Vesper: no holder off the desktops, so nothing to lease.\n'
+                        '        let _ = (executable, selection, data, directory);\n'
+                        '        Vec::new()\n'
+                        '    };\n'
+                        '    #[cfg(' + HOLDER + ')]\n' + a, 1)
+
+
+if os.path.exists('crates/horizon-mod-package/src/runtime_leases.rs'):
+    edit('crates/horizon-mod-package/src/runtime_leases.rs', leases)
+
+
+# ---------- 2. What the crosshair is on, for the touch controls ----------
+# A tap attacks a mob and uses or places on a block, as on phone Minecraft (the same as iOS).
+edit('crates/horizon-client/src/game/runtime/client_tick_steps.rs', lambda s: rep(s, '''                self.tick_fov();
+            }
+            self.tick_win_screen()?;
+''', '''                self.tick_fov();
+            }
+            // Vesper: what the crosshair is on, for the touch controls.
+            #[cfg(target_os = "android")]
+            vesper_android_glue::set_target(match self.crosshair_target() {
+                Some(mod_api::CrosshairTarget::Entity { .. }) => vesper_android_glue::ENTITY,
+                Some(_) => vesper_android_glue::BLOCK,
+                None => vesper_android_glue::NOTHING,
+            });
+            self.tick_win_screen()?;
+'''))
+edit('crates/horizon-client/Cargo.toml', lambda s: s if 'vesper-android-glue' in s else rep(
+    s, "[target.'cfg(target_os = \"android\")'.dependencies]\n",
+    "[target.'cfg(target_os = \"android\")'.dependencies]\n"
+    "vesper-android-glue = { path = \"../vesper-android-glue\" }\n"))
+
+
+# ---------- 3. winit, with the on-screen controls' input ----------
+def vendor_winit(src):
+    dst = 'third_party/winit'
+    if os.path.exists(dst):
+        shutil.rmtree(dst)
+    shutil.copytree(src, dst)
+    android = dst + '/src/platform_impl/android'
+
+    def event_loop(s):
+        # Horizon makes its event loops with EventLoop::new(), which on Android needs the app that
+        # android_main was given: vesper::set_app keeps it for them.
+        s = rep(s, '''        let android_app = attributes.android_app.as_ref().expect(''',
+                '''        // Vesper: the app android_main was given, when the caller names none.
+        let vesper_app = attributes.android_app.clone().or_else(vesper::app);
+        let android_app = vesper_app.as_ref().expect(''')
+        # The controls' input, handed to the game with the loop's own events.
+        s = rep(s, '''        // Empty the user event buffer
+        {
+            while let Ok(event) = self.user_events_receiver.try_recv() {
+                callback(crate::event::Event::UserEvent(event), self.window_target());
+            }
+        }
+''', '''        // Empty the user event buffer
+        {
+            while let Ok(event) = self.user_events_receiver.try_recv() {
+                callback(crate::event::Event::UserEvent(event), self.window_target());
+            }
+        }
+
+        // Vesper: what the on-screen controls sent.
+        for out in vesper::take() {
+            let event = match out {
+                vesper::Out::Window(e) => {
+                    event::Event::WindowEvent { window_id: window::WindowId(WindowId), event: e }
+                },
+                vesper::Out::Device(e) => event::Event::DeviceEvent {
+                    device_id: event::DeviceId(DeviceId::dummy()),
+                    event: e,
+                },
+            };
+            callback(event, self.window_target());
+        }
+''')
+        # A wake for the controls' input is a real one, and with input waiting the loop doesn't sleep.
+        s = rep(s, '''            if self.running && (self.pending_redraw || self.user_events_receiver.has_incoming()) {''',
+                '''            if self.running
+                && (self.pending_redraw
+                    || self.user_events_receiver.has_incoming()
+                    || vesper::pending())
+            {''')
+        s = rep(s, '''                    if !self.running
+                        || (!self.pending_redraw && !self.user_events_receiver.has_incoming())
+                    {''', '''                    if !self.running
+                        || (!self.pending_redraw
+                            && !self.user_events_receiver.has_incoming()
+                            && !vesper::pending())
+                    {''')
+        # The pointer "captures" (Horizon reads mouse look only while it is), and warps are
+        # accepted and ignored: the touch controls are the pointer.
+        s = rep(s, '''    pub fn set_cursor_position(&self, _: Position) -> Result<(), error::ExternalError> {
+        Err(error::ExternalError::NotSupported(error::NotSupportedError::new()))
+    }
+
+    pub fn set_cursor_grab(&self, _: CursorGrabMode) -> Result<(), error::ExternalError> {
+        Err(error::ExternalError::NotSupported(error::NotSupportedError::new()))
+    }''', '''    pub fn set_cursor_position(&self, _: Position) -> Result<(), error::ExternalError> {
+        Ok(()) // Vesper: no pointer to move
+    }
+
+    pub fn set_cursor_grab(&self, mode: CursorGrabMode) -> Result<(), error::ExternalError> {
+        // Vesper: the touch controls are the captured pointer; they read whether it is.
+        vesper::set_captured(!matches!(mode, CursorGrabMode::None));
+        Ok(())
+    }''')
+        # Text: the controls show their own text field and keyboard while the game has a text box
+        # focused (NativeActivity's soft input reaches few keyboards), so winit only records it.
+        s = rep(s, '''    pub fn set_ime_cursor_area(&self, _position: Position, _size: Size) {}
+
+    pub fn set_ime_allowed(&self, allowed: bool) {
+        if allowed {
+            self.app.show_soft_input(true);
+        } else {
+            self.app.hide_soft_input(true);
+        }
+    }''', '''    pub fn set_ime_cursor_area(&self, position: Position, size: Size) {
+        // Vesper: where the focused text box is, for the on-screen controls.
+        let scale = self.scale_factor();
+        let p = position.to_physical::<f64>(scale);
+        let s = size.to_physical::<f64>(scale);
+        vesper::set_ime_area(p.x, p.y, s.width, s.height);
+    }
+
+    pub fn set_ime_allowed(&self, allowed: bool) {
+        // Vesper: the on-screen controls bring up their own keyboard.
+        vesper::set_ime_allowed(allowed);
+    }''')
+        if 'pub mod vesper;' not in s:
+            s = rep(s, 'mod keycodes;\n', 'mod keycodes;\n// Vesper: the on-screen controls\' input (vesper.rs).\npub mod vesper;\n')
+        if 'physicalkey_to_scancode' not in s:
+            s += '''
+// Vesper: Android reports no scan codes that Horizon could use.
+pub(crate) fn physicalkey_to_scancode(_key: crate::keyboard::PhysicalKey) -> Option<u32> {
+    None
+}
+
+pub(crate) fn scancode_to_physicalkey(_scancode: u32) -> crate::keyboard::PhysicalKey {
+    crate::keyboard::PhysicalKey::Unidentified(crate::keyboard::NativeKeyCode::Unidentified)
+}
+'''
+        return s
+
+    edit(android + '/mod.rs', event_loop)
+    shutil.copyfile(os.path.join(HERE, 'winit-vesper.rs'), android + '/vesper.rs')
+    edit(dst + '/src/platform/android.rs', lambda s: s if 'platform_impl::vesper' in s else
+         s + '\n/// Vesper: input from the app\'s on-screen controls.\n#[cfg(android_platform)]\npub use crate::platform_impl::vesper;\n')
+
+    # Horizon uses the unmodified key and scan codes, which winit has only on desktops.
+    # Android: the unmodified key is the logical key, and there are no scan codes.
+    def platform_mod(s):
+        s = rep(s, '    orbital_platform,\n    docsrs\n))]\npub mod modifier_supplement;',
+                '    orbital_platform,\n    android_platform,\n    docsrs\n))]\npub mod modifier_supplement;')
+        s = rep(s, '#[cfg(any(windows_platform, macos_platform, x11_platform, wayland_platform, docsrs))]\npub mod scancode;',
+                '#[cfg(any(windows_platform, macos_platform, x11_platform, wayland_platform, android_platform, docsrs))]\npub mod scancode;')
+        return s
+
+    edit(dst + '/src/platform/mod.rs', platform_mod)
+
+    def modifier_supplement(s):
+        s = rep(s, '''    fn text_with_all_modifiers(&self) -> Option<&str> {
+        self.platform_specific.text_with_all_modifiers.as_ref().map(|s| s.as_str())
+    }''', '''    fn text_with_all_modifiers(&self) -> Option<&str> {
+        #[cfg(target_os = "android")]
+        return self.text.as_ref().map(|s| s.as_str());
+        #[cfg(not(target_os = "android"))]
+        self.platform_specific.text_with_all_modifiers.as_ref().map(|s| s.as_str())
+    }''')
+        s = rep(s, '''    fn key_without_modifiers(&self) -> Key {
+        self.platform_specific.key_without_modifiers.clone()
+    }''', '''    fn key_without_modifiers(&self) -> Key {
+        #[cfg(target_os = "android")]
+        return self.logical_key.clone();
+        #[cfg(not(target_os = "android"))]
+        self.platform_specific.key_without_modifiers.clone()
+    }''')
+        return s
+
+    edit(dst + '/src/platform/modifier_supplement.rs', modifier_supplement)
+
+
+vendor_winit(sys.argv[1])
+
+
+def workspace(s):
+    if 'third_party/winit' not in s:
+        s = rep(s, '[patch.crates-io]\n',
+                '[patch.crates-io]\n# Vesper: winit with the on-screen controls\' input (Android).\n'
+                'winit = { path = "third_party/winit" }\n')
+        s = rep(s, '[workspace]\nexclude = [', '[workspace]\nexclude = ["third_party/winit", ')
+    if 'crates/vesper-horizon-android' not in s:
+        s = rep(s, 'members = [\n', 'members = [\n    "crates/vesper-horizon-android",\n    "crates/vesper-android-glue",\n')
+    return s
+
+
+edit('Cargo.toml', workspace)
+
+# ---------- 4. Vesper's crates ----------
+for name in ('vesper-horizon-android', 'vesper-android-glue'):
+    dst = 'crates/' + name
+    if os.path.exists(dst):
+        shutil.rmtree(dst)
+    shutil.copytree(os.path.join(HERE, name), dst)
+    print('copied:', dst)

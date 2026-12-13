@@ -1,0 +1,293 @@
+//! Vesper for Android's entry into Horizon: `libvesper_horizon.so`.
+//!
+//! The app's game activity (android/app, GameActivity.java) is an `android.app.NativeActivity` in
+//! a process of its own. Before the activity starts, `Horizon.prepare` (below) takes the game's
+//! arguments and environment and sends its output to a log file. NativeActivity then starts
+//! `android_main` on a thread of android-activity's, where winit's event loop must run. Horizon
+//! wants a 136 MiB stack on the thread that runs the game, so that thread moves onto a stack
+//! mapped here first, with a guard page below it (the same as Vesper for iOS).
+//!
+//! The rest are the touch controls' calls (Controls.java), on Android's UI thread: winit's
+//! `vesper` module (prepare.py) queues their input for the game's loop.
+
+use std::ffi::{OsString, c_void};
+
+use jni::JNIEnv;
+use jni::objects::{JClass, JDoubleArray, JObjectArray, JString};
+use jni::sys::{JNI_FALSE, JNI_TRUE, jboolean, jdouble, jfloat, jint};
+use winit::event::MouseButton;
+use winit::keyboard::KeyCode;
+use winit::platform::android::activity::AndroidApp;
+use winit::platform::android::vesper as input;
+
+/// The marker Horizon finds in the binary that runs the game (horizon-game's `main.rs` keeps it).
+#[used]
+static GAME_IDENTITY: [u8; horizon_game::GAME_IDENTITY.len()] = horizon_game::GAME_IDENTITY;
+
+const STACK_BYTES: usize =
+    horizon_guest_stack::GUEST_STACK_BYTES + 2 * horizon_guest_stack::HOST_HEADROOM;
+
+/// android-activity calls this on its own thread once the activity is created.
+#[unsafe(no_mangle)]
+fn android_main(app: AndroidApp) {
+    input::set_app(app);
+    let code = run_on_game_stack();
+    eprintln!("Vesper: Horizon ended ({code})");
+    // android-activity finishes the activity when this returns; the app ends the game's process.
+}
+
+extern "C" fn run_game(_: *mut c_void) {
+    // A panic must not unwind out through the stack switch below.
+    let ended = std::panic::catch_unwind(|| {
+        std::hint::black_box(&GAME_IDENTITY);
+        horizon_game::main();
+    });
+    if ended.is_err() {
+        eprintln!("Horizon: the game panicked");
+        std::process::abort();
+    }
+}
+
+/// Runs the game on a stack of Horizon's size. Returns 1 if it could not start, 0 when it ended.
+fn run_on_game_stack() -> i32 {
+    // SAFETY: sysconf has no preconditions.
+    let page = unsafe { libc::sysconf(libc::_SC_PAGESIZE) }.max(16384) as usize;
+    let size = STACK_BYTES + page;
+    // SAFETY: a fresh anonymous private mapping; nothing else refers to it.
+    let base = unsafe {
+        libc::mmap(
+            std::ptr::null_mut(),
+            size,
+            libc::PROT_READ | libc::PROT_WRITE,
+            libc::MAP_PRIVATE | libc::MAP_ANONYMOUS,
+            -1,
+            0,
+        )
+    };
+    if base == libc::MAP_FAILED {
+        eprintln!("Horizon: could not map the game's stack");
+        return 1;
+    }
+    // SAFETY: the lowest page of the mapping above becomes the guard.
+    if unsafe { libc::mprotect(base, page, libc::PROT_NONE) } != 0 {
+        eprintln!("Horizon: could not guard the game's stack");
+        return 1;
+    }
+    let top = (base as usize + size) & !15;
+    // SAFETY: switches sp to the top of the mapping (16-byte aligned, AAPCS64), calls run_game
+    // there with x0 = null, and puts sp back from x20, which the callee preserves. The mapping
+    // is never unmapped: the game may keep pointers into its stack until the process ends.
+    unsafe {
+        std::arch::asm!(
+            "mov x20, sp",
+            "mov sp, {top}",
+            "blr {f}",
+            "mov sp, x20",
+            top = in(reg) top,
+            f = in(reg) run_game as extern "C" fn(*mut c_void),
+            in("x0") std::ptr::null_mut::<c_void>(),
+            out("x20") _,
+            clobber_abi("C"),
+        );
+    }
+    0
+}
+
+// ---------- xyz.playvesper.android.Horizon ----------
+
+fn strings(env: &mut JNIEnv, array: &JObjectArray) -> Vec<String> {
+    let n = env.get_array_length(array).unwrap_or(0);
+    let mut out = Vec::with_capacity(n.max(0) as usize);
+    for i in 0..n {
+        let Ok(item) = env.get_object_array_element(array, i) else { continue };
+        let s = JString::from(item);
+        if let Ok(v) = env.get_string(&s) {
+            out.push(String::from(v));
+        }
+    }
+    out
+}
+
+/// Before the game activity starts: the game's arguments (without a program name), its
+/// environment as NAME=value strings, and the file its output goes to.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_xyz_playvesper_android_Horizon_prepare<'l>(
+    mut env: JNIEnv<'l>,
+    _class: JClass<'l>,
+    args: JObjectArray<'l>,
+    vars: JObjectArray<'l>,
+    log: JString<'l>,
+) {
+    if let Ok(log) = env.get_string(&log).map(String::from) {
+        if let Ok(path) = std::ffi::CString::new(log) {
+            // SAFETY: a NUL-terminated path; the descriptors are this process's.
+            unsafe {
+                let fd = libc::open(path.as_ptr(), libc::O_WRONLY | libc::O_CREAT | libc::O_TRUNC, 0o644);
+                if fd >= 0 {
+                    libc::dup2(fd, 1);
+                    libc::dup2(fd, 2);
+                    libc::close(fd);
+                }
+            }
+        }
+    }
+    for var in strings(&mut env, &vars) {
+        if let Some((name, value)) = var.split_once('=') {
+            // SAFETY: the game hasn't started: no other thread of this library reads the
+            // environment yet.
+            unsafe { std::env::set_var(name, value) };
+        }
+    }
+    let args = strings(&mut env, &args);
+    eprintln!("Vesper: starting Horizon: {}", args.join(" "));
+    vesper_android_glue::set_args(args.into_iter().map(OsString::from).collect());
+}
+
+/// The keys the controls press, by index; Controls.java's K_ constants have the same order.
+const KEYS: [KeyCode; 27] = [
+    KeyCode::KeyW,
+    KeyCode::KeyA,
+    KeyCode::KeyS,
+    KeyCode::KeyD,
+    KeyCode::Space,
+    KeyCode::ShiftLeft,
+    KeyCode::ControlLeft,
+    KeyCode::KeyE,
+    KeyCode::KeyQ,
+    KeyCode::Escape,
+    KeyCode::Digit1,
+    KeyCode::Digit2,
+    KeyCode::Digit3,
+    KeyCode::Digit4,
+    KeyCode::Digit5,
+    KeyCode::Digit6,
+    KeyCode::Digit7,
+    KeyCode::Digit8,
+    KeyCode::Digit9,
+    KeyCode::Enter,
+    KeyCode::KeyT,
+    KeyCode::F5,
+    KeyCode::Slash,
+    KeyCode::F3,
+    KeyCode::Tab,
+    KeyCode::Backspace,
+    // Vesper Zoom's key: the touch controls hold it while two fingers pinch.
+    KeyCode::KeyC,
+];
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_xyz_playvesper_android_Horizon_key(
+    _env: JNIEnv,
+    _class: JClass,
+    key: jint,
+    pressed: jboolean,
+) {
+    if let Some(&code) = usize::try_from(key).ok().and_then(|k| KEYS.get(k)) {
+        input::key(code, pressed != JNI_FALSE);
+    }
+}
+
+/// 0 left (attack, break), 1 right (use, place), 2 middle (pick block).
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_xyz_playvesper_android_Horizon_mouseButton(
+    _env: JNIEnv,
+    _class: JClass,
+    button: jint,
+    pressed: jboolean,
+) {
+    let button = match button {
+        0 => MouseButton::Left,
+        1 => MouseButton::Right,
+        _ => MouseButton::Middle,
+    };
+    input::mouse_button(button, pressed != JNI_FALSE);
+}
+
+/// Looking around: raw mouse movement, in mouse counts.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_xyz_playvesper_android_Horizon_look(
+    _env: JNIEnv,
+    _class: JClass,
+    dx: jdouble,
+    dy: jdouble,
+) {
+    input::mouse_motion(dx, dy);
+}
+
+/// The pointer in menus, in the game window's pixels.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_xyz_playvesper_android_Horizon_pointer(
+    _env: JNIEnv,
+    _class: JClass,
+    x: jdouble,
+    y: jdouble,
+) {
+    input::cursor(x, y);
+}
+
+/// Lines scrolled: positive is up (the hotbar's previous slot, a list's top).
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_xyz_playvesper_android_Horizon_scroll(
+    _env: JNIEnv,
+    _class: JClass,
+    lines: jfloat,
+) {
+    input::scroll(0.0, lines);
+}
+
+/// Text typed on the on-screen keyboard: world names, server addresses, chat.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_xyz_playvesper_android_Horizon_text<'l>(
+    mut env: JNIEnv<'l>,
+    _class: JClass<'l>,
+    text: JString<'l>,
+) {
+    if let Ok(text) = env.get_string(&text).map(String::from) {
+        input::text(&text);
+    }
+}
+
+/// What the crosshair is on: 0 nothing, 1 a block, 2 an entity.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_xyz_playvesper_android_Horizon_target(
+    _env: JNIEnv,
+    _class: JClass,
+) -> jint {
+    jint::from(vesper_android_glue::target())
+}
+
+/// Whether the game holds the pointer (playing) rather than showing a menu.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_xyz_playvesper_android_Horizon_captured(
+    _env: JNIEnv,
+    _class: JClass,
+) -> jboolean {
+    if input::captured() { JNI_TRUE } else { JNI_FALSE }
+}
+
+/// Whether a text box has focus (the controls then bring up the keyboard).
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_xyz_playvesper_android_Horizon_textFocused(
+    _env: JNIEnv,
+    _class: JClass,
+) -> jboolean {
+    if input::ime_allowed() { JNI_TRUE } else { JNI_FALSE }
+}
+
+/// The focused text box in the window's pixels, into `out` (x, y, width, height); false when no
+/// box has focus or the game hasn't said where it is.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_xyz_playvesper_android_Horizon_textArea<'l>(
+    env: JNIEnv<'l>,
+    _class: JClass<'l>,
+    out: JDoubleArray<'l>,
+) -> jboolean {
+    let Some(area) = input::ime_area() else { return JNI_FALSE };
+    if out.is_null() {
+        return JNI_FALSE;
+    }
+    match env.set_double_array_region(&out, 0, &area) {
+        Ok(()) => JNI_TRUE,
+        Err(_) => JNI_FALSE,
+    }
+}

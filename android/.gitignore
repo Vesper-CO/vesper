@@ -1,0 +1,9 @@
+# Horizon's checkout and the built library (horizon/build.sh)
+/build/
+# Gradle
+/.gradle/
+/app/build/
+/local.properties
+# The library build.sh made, copied in for Gradle
+/app/src/main/jniLibs/
+/out/
