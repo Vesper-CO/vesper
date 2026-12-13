@@ -1,0 +1,58 @@
+# Vesper for Android
+
+Minecraft on Android phones and tablets, from the [Vesper](https://github.com/Vesper-CO/vesper) launcher.
+
+- **Java Edition** (test builds): runs on [Horizon](https://github.com/horizon-rust/horizon), Minecraft: Java
+  Edition rewritten in Rust, as native code in the app: no Java runtime. It draws with **Vulkan**, and with
+  **OpenGL ES** where Vulkan doesn't work (or by choice, under Java › Graphics). It has touch controls, and uses
+  resources prepared from your own Minecraft: Java Edition on a computer. It plays offline for now.
+- **Bedrock**: find add-ons, texture packs, maps and skins on CurseForge and hand them to Minecraft.
+
+## Install
+
+1. Download the `vesper-android-apk` artifact from the latest successful run of **Vesper Android APK** in the
+   Actions tab (or `Vesper-<version>.apk` from a release) and unzip it to get the `.apk`.
+2. Open it on the phone and allow installing from that app when Android asks. It needs a 64-bit phone
+   (arm64-v8a) with Android 8.0 or later.
+
+Builds signed with the repository's key (the `ANDROID_KEYSTORE_B64` secret) install over each other. A build
+without it has a key of its own: uninstall Vesper first (copy your worlds out of the folder below before).
+
+## Java Edition's files
+
+Vesper keeps Horizon's folder in `Android/data/xyz.playvesper.android/files/Horizon`, which a computer sees over
+USB:
+
+- `resources`: the game's resources. In Vesper, Java › **Get from computer** receives them from desktop Vesper
+  (Settings › iPhone › Send to iPhone, which sends to Android too), or copy the contents of
+  `%APPDATA%\Vesper\rust\prepared\<build>` (the folder with `horizon-resources.json`) here by hand.
+- `game`: worlds (`saves`), `options.txt` and packs of the Default profile; `profiles/<id>`: the others.
+- `logs`: `vesper-horizon.log` (Horizon's output) and the game's logs. Send them with a bug report.
+
+## Layout
+
+- `app/`: the Android app (Java, no libraries). `MainActivity` shows the launcher page (`assets/vesper-ui`, Vesper
+  for iOS's page with `android.js` for its native calls, answered by `Launcher`). `GameActivity` is a
+  NativeActivity in a process of its own (`:game`) that runs Horizon; `Controls` draws the touch controls in a
+  window over it and sends their keys and mouse through `Horizon` (JNI). `ShareClient` is Get from computer.
+- `horizon/`: Horizon for Android. `build.sh` fetches Horizon at the commit `../ios/horizon/build.sh` pins,
+  rebrands it (`../ios/horizon/rebrand`), runs `prepare.py` and builds `vesper-horizon-android`
+  (`libvesper_horizon.so`) for `aarch64-linux-android` with the NDK.
+
+## Building
+
+The CI workflow (`.github/workflows/android-apk.yml` at the repository root) is the reference. On Linux or macOS
+with the Android SDK and NDK, rustup's `aarch64-linux-android` target, Python 3, JDK 17 and Gradle 8.11:
+
+```sh
+bash horizon/build.sh
+mkdir -p app/src/main/jniLibs/arm64-v8a
+cp build/horizon/libvesper_horizon.stripped.so app/src/main/jniLibs/arm64-v8a/libvesper_horizon.so
+gradle assembleRelease
+```
+
+The APK is in `app/build/outputs/apk/release/`.
+
+## License
+
+GNU General Public License v3.0. See [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md).

@@ -1,0 +1,454 @@
+package xyz.playvesper.android;
+
+import android.app.ActivityManager;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.os.Process;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.io.File;
+import java.io.IOException;
+import java.io.RandomAccessFile;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.TreeMap;
+import java.util.UUID;
+
+/**
+ * Java Edition on Horizon, the launcher's side (the same as Vesper for iOS's VesperHorizon.m and
+ * VesperHorizonProfiles.m): the game's folders, profiles, settings for this device, logs, and Play, which starts
+ * GameActivity in the game's own process.
+ *
+ * Everything is in the app's folder on shared storage, Android/data/xyz.playvesper.android/files/Horizon, which
+ * a computer sees over USB: resources (prepared on a computer), game (the Default profile: worlds, options.txt,
+ * packs), profiles/<id> (the others), logs.
+ */
+final class Game {
+    static final String DEFAULT = "default";
+    private static final String GAME_PROCESS = ":game";
+
+    private Game() {}
+
+    static File horizonDir(Context c) {
+        File base = c.getExternalFilesDir(null);
+        if (base == null) base = c.getFilesDir();
+        File dir = new File(base, "Horizon");
+        for (String sub : new String[]{"resources", "game", "logs"}) new File(dir, sub).mkdirs();
+        File readme = new File(dir, "README.txt");
+        if (!readme.exists()) {
+            write(readme, "Horizon (Minecraft: Java Edition in Rust) for Vesper\n\n"
+                    + "resources: Java Edition's prepared resources. Get them in Vesper: Java > Get from computer, with Vesper on "
+                    + "your computer showing Settings > iPhone > Send to iPhone (it sends to Android too). Or copy the contents of "
+                    + "%APPDATA%\\Vesper\\rust\\prepared\\<build> (the folder with horizon-resources.json) here over USB.\n"
+                    + "game: your worlds (saves), options.txt and packs. profiles: the other profiles' games.\n"
+                    + "logs: Horizon's logs; send vesper-horizon.log and latest.log with a bug report.\n");
+        }
+        return dir;
+    }
+
+    static File resourcesDir(Context c) {
+        File own = new File(horizonDir(c), "resources");
+        return new File(own, "horizon-resources.json").isFile() ? own : null;
+    }
+
+    static boolean running(Context c) {
+        ActivityManager am = (ActivityManager) c.getSystemService(Context.ACTIVITY_SERVICE);
+        List<ActivityManager.RunningAppProcessInfo> list = am == null ? null : am.getRunningAppProcesses();
+        if (list == null) return false;
+        String name = c.getPackageName() + GAME_PROCESS;
+        for (ActivityManager.RunningAppProcessInfo p : list) if (name.equals(p.processName)) return true;
+        return false;
+    }
+
+    static double memoryGB(Context c) {
+        ActivityManager am = (ActivityManager) c.getSystemService(Context.ACTIVITY_SERVICE);
+        ActivityManager.MemoryInfo m = new ActivityManager.MemoryInfo();
+        am.getMemoryInfo(m);
+        return m.totalMem / 1073741824.0;
+    }
+
+    // ---------- profiles ----------
+
+    private static File statePath(Context c) {
+        return new File(c.getFilesDir(), "profiles.json");
+    }
+
+    static File dirOf(Context c, String id) {
+        File h = horizonDir(c);
+        return DEFAULT.equals(id) ? new File(h, "game") : new File(new File(h, "profiles"), id);
+    }
+
+    private static boolean safeId(String s) {
+        return s != null && s.matches("[a-z0-9-]{1,40}");
+    }
+
+    /** {current, profiles: [{id, name}]}, always with Default first and a current one that exists. */
+    private static JSONObject readState(Context c) {
+        JSONObject d;
+        try {
+            d = new JSONObject(read(statePath(c)));
+        } catch (Exception e) {
+            d = new JSONObject();
+        }
+        JSONArray list = new JSONArray();
+        try {
+            list.put(new JSONObject().put("id", DEFAULT).put("name", "Default"));
+            JSONArray raw = d.optJSONArray("profiles");
+            for (int i = 0; raw != null && i < raw.length(); i++) {
+                JSONObject p = raw.optJSONObject(i);
+                if (p == null) continue;
+                String id = p.optString("id"), name = p.optString("name");
+                if (DEFAULT.equals(id)) {
+                    list.put(0, new JSONObject().put("id", DEFAULT).put("name", name.isEmpty() ? "Default" : name));
+                } else if (safeId(id) && !name.isEmpty()) {
+                    list.put(new JSONObject().put("id", id).put("name", name));
+                }
+            }
+            String current = d.optString("current", DEFAULT);
+            boolean found = false;
+            for (int i = 0; i < list.length(); i++) if (list.getJSONObject(i).getString("id").equals(current)) found = true;
+            return new JSONObject().put("current", found ? current : DEFAULT).put("profiles", list);
+        } catch (JSONException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static void writeState(Context c, JSONObject state) {
+        if (!write(statePath(c), state.toString())) throw new Fail("Couldn't save the profiles.");
+    }
+
+    static String profileId(Context c) {
+        return readState(c).optString("current", DEFAULT);
+    }
+
+    static File gameDir(Context c) {
+        File dir = dirOf(c, profileId(c));
+        dir.mkdirs();
+        return dir;
+    }
+
+    private static int countDirs(File dir) {
+        File[] files = dir.listFiles();
+        int n = 0;
+        if (files != null) for (File f : files) if (f.isDirectory() && !f.getName().startsWith(".")) n++;
+        return n;
+    }
+
+    private static int modsOn(File dir) {
+        int n = 0;
+        for (String line : read(new File(dir, "horizon-mods.txt")).split("\n")) {
+            String t = line.trim();
+            if (t.startsWith("mod.") && t.endsWith(":true")) n++;
+        }
+        return n;
+    }
+
+    static JSONObject profiles(Context c) throws JSONException {
+        JSONObject state = readState(c);
+        JSONArray out = new JSONArray();
+        JSONArray list = state.getJSONArray("profiles");
+        for (int i = 0; i < list.length(); i++) {
+            JSONObject p = list.getJSONObject(i);
+            File dir = dirOf(c, p.getString("id"));
+            out.put(new JSONObject().put("id", p.getString("id")).put("name", p.getString("name"))
+                    .put("worlds", countDirs(new File(dir, "saves"))).put("mods", modsOn(dir)));
+        }
+        return new JSONObject().put("current", state.getString("current")).put("profiles", out);
+    }
+
+    private static void notBusy(Context c) {
+        if (running(c)) throw new Fail("The game is running. Change profiles once it has stopped.");
+    }
+
+    private static String cleanName(String name) {
+        String n = (name == null ? "" : name).replaceAll("\\p{Cntrl}", "").trim();
+        return n.length() > 32 ? n.substring(0, 32) : n;
+    }
+
+    static JSONObject createProfile(Context c, String name) throws JSONException {
+        notBusy(c);
+        String n = cleanName(name);
+        if (n.isEmpty()) throw new Fail("Give the profile a name.");
+        JSONObject state = readState(c);
+        JSONArray list = state.getJSONArray("profiles");
+        if (list.length() >= 20) throw new Fail("That's the most profiles Vesper keeps (20).");
+        for (int i = 0; i < list.length(); i++) {
+            if (list.getJSONObject(i).getString("name").equalsIgnoreCase(n)) throw new Fail("A profile has that name already.");
+        }
+        String id = null;
+        for (int i = 0; i < 8 && id == null; i++) {
+            String candidate = UUID.randomUUID().toString().substring(0, 8);
+            if (!dirOf(c, candidate).exists()) id = candidate;
+        }
+        if (id == null) throw new Fail("Couldn't make the profile's folder.");
+        File dir = dirOf(c, id);
+        if (!dir.mkdirs()) throw new Fail("Couldn't make the profile's folder.");
+        // Controls, video settings and keys carry over; worlds, mods and packs don't.
+        File options = new File(dirOf(c, state.getString("current")), "options.txt");
+        if (options.isFile()) {
+            try {
+                Files.copy(options.toPath(), new File(dir, "options.txt").toPath());
+            } catch (IOException ignored) {
+            }
+        }
+        list.put(new JSONObject().put("id", id).put("name", n));
+        state.put("current", id);
+        writeState(c, state);
+        return profiles(c);
+    }
+
+    static JSONObject selectProfile(Context c, String id) throws JSONException {
+        notBusy(c);
+        JSONObject state = readState(c);
+        JSONArray list = state.getJSONArray("profiles");
+        boolean found = false;
+        for (int i = 0; i < list.length(); i++) if (list.getJSONObject(i).getString("id").equals(id)) found = true;
+        if (!found) throw new Fail("That profile doesn't exist.");
+        state.put("current", id);
+        writeState(c, state);
+        return profiles(c);
+    }
+
+    static JSONObject renameProfile(Context c, String id, String name) throws JSONException {
+        String n = cleanName(name);
+        if (n.isEmpty()) throw new Fail("Give the profile a name.");
+        JSONObject state = readState(c);
+        JSONArray list = state.getJSONArray("profiles");
+        for (int i = 0; i < list.length(); i++) {
+            JSONObject p = list.getJSONObject(i);
+            if (!p.getString("id").equals(id) && p.getString("name").equalsIgnoreCase(n)) throw new Fail("A profile has that name already.");
+        }
+        for (int i = 0; i < list.length(); i++) if (list.getJSONObject(i).getString("id").equals(id)) list.getJSONObject(i).put("name", n);
+        writeState(c, state);
+        return profiles(c);
+    }
+
+    static JSONObject removeProfile(Context c, String id) throws JSONException {
+        notBusy(c);
+        if (DEFAULT.equals(id) || !safeId(id)) throw new Fail("The Default profile stays.");
+        JSONObject state = readState(c);
+        JSONArray list = state.getJSONArray("profiles"), kept = new JSONArray();
+        for (int i = 0; i < list.length(); i++) if (!list.getJSONObject(i).getString("id").equals(id)) kept.put(list.getJSONObject(i));
+        state.put("profiles", kept);
+        if (id.equals(state.getString("current"))) state.put("current", DEFAULT);
+        deleteTree(dirOf(c, id));
+        writeState(c, state);
+        return profiles(c);
+    }
+
+    // ---------- settings for this device ----------
+
+    /** The game's options for this device, as options.txt values (Horizon's names and formats). */
+    private static Map<String, String> tunedOptions(double gb) {
+        Map<String, String> o = new LinkedHashMap<>();
+        o.put("graphicsPreset", "\"custom\"");
+        o.put("maxFps", "60");
+        o.put("enableVsync", "true");
+        o.put("menuBackgroundBlurriness", "2");
+        String[][] tier;
+        if (gb < 3.6) { // 3 GB and less
+            tier = new String[][]{{"renderDistance", "6"}, {"simulationDistance", "5"}, {"renderClouds", "\"false\""},
+                    {"particles", "2"}, {"entityShadows", "false"}, {"biomeBlendRadius", "0"}, {"mipmapLevels", "0"},
+                    {"entityDistanceScaling", "0.75"}, {"ao", "false"}, {"cutoutLeaves", "false"}, {"weatherRadius", "3"},
+                    {"cloudRange", "32"}, {"prioritizeChunkUpdates", "0"}, {"menuBackgroundBlurriness", "0"}};
+        } else if (gb < 6.5) { // 4 to 6 GB
+            tier = new String[][]{{"renderDistance", "8"}, {"simulationDistance", "6"}, {"renderClouds", "\"fast\""},
+                    {"particles", "1"}, {"entityShadows", "false"}, {"biomeBlendRadius", "1"}, {"mipmapLevels", "2"},
+                    {"entityDistanceScaling", "0.75"}, {"ao", "true"}, {"weatherRadius", "5"}, {"cloudRange", "32"}};
+        } else { // 8 GB and more
+            tier = new String[][]{{"renderDistance", "12"}, {"simulationDistance", "8"}, {"renderClouds", "\"fast\""},
+                    {"particles", "0"}, {"entityShadows", "true"}, {"biomeBlendRadius", "2"}, {"mipmapLevels", "4"},
+                    {"entityDistanceScaling", "1.0"}, {"ao", "true"}, {"weatherRadius", "10"}, {"cloudRange", "64"}};
+        }
+        for (String[] kv : tier) o.put(kv[0], kv[1]);
+        return o;
+    }
+
+    /**
+     * Writes the tuned options into gameDir/options.txt: a new file (stamped with the data version Horizon f1bb66f
+     * writes, so it isn't "upgraded"), or, with force, over those keys of an existing one, keeping the rest.
+     */
+    private static void tuneOptions(Context c, File gameDir, boolean force) {
+        File path = new File(gameDir, "options.txt");
+        boolean exists = path.isFile();
+        if (exists && !force) return;
+        Map<String, String> want = tunedOptions(memoryGB(c));
+        List<String> lines = new ArrayList<>();
+        if (!exists) lines.add("version:5023");
+        for (String line : read(path).split("\n")) {
+            if (line.isEmpty()) continue;
+            int colon = line.indexOf(':');
+            String key = colon < 0 ? null : line.substring(0, colon);
+            if (key != null && want.containsKey(key)) {
+                lines.add(key + ":" + want.remove(key));
+            } else {
+                lines.add(line);
+            }
+        }
+        for (Map.Entry<String, String> e : new TreeMap<>(want).entrySet()) lines.add(e.getKey() + ":" + e.getValue());
+        gameDir.mkdirs();
+        if (!write(path, String.join("\n", lines) + "\n")) throw new Fail("Couldn't write options.txt.");
+    }
+
+    static String tune(Context c) {
+        if (running(c)) throw new Fail("The game is running. Change its settings in Options.");
+        tuneOptions(c, gameDir(c), true);
+        double gb = memoryGB(c);
+        return gb < 3.6 ? "low" : gb < 6.5 ? "medium" : "high";
+    }
+
+    // ---------- graphics ----------
+
+    private static SharedPreferences prefs(Context c) {
+        return c.getSharedPreferences("vesper", Context.MODE_PRIVATE);
+    }
+
+    /** auto (Vulkan, then OpenGL ES if Vulkan fails), vulkan or opengl. */
+    static String graphics(Context c) {
+        return prefs(c).getString("graphics", "auto");
+    }
+
+    static String setGraphics(Context c, String api) {
+        if (!"vulkan".equals(api) && !"opengl".equals(api)) api = "auto";
+        prefs(c).edit().putString("graphics", api).apply();
+        return api;
+    }
+
+    static double controlsSize(Context c) {
+        float v = prefs(c).getFloat("controlsSize", 1f);
+        return v >= 0.6f && v <= 1.6f ? v : 1.0;
+    }
+
+    static double setControlsSize(Context c, double size) {
+        prefs(c).edit().putFloat("controlsSize", (float) Math.max(0.6, Math.min(1.6, size))).apply();
+        return controlsSize(c);
+    }
+
+    // ---------- status, play, logs ----------
+
+    static JSONObject status(Context c) throws JSONException {
+        File dir = horizonDir(c);
+        return new JSONObject().put("available", true).put("ready", resourcesDir(c) != null)
+                .put("folder", dir.getPath()).put("running", running(c)).put("ended", false).put("code", 0)
+                .put("graphics", graphics(c));
+    }
+
+    /** Starts the game, or brings back the running one. */
+    static JSONObject play(Context c) throws JSONException {
+        if (running(c)) {
+            c.startActivity(new Intent(c, GameActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
+            return new JSONObject().put("resumed", true);
+        }
+        File res = resourcesDir(c);
+        if (res == null) throw new Fail("Copy the prepared resources into Horizon/resources first.");
+        File gameDir = gameDir(c);
+        // A profile's first start: settings that fit this device instead of the game's (desktop) ones.
+        tuneOptions(c, gameDir, false);
+        File dir = horizonDir(c), logs = new File(dir, "logs");
+        String[] args = {"--resources", res.getPath(), "--game-dir", gameDir.getPath(), "--home", logs.getPath()};
+        // No --world: the game opens on its title screen, as on desktop Vesper. Without --session-file it plays
+        // offline.
+        List<String> env = new ArrayList<>();
+        // The same as desktop Vesper: no "I'm playing" ping, no Horizon cosmetics, no Discord.
+        env.add("HORIZON_TELEMETRY_URL=off");
+        env.add("HORIZON_NO_HEARTBEAT=1");
+        env.add("HORIZON_COSMETICS=0");
+        env.add("HORIZON_NO_DISCORD=1");
+        env.add("HORIZON_HOME=" + logs.getPath());
+        // A library in an app has no home or temporary folder of its own (std's temp_dir is /data/local/tmp).
+        env.add("HOME=" + c.getFilesDir().getPath());
+        env.add("TMPDIR=" + c.getCacheDir().getPath());
+        // Horizon tries Vulkan, then OpenGL ES (device.rs backend_order); a choice in Vesper names one.
+        String api = graphics(c);
+        if ("vulkan".equals(api)) env.add("WGPU_BACKEND=vulkan");
+        else if ("opengl".equals(api)) env.add("WGPU_BACKEND=gl");
+        // On 4 GB and less, the allocator hands freed memory back at once: Android ends apps by what they hold.
+        if (memoryGB(c) < 4.5) env.add("MIMALLOC_PURGE_DELAY=0");
+        Intent intent = new Intent(c, GameActivity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                .putExtra(GameActivity.EXTRA_ARGS, args)
+                .putExtra(GameActivity.EXTRA_ENV, env.toArray(new String[0]))
+                .putExtra(GameActivity.EXTRA_LOG, new File(logs, "vesper-horizon.log").getPath())
+                .putExtra(GameActivity.EXTRA_GAME_DIR, gameDir.getPath())
+                .putExtra(GameActivity.EXTRA_CONTROLS, controlsSize(c));
+        c.startActivity(intent);
+        return new JSONObject().put("online", false).put("graphics", api);
+    }
+
+    private static String tail(File f, int bytes) {
+        if (!f.isFile()) return null;
+        try (RandomAccessFile r = new RandomAccessFile(f, "r")) {
+            long size = r.length();
+            r.seek(Math.max(0, size - bytes));
+            byte[] b = new byte[(int) Math.min(size, bytes)];
+            r.readFully(b);
+            String s = new String(b, StandardCharsets.UTF_8);
+            return size > bytes ? "…" + s : s;
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
+    static String logTail(Context c) {
+        File dir = horizonDir(c);
+        StringBuilder out = new StringBuilder();
+        for (String rel : new String[]{"logs/vesper-horizon.log", "logs/logs/latest.log", "game/logs/latest.log", "logs/latest.log"}) {
+            String t = tail(new File(dir, rel), 6000);
+            if (t != null && !t.isEmpty()) out.append("== ").append(rel).append('\n').append(t).append("\n\n");
+        }
+        return out.length() > 0 ? out.toString() : "No logs yet. Press Play first.";
+    }
+
+    // ---------- files ----------
+
+    static String read(File f) {
+        try {
+            return new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            return "";
+        }
+    }
+
+    static boolean write(File f, String text) {
+        try {
+            File tmp = new File(f.getPath() + ".tmp");
+            f.getParentFile().mkdirs();
+            Files.write(tmp.toPath(), text.getBytes(StandardCharsets.UTF_8));
+            Files.move(tmp.toPath(), f.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            return true;
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    static void deleteTree(File f) {
+        File[] kids = f.isDirectory() ? f.listFiles() : null;
+        if (kids != null) for (File k : kids) deleteTree(k);
+        f.delete();
+    }
+
+    static String sizeText(long bytes) {
+        return String.format(Locale.ROOT, "%.1f MB", bytes / 1048576.0);
+    }
+
+    static int pid() {
+        return Process.myPid();
+    }
+
+    /** A message for the player, shown as the command's error. */
+    static final class Fail extends RuntimeException {
+        Fail(String message) {
+            super(message);
+        }
+    }
+}

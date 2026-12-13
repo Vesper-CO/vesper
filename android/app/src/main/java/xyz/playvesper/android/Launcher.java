@@ -1,0 +1,404 @@
+package xyz.playvesper.android;
+
+import android.content.ActivityNotFoundException;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
+import android.content.Intent;
+import android.database.Cursor;
+import android.net.Uri;
+import android.provider.OpenableColumns;
+import android.widget.Toast;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/**
+ * The launcher page's native side: the page (assets/vesper-ui, from Vesper for iOS) posts {id, cmd, args} through
+ * android.js; each command runs here on a worker thread and is answered with window.__vesperReply(id, ok, value).
+ * Events go to the page with window.__vesperEmit(name, payload). The same commands as Vesper for iOS's
+ * VesperHomeViewController.m, as far as Android has them.
+ */
+final class Launcher {
+    private static final Object LATER = new Object();
+    private static final String RELEASES = "https://api.github.com/repos/Vesper-CO/vesper/releases/latest";
+
+    private final MainActivity activity;
+    private final Context app;
+    private final ExecutorService pool = Executors.newCachedThreadPool();
+    private final ShareClient share;
+    private int pendingPick = -1;
+
+    Launcher(MainActivity activity) {
+        this.activity = activity;
+        this.app = activity.getApplicationContext();
+        this.share = new ShareClient(app);
+    }
+
+    void post(String json) {
+        pool.execute(() -> handle(json));
+    }
+
+    void close() {
+        share.stopBrowse();
+        pool.shutdownNow();
+    }
+
+    private void handle(String json) {
+        int id = -1;
+        try {
+            JSONObject m = new JSONObject(json);
+            id = m.getInt("id");
+            JSONObject args = m.optJSONObject("args");
+            Object v = run(m.getString("cmd"), args == null ? new JSONObject() : args, id);
+            if (v != LATER) reply(id, true, v);
+        } catch (Game.Fail e) {
+            reply(id, false, e.getMessage());
+        } catch (Exception e) {
+            reply(id, false, e.getMessage() != null ? e.getMessage() : e.toString());
+        }
+    }
+
+    private static String js(Object v) {
+        if (v == null || v == JSONObject.NULL) return "null";
+        if (v instanceof JSONObject || v instanceof JSONArray || v instanceof Number || v instanceof Boolean) return v.toString();
+        return JSONObject.quote(String.valueOf(v));
+    }
+
+    void reply(int id, boolean ok, Object value) {
+        activity.runJs("window.__vesperReply && window.__vesperReply(" + id + "," + ok + "," + js(value) + ")");
+    }
+
+    void emit(String event, Object payload) {
+        activity.runJs("window.__vesperEmit && window.__vesperEmit(" + JSONObject.quote(event) + "," + js(payload) + ")");
+    }
+
+    private void toast(String text) {
+        activity.runOnUiThread(() -> Toast.makeText(app, text, Toast.LENGTH_LONG).show());
+    }
+
+    private Object run(String cmd, JSONObject a, int id) throws Exception {
+        switch (cmd) {
+            // ---------- the app ----------
+            case "app_info":
+                return new JSONObject().put("version", BuildConfig.VERSION_NAME).put("platform", "android");
+            case "app_update":
+                return update();
+            case "app_exit":
+                activity.runOnUiThread(activity::finishAndRemoveTask);
+                return null;
+            case "native_bar":
+                return new JSONObject().put("native", false);
+            case "set_tab":
+            case "set_badge":
+            case "haptic":
+                return null;
+            case "open_url":
+                openUrl(a.optString("url"));
+                return null;
+            case "http_json":
+                return httpJson(a.optString("url"), a.optBoolean("cf"));
+
+            // ---------- Java Edition (Horizon) ----------
+            case "horizon_status":
+                return Game.status(app);
+            case "horizon_play":
+                return Game.play(app);
+            case "horizon_log":
+                return new JSONObject().put("text", Game.logTail(app));
+            case "horizon_tune":
+                return new JSONObject().put("tier", Game.tune(app));
+            case "horizon_reveal":
+                revealFolder(Game.horizonDir(app));
+                return null;
+            case "controls_size":
+                if (a.has("size")) return new JSONObject().put("size", Game.setControlsSize(app, a.getDouble("size")));
+                return new JSONObject().put("size", Game.controlsSize(app));
+            case "graphics_api":
+                if (a.has("api")) return new JSONObject().put("api", Game.setGraphics(app, a.getString("api")));
+                return new JSONObject().put("api", Game.graphics(app));
+            case "profiles_list":
+                return Game.profiles(app);
+            case "profiles_create":
+                return Game.createProfile(app, a.optString("name"));
+            case "profiles_select":
+                return Game.selectProfile(app, a.optString("id"));
+            case "profiles_rename":
+                return Game.renameProfile(app, a.optString("id"), a.optString("name"));
+            case "profiles_remove":
+                return Game.removeProfile(app, a.optString("id"));
+
+            // ---------- Get from computer ----------
+            case "share_browse":
+                share.browse(list -> emit("share-found", list));
+                return null;
+            case "share_stop_browse":
+                share.stopBrowse();
+                return null;
+            case "share_cancel":
+                share.cancel();
+                return null;
+            case "share_receive": {
+                long[] last = {0};
+                return share.receive(a.optString("host"), a.optInt("port"), a.optString("code"), (got, total) -> {
+                    try {
+                        emit("share-progress", new JSONObject().put("got", got).put("total", total));
+                    } catch (JSONException ignored) {
+                    }
+                    last[0] = got;
+                });
+            }
+
+            // ---------- Microsoft account and Horizon's mod library: not on Android yet ----------
+            case "account_status":
+                return new JSONObject().put("signedIn", false);
+            case "account_login_start":
+                throw new Game.Fail("Microsoft sign-in isn't in Vesper for Android yet. Play offline for now.");
+            case "account_login_finish":
+            case "account_login_cancel":
+            case "account_open_link":
+            case "account_close_link":
+                return null;
+            case "account_sign_out":
+                return new JSONObject().put("signedIn", false);
+            case "hzmods_installed":
+                return new JSONArray();
+            case "hzmods_search":
+                return new JSONObject().put("hits", new JSONArray()).put("total", 0);
+            case "hzmods_project":
+            case "hzmods_install":
+            case "hzmods_remove":
+            case "hzmods_toggle":
+            case "hzmods_update_all":
+                throw new Game.Fail("Horizon's mod library isn't in Vesper for Android yet.");
+
+            // ---------- Bedrock packs ----------
+            case "library":
+                return Packs.library(app);
+            case "download":
+                return download(a.optString("url"), a.optString("id"), a.optString("fileName"));
+            case "delete_pack":
+                if (!Packs.file(app, a.optString("file")).delete()) throw new Game.Fail("Couldn't delete it.");
+                return new JSONObject();
+            case "share_pack":
+                return toMinecraft(Packs.file(app, a.optString("file")));
+            case "open_in":
+                return openIn(Packs.file(app, a.optString("file")));
+            case "reveal":
+                toast("Packs are kept inside Vesper. Tap Open in Minecraft to import one.");
+                return null;
+            case "import_pick":
+                synchronized (this) {
+                    if (pendingPick >= 0) reply(pendingPick, false, "cancelled");
+                    pendingPick = id;
+                }
+                activity.runOnUiThread(activity::pickFile);
+                return LATER;
+            default:
+                throw new Game.Fail("Vesper for Android can't do that yet (" + cmd + ").");
+        }
+    }
+
+    // ---------- helpers ----------
+
+    private void openUrl(String url) {
+        Uri u = Uri.parse(url == null ? "" : url.trim());
+        String s = u.getScheme() == null ? "" : u.getScheme().toLowerCase(Locale.ROOT);
+        if (!s.equals("https") && !s.equals("http")) throw new Game.Fail("That isn't a web link.");
+        try {
+            activity.startActivity(new Intent(Intent.ACTION_VIEW, u));
+        } catch (ActivityNotFoundException e) {
+            throw new Game.Fail("No browser to open it.");
+        }
+    }
+
+    private void revealFolder(File dir) {
+        // Android/data can't be opened in a file manager on recent Android; a computer sees it over USB.
+        ClipboardManager cb = (ClipboardManager) app.getSystemService(Context.CLIPBOARD_SERVICE);
+        if (cb != null) cb.setPrimaryClip(ClipData.newPlainText("Horizon folder", dir.getPath()));
+        toast("The folder is " + dir.getPath().replaceFirst("^/storage/emulated/0/", "") + " (copied). Connect a computer over USB to see it.");
+    }
+
+    private static String readBody(HttpURLConnection c) throws IOException {
+        InputStream in = c.getResponseCode() >= 400 ? c.getErrorStream() : c.getInputStream();
+        if (in == null) return "";
+        try (InputStream i = in) {
+            return new String(ShareClient.readAll(i), StandardCharsets.UTF_8);
+        }
+    }
+
+    /** JSON from CurseForge or Modrinth only; CurseForge's key is added here, never seen by the page. */
+    private Object httpJson(String url, boolean cf) throws Exception {
+        URL u = new URL(url);
+        String host = u.getHost();
+        if (!"https".equals(u.getProtocol()) || !(host.equals("api.curseforge.com") || host.equals("api.modrinth.com"))) {
+            throw new Game.Fail("Vesper only asks CurseForge and Modrinth.");
+        }
+        HttpURLConnection c = (HttpURLConnection) u.openConnection();
+        c.setConnectTimeout(15000);
+        c.setReadTimeout(30000);
+        c.setRequestProperty("Accept", "application/json");
+        c.setRequestProperty("User-Agent", "Vesper-Android/" + BuildConfig.VERSION_NAME);
+        if (host.equals("api.curseforge.com")) {
+            if (BuildConfig.CF_KEY.isEmpty()) throw new Game.Fail("This build of Vesper has no CurseForge key.");
+            c.setRequestProperty("x-api-key", BuildConfig.CF_KEY);
+        }
+        int status = c.getResponseCode();
+        String body = readBody(c);
+        if (status == 401 || status == 403) throw new Game.Fail("CurseForge turned Vesper's key down (" + status + ").");
+        if (status < 200 || status >= 300) throw new Game.Fail("The server answered " + status + ".");
+        String t = body.trim();
+        return t.startsWith("[") ? new JSONArray(t) : new JSONObject(t);
+    }
+
+    private JSONObject update() throws Exception {
+        HttpURLConnection c = (HttpURLConnection) new URL(RELEASES).openConnection();
+        c.setConnectTimeout(10000);
+        c.setReadTimeout(15000);
+        c.setRequestProperty("Accept", "application/vnd.github+json");
+        if (c.getResponseCode() != 200) return new JSONObject().put("newer", false);
+        JSONObject rel = new JSONObject(readBody(c));
+        String latest = rel.optString("tag_name").replaceFirst("^v", ""), current = BuildConfig.VERSION_NAME;
+        String apk = null;
+        JSONArray assets = rel.optJSONArray("assets");
+        for (int i = 0; assets != null && i < assets.length(); i++) {
+            JSONObject asset = assets.getJSONObject(i);
+            if (asset.optString("name").endsWith(".apk")) apk = asset.optString("browser_download_url");
+        }
+        return new JSONObject().put("newer", apk != null && newer(latest, current)).put("latest", latest)
+                .put("current", current).put("page", rel.optString("html_url")).put("apk", apk == null ? JSONObject.NULL : apk);
+    }
+
+    private static boolean newer(String a, String b) {
+        String[] x = a.split("[.-]"), y = b.split("[.-]");
+        for (int i = 0; i < Math.max(x.length, y.length); i++) {
+            int p = i < x.length ? parse(x[i]) : 0, q = i < y.length ? parse(y[i]) : 0;
+            if (p != q) return p > q;
+        }
+        return false;
+    }
+
+    private static int parse(String s) {
+        try {
+            return Integer.parseInt(s.replaceAll("\\D", ""));
+        } catch (NumberFormatException e) {
+            return 0;
+        }
+    }
+
+    private JSONObject download(String url, String callId, String fileName) throws Exception {
+        URL u;
+        try {
+            u = new URL(url.trim());
+        } catch (Exception e) {
+            throw new Game.Fail("That isn't a valid link.");
+        }
+        if (!u.getProtocol().equals("https") && !u.getProtocol().equals("http")) throw new Game.Fail("Only http(s) links can be downloaded.");
+        HttpURLConnection c = (HttpURLConnection) u.openConnection();
+        c.setInstanceFollowRedirects(true);
+        c.setConnectTimeout(15000);
+        c.setReadTimeout(60000);
+        c.setRequestProperty("User-Agent", "Vesper-Android/" + BuildConfig.VERSION_NAME);
+        int status = c.getResponseCode();
+        if (status < 200 || status >= 300) throw new Game.Fail("The server answered " + status + ".");
+        String type = c.getContentType();
+        if (type != null && type.startsWith("text/html")) {
+            throw new Game.Fail("That link is a web page, not a file. Download the file in your browser, then import it here.");
+        }
+        String name = fileName;
+        if (name == null || name.isEmpty()) {
+            String path = c.getURL().getPath();
+            name = path.substring(path.lastIndexOf('/') + 1);
+        }
+        File target = Packs.unique(Packs.dir(app), Packs.safeName(name));
+        long total = c.getContentLengthLong(), got = 0, last = 0;
+        File part = new File(target.getPath() + ".part");
+        try (InputStream in = c.getInputStream(); OutputStream out = new FileOutputStream(part)) {
+            byte[] buf = new byte[65536];
+            int n;
+            while ((n = in.read(buf)) > 0) {
+                out.write(buf, 0, n);
+                got += n;
+                if (got - last > 256 * 1024 || got == total) {
+                    last = got;
+                    emit("progress", new JSONObject().put("id", callId).put("got", got).put("total", Math.max(total, 0)));
+                }
+            }
+        } catch (IOException e) {
+            part.delete();
+            throw new Game.Fail("The download stopped: " + e.getMessage());
+        }
+        if (!part.renameTo(target)) throw new Game.Fail("Couldn't save the file.");
+        return finish(target);
+    }
+
+    private JSONObject finish(File f) throws JSONException {
+        JSONObject info = Packs.inspect(f);
+        File named = Packs.properName(f, info);
+        return named.equals(f) ? info : Packs.inspect(named);
+    }
+
+    private JSONObject toMinecraft(File f) throws JSONException {
+        Intent view = new Intent(Intent.ACTION_VIEW).setDataAndType(PackProvider.uriFor(f), "application/octet-stream")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK)
+                .setPackage("com.mojang.minecraftpe");
+        try {
+            activity.startActivity(view);
+            return new JSONObject().put("completed", true).put("activity", "minecraft");
+        } catch (ActivityNotFoundException e) {
+            throw new Game.Fail("Minecraft isn't installed, or doesn't take this file. Try Open in….");
+        }
+    }
+
+    private JSONObject openIn(File f) throws JSONException {
+        Intent view = new Intent(Intent.ACTION_VIEW).setDataAndType(PackProvider.uriFor(f), "application/octet-stream")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        activity.startActivity(Intent.createChooser(view, "Open with").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        return new JSONObject().put("shown", true);
+    }
+
+    /** The file the player picked (MainActivity.pickFile), copied into the library. */
+    void picked(Uri uri) {
+        int id;
+        synchronized (this) {
+            id = pendingPick;
+            pendingPick = -1;
+        }
+        if (id < 0) return;
+        if (uri == null) {
+            reply(id, false, "cancelled");
+            return;
+        }
+        pool.execute(() -> {
+            try {
+                String name = "import.zip";
+                try (Cursor cur = app.getContentResolver().query(uri, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+                    if (cur != null && cur.moveToFirst() && cur.getString(0) != null) name = cur.getString(0);
+                }
+                File target = Packs.unique(Packs.dir(app), Packs.safeName(name));
+                try (InputStream in = app.getContentResolver().openInputStream(uri); OutputStream out = new FileOutputStream(target)) {
+                    if (in == null) throw new Game.Fail("Couldn't read that file.");
+                    byte[] buf = new byte[65536];
+                    int n;
+                    while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                }
+                reply(id, true, finish(target));
+            } catch (Exception e) {
+                reply(id, false, e.getMessage() != null ? e.getMessage() : e.toString());
+            }
+        });
+    }
+}

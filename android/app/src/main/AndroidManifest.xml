@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Search and downloads; Get from computer talks to desktop Vesper on this network. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+    <!-- Horizon draws with Vulkan, or OpenGL ES 3 where Vulkan doesn't work. -->
+    <uses-feature android:glEsVersion="0x00030000" android:required="true" />
+    <uses-feature android:name="android.hardware.touchscreen.multitouch" android:required="false" />
+
+    <application
+        android:label="Vesper"
+        android:icon="@mipmap/ic_launcher"
+        android:theme="@style/Vesper"
+        android:allowBackup="false"
+        android:usesCleartextTraffic="true"
+        android:largeHeap="true">
+
+        <!-- The launcher page (WebView). -->
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- Java Edition: Horizon in a process of its own, so the game can end and start again while the
+             launcher stays. Every configuration change is handled in place: recreating a NativeActivity
+             would start the game a second time. -->
+        <activity
+            android:name=".GameActivity"
+            android:process=":game"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:screenOrientation="sensorLandscape"
+            android:theme="@style/Vesper.Game"
+            android:resizeableActivity="false"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density|fontScale|layoutDirection|locale|mcc|mnc|touchscreen|colorMode">
+            <meta-data android:name="android.app.lib_name" android:value="vesper_horizon" />
+        </activity>
+
+        <!-- Hands Bedrock packs to Minecraft. -->
+        <provider
+            android:name=".PackProvider"
+            android:authorities="xyz.playvesper.android.packs"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+    </application>
+</manifest>

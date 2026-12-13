@@ -1,0 +1,89 @@
+package xyz.playvesper.android;
+
+import android.app.NativeActivity;
+import android.content.Intent;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Process;
+import android.view.View;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
+import android.view.WindowManager;
+
+/**
+ * Java Edition: Horizon in its own process (":game", AndroidManifest.xml). NativeActivity loads
+ * libvesper_horizon.so and runs its android_main; the touch controls (Controls) sit in a window of their own
+ * above the game. When the game ends, so does this process, and the launcher's Play starts a fresh one.
+ */
+public class GameActivity extends NativeActivity {
+    static final String EXTRA_ARGS = "args", EXTRA_ENV = "env", EXTRA_LOG = "log", EXTRA_GAME_DIR = "gameDir",
+            EXTRA_CONTROLS = "controlsSize";
+
+    private Controls controls;
+    private static boolean prepared;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        Intent intent = getIntent();
+        String[] args = intent.getStringArrayExtra(EXTRA_ARGS);
+        if (args == null) {
+            // Not started by the launcher (Android brought back a process it had ended): go there instead,
+            // without starting a game that has no arguments (NativeActivity's onCreate would).
+            startActivity(new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            Process.killProcess(Process.myPid());
+            return;
+        }
+        if (!prepared) {
+            String[] env = intent.getStringArrayExtra(EXTRA_ENV);
+            Horizon.prepare(args, env == null ? new String[0] : env, intent.getStringExtra(EXTRA_LOG));
+            prepared = true;
+        }
+        super.onCreate(savedInstanceState);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        if (Build.VERSION.SDK_INT >= 28) {
+            WindowManager.LayoutParams lp = getWindow().getAttributes();
+            lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            getWindow().setAttributes(lp);
+        }
+        hideBars();
+        double size = intent.getDoubleExtra(EXTRA_CONTROLS, 1.0);
+        String gameDir = intent.getStringExtra(EXTRA_GAME_DIR);
+        View decor = getWindow().getDecorView();
+        // The controls' window needs the game window's token, which it has once it is attached.
+        decor.post(() -> {
+            if (!isFinishing() && controls == null) controls = Controls.attach(this, size, gameDir);
+        });
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) hideBars();
+    }
+
+    @SuppressWarnings("deprecation")
+    private void hideBars() {
+        View decor = getWindow().getDecorView();
+        if (Build.VERSION.SDK_INT >= 30) {
+            getWindow().setDecorFitsSystemWindows(false);
+            WindowInsetsController c = decor.getWindowInsetsController();
+            if (c != null) {
+                c.hide(WindowInsets.Type.statusBars() | WindowInsets.Type.navigationBars());
+                c.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            }
+        } else {
+            decor.setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_FULLSCREEN
+                    | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                    | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (controls != null) controls.detach();
+        controls = null;
+        super.onDestroy();
+        // The game can't start twice in one process (its event loop and globals are made once).
+        if (prepared) Process.killProcess(Process.myPid());
+    }
+}

@@ -1,0 +1,8 @@
+/* Vesper for Android: what the iOS page has that Android doesn't (yet). */
+.android .hz-lib,
+.android #files-btn { display: none !important; }
+.hz-gfx { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; }
+.hz-gfx select {
+  font: inherit; color: inherit; background: rgba(255, 255, 255, .08); border: 1px solid rgba(255, 255, 255, .14);
+  border-radius: 10px; padding: 6px 10px;
+}

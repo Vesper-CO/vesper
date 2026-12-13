@@ -1,0 +1,56 @@
+plugins {
+    id 'com.android.application'
+}
+
+// CI (android-apk.yml) signs with the repository's key, or one made for the run; a local build
+// without VESPER_KEYSTORE signs with Android's debug key.
+def keystore = System.getenv('VESPER_KEYSTORE')
+
+android {
+    namespace 'xyz.playvesper.android'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'xyz.playvesper.android'
+        minSdk 26
+        targetSdk 35
+        // The same version as desktop Vesper and Vesper for iOS.
+        versionCode 10005
+        versionName '1.0.5'
+        ndk { abiFilters 'arm64-v8a' }
+        // CurseForge's key for Bedrock search (the one desktop Vesper ships in its public source).
+        buildConfigField 'String', 'CF_KEY', "\"${(System.getenv('VESPER_CF_KEY') ?: '').replace('"', '')}\""
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    signingConfigs {
+        vesper {
+            if (keystore) {
+                storeFile file(keystore)
+                storePassword System.getenv('VESPER_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('VESPER_KEY_ALIAS') ?: 'vesper'
+                keyPassword System.getenv('VESPER_KEYSTORE_PASSWORD')
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig keystore ? signingConfigs.vesper : signingConfigs.debug
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    packaging {
+        // Stored uncompressed and page-aligned in the APK, and loaded from it: Horizon's library is large.
+        jniLibs { useLegacyPackaging false }
+    }
+}
