@@ -327,6 +327,16 @@ pub extern "system" fn Java_xyz_playvesper_android_Horizon_captured(
     if input::captured() { JNI_TRUE } else { JNI_FALSE }
 }
 
+/// The controls' window takes the focus for the keyboard, or gives it back.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_xyz_playvesper_android_Horizon_overlayFocus(
+    _env: JNIEnv,
+    _class: JClass,
+    focused: jboolean,
+) {
+    input::overlay_focus(focused != JNI_FALSE);
+}
+
 /// Whether a text box has focus (the controls then bring up the keyboard).
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_xyz_playvesper_android_Horizon_textFocused(

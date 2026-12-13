@@ -41,6 +41,7 @@ static WAKER: Mutex<Option<AndroidAppWaker>> = Mutex::new(None);
 static QUEUE: Mutex<VecDeque<Input>> = Mutex::new(VecDeque::new());
 static WAITING: AtomicBool = AtomicBool::new(false);
 static CAPTURED: AtomicBool = AtomicBool::new(false);
+static OVERLAY_FOCUS: AtomicBool = AtomicBool::new(false);
 static IME_ALLOWED: AtomicBool = AtomicBool::new(false);
 static IME_AREA: Mutex<Option<[f64; 4]>> = Mutex::new(None);
 
@@ -212,6 +213,16 @@ pub fn scroll(x: f32, y: f32) {
 /// Raw mouse movement (looking around while the pointer is captured).
 pub fn mouse_motion(dx: f64, dy: f64) {
     push(Input::Motion(dx, dy));
+}
+
+/// The controls' window takes the focus for the keyboard (true) or gives it back (false). Meanwhile
+/// the game window's focus loss isn't passed on.
+pub fn overlay_focus(focused: bool) {
+    OVERLAY_FOCUS.store(focused, Ordering::Relaxed);
+}
+
+pub(crate) fn overlay_focused() -> bool {
+    OVERLAY_FOCUS.load(Ordering::Relaxed)
 }
 
 /// The game grabbed the pointer (playing) or let it go (a menu).

@@ -34,6 +34,9 @@ final class Horizon {
 
     static native void text(String text);
 
+    /** The controls' window takes the focus for the keyboard (the game then keeps its own), or gives it back. */
+    static native void overlayFocus(boolean focused);
+
     /** What the crosshair is on: 0 nothing, 1 a block, 2 an entity. */
     static native int target();
 

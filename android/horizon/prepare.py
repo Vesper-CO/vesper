@@ -309,6 +309,14 @@ def vendor_winit(src):
         // Vesper: the on-screen controls bring up their own keyboard.
         vesper::set_ime_allowed(allowed);
     }''')
+        # The controls' window takes the focus while the keyboard is up: not a focus loss for the game
+        # (Minecraft would ignore the typing and pause).
+        s = rep(s, '''                MainEvent::LostFocus => {
+                    HAS_FOCUS.store(false, Ordering::Relaxed);''',
+                '''                // Vesper: the controls' window has the focus for the keyboard; the game keeps it.
+                MainEvent::LostFocus if vesper::overlay_focused() => {},
+                MainEvent::LostFocus => {
+                    HAS_FOCUS.store(false, Ordering::Relaxed);''')
         if 'pub mod vesper;' not in s:
             s = rep(s, 'mod keycodes;\n', 'mod keycodes;\n// Vesper: the on-screen controls\' input (vesper.rs).\npub mod vesper;\n')
         if 'physicalkey_to_scancode' not in s:

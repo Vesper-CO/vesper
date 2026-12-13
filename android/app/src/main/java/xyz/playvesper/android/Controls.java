@@ -88,6 +88,10 @@ final class Controls extends View {
     private final List<Button> buttons = new ArrayList<>();
     private final Set<Integer> stickKeys = new HashSet<>();
     private final Paint pixels = new Paint();
+    // What's been typed since the keyboard came up: drawn above it, since it covers the game's text box.
+    private final StringBuilder typed = new StringBuilder();
+    private final Paint stripPaint = new Paint(), typedPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Runnable overlayFocusOff = () -> Horizon.overlayFocus(false);
     private final float[] stickCenter = new float[2], knobCenter = new float[2];
     private boolean captured, attached, textWanted, keyboardShown;
     private int guiScale;
@@ -565,7 +569,22 @@ final class Controls extends View {
         wm.updateViewLayout(this, lp);
     }
 
+    private void sendText(String text) {
+        Horizon.text(text);
+        typed.append(text);
+        invalidate();
+    }
+
+    private void backspace() {
+        tapKey(Horizon.K_BACKSPACE);
+        if (typed.length() > 0) typed.setLength(typed.length() - 1);
+        invalidate();
+    }
+
     private void showKeyboard() {
+        ui.removeCallbacks(overlayFocusOff);
+        Horizon.overlayFocus(true);
+        typed.setLength(0);
         setWindowFocusable(true);
         requestFocus();
         ui.postDelayed(() -> {
@@ -579,11 +598,15 @@ final class Controls extends View {
         InputMethodManager imm = (InputMethodManager) getContext().getSystemService(Context.INPUT_METHOD_SERVICE);
         if (imm != null) imm.hideSoftInputFromWindow(getWindowToken(), 0);
         keyboardShown = false;
+        typed.setLength(0);
+        invalidate();
     }
 
     private void hideKeyboard() {
         putKeyboardAway();
         setWindowFocusable(false);
+        // Once the game window has its focus back.
+        ui.postDelayed(overlayFocusOff, 500);
     }
 
     private void keyboardAgainAt(float x, float y) {
@@ -625,14 +648,14 @@ final class Controls extends View {
                 for (int i = 0; i < text.length(); i++) {
                     char c = text.charAt(i);
                     if (c == '\n' || c == '\r') {
-                        if (chunk.length() > 0) Horizon.text(chunk.toString());
+                        if (chunk.length() > 0) sendText(chunk.toString());
                         chunk.setLength(0);
                         enter();
                     } else {
                         chunk.append(c);
                     }
                 }
-                if (chunk.length() > 0) Horizon.text(chunk.toString());
+                if (chunk.length() > 0) sendText(chunk.toString());
             }
 
             private void enter() {
@@ -643,7 +666,7 @@ final class Controls extends View {
             @Override
             public boolean commitText(CharSequence text, int newCursorPosition) {
                 // A word the keyboard was still composing is replaced by what it commits.
-                for (int i = 0; i < composing.length(); i++) tapKey(Horizon.K_BACKSPACE);
+                for (int i = 0; i < composing.length(); i++) backspace();
                 composing = "";
                 type(text);
                 return true;
@@ -655,7 +678,7 @@ final class Controls extends View {
                 String now = text.toString(), was = composing;
                 int same = 0;
                 while (same < now.length() && same < was.length() && now.charAt(same) == was.charAt(same)) same++;
-                for (int i = same; i < was.length(); i++) tapKey(Horizon.K_BACKSPACE);
+                for (int i = same; i < was.length(); i++) backspace();
                 if (same < now.length()) type(now.substring(same));
                 composing = now;
                 return true;
@@ -669,7 +692,7 @@ final class Controls extends View {
 
             @Override
             public boolean deleteSurroundingText(int before, int after) {
-                for (int i = 0; i < before; i++) tapKey(Horizon.K_BACKSPACE);
+                for (int i = 0; i < before; i++) backspace();
                 return true;
             }
 
@@ -677,14 +700,14 @@ final class Controls extends View {
             public boolean sendKeyEvent(KeyEvent e) {
                 if (e.getAction() != KeyEvent.ACTION_DOWN) return true;
                 switch (e.getKeyCode()) {
-                    case KeyEvent.KEYCODE_DEL: tapKey(Horizon.K_BACKSPACE); break;
+                    case KeyEvent.KEYCODE_DEL: backspace(); break;
                     case KeyEvent.KEYCODE_ENTER:
                     case KeyEvent.KEYCODE_NUMPAD_ENTER: enter(); break;
                     case KeyEvent.KEYCODE_TAB: tapKey(Horizon.K_TAB); break;
                     case KeyEvent.KEYCODE_ESCAPE: tapKey(Horizon.K_ESCAPE); break;
                     default: {
                         int ch = e.getUnicodeChar();
-                        if (ch > 0) Horizon.text(new String(Character.toChars(ch)));
+                        if (ch > 0) sendText(new String(Character.toChars(ch)));
                     }
                 }
                 return true;
@@ -704,6 +727,27 @@ final class Controls extends View {
             // With the keyboard away and the game still wanting text, Back leaves the text box (Escape).
             tapKey(Horizon.K_ESCAPE);
             return true;
+        }
+        // A hardware keyboard (or adb) while a text box has focus: its keys come here, not to the input
+        // connection.
+        if (Horizon.textFocused()) {
+            switch (keyCode) {
+                case KeyEvent.KEYCODE_DEL: backspace(); return true;
+                case KeyEvent.KEYCODE_ENTER:
+                case KeyEvent.KEYCODE_NUMPAD_ENTER:
+                    tapKey(Horizon.K_ENTER);
+                    putKeyboardAway();
+                    return true;
+                case KeyEvent.KEYCODE_TAB: tapKey(Horizon.K_TAB); return true;
+                case KeyEvent.KEYCODE_ESCAPE: tapKey(Horizon.K_ESCAPE); return true;
+                default: {
+                    int ch = event.getUnicodeChar();
+                    if (ch > 0) {
+                        sendText(new String(Character.toChars(ch)));
+                        return true;
+                    }
+                }
+            }
         }
         return super.onKeyDown(keyCode, event);
     }
@@ -822,5 +866,22 @@ final class Controls extends View {
             if (b.hidden) continue;
             canvas.drawBitmap(buttonArt(b.symbol, b.lit || b.on), null, b.frame, pixels);
         }
+        if (keyboardShown) drawTyped(canvas);
+    }
+
+    /** What's being typed, in a strip near the top: the keyboard covers the game's chat line and text boxes. */
+    private void drawTyped(Canvas canvas) {
+        typedPaint.setColor(0xFFFFFFFF);
+        typedPaint.setTextSize(16 * dp);
+        stripPaint.setColor(0xCC000000);
+        String text = typed.length() == 0 ? "Type here" : typed + "_";
+        if (typed.length() == 0) typedPaint.setColor(0xFFAAAAAA);
+        float max = getWidth() - 48 * dp;
+        // Too long for the strip: its end, which is where the typing is.
+        while (text.length() > 1 && typedPaint.measureText(text) > max - 24 * dp) text = text.substring(1);
+        float w = Math.min(max, typedPaint.measureText(text) + 24 * dp), h = 32 * dp;
+        float left = (getWidth() - w) / 2, top = 58 * dp;
+        canvas.drawRect(left, top, left + w, top + h, stripPaint);
+        canvas.drawText(text, left + 12 * dp, top + h / 2 + 6 * dp, typedPaint);
     }
 }
