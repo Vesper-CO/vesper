@@ -193,6 +193,35 @@ edit('crates/horizon-client-render/src/logging.rs', lambda s: s if 'no file lock
 
 # ---------- 2. What the crosshair is on, for the touch controls ----------
 # A tap attacks a mob and uses or places on a block, as on phone Minecraft (the same as iOS).
+# Android takes the window's surface away while the game is in the background and gives it a new one
+# when it comes back (winit's Resumed again, with the same Window). Horizon only makes its window on
+# the first Resumed: attach the renderer to the new surface on the later ones, or the game draws on
+# the old one and stays black.
+def resurface(s, guard, renderer):
+    if 'Vesper: Android gives' in s:
+        return s
+    return rep(s, guard, guard.replace('            return;\n', """            // Vesper: Android gives the window a new surface each time the game comes back.
+            #[cfg(target_os = "android")]
+            if let Some(renderer) = &mut %s
+                && let Err(e) = renderer.recreate_surface()
+            {
+                log::warn!("Vesper: the window's new surface did not attach ({e})");
+            }
+            return;
+""" % renderer, 1))
+
+
+edit('crates/horizon-client/src/game/runtime/window_handler.rs', lambda s: resurface(s, """    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+        if self.window.is_some() {
+            return;
+        }
+""", 'self.renderer'))
+edit('crates/horizon-client/src/game/runtime/loading_screen.rs', lambda s: resurface(s, """    pub(super) fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+        if self.window.is_some() {
+            return;
+        }
+""", 'self.renderer'))
+
 edit('crates/horizon-client/src/game/runtime/client_tick_steps.rs', lambda s: rep(s, '''                self.tick_fov();
             }
             self.tick_win_screen()?;
@@ -333,6 +362,15 @@ pub(crate) fn scancode_to_physicalkey(_scancode: u32) -> crate::keyboard::Physic
         return s
 
     edit(android + '/mod.rs', event_loop)
+
+    # The phone's Back button (or gesture) works as Escape: it closes the inventory and menus, and pauses.
+    def keycodes(s):
+        s = rep(s, '        Keycode::Escape => KeyCode::Escape,\n',
+                '        // Vesper: Back is Escape.\n        Keycode::Escape | Keycode::Back => KeyCode::Escape,\n')
+        return rep(s, '            Back => Key::Named(NamedKey::BrowserBack),\n',
+                   '            // Vesper: Back is Escape.\n            Back => Key::Named(NamedKey::Escape),\n')
+
+    edit(android + '/keycodes.rs', keycodes)
     shutil.copyfile(os.path.join(HERE, 'winit-vesper.rs'), android + '/vesper.rs')
     edit(dst + '/src/platform/android.rs', lambda s: s if 'platform_impl::vesper' in s else
          s + '\n/// Vesper: input from the app\'s on-screen controls.\n#[cfg(android_platform)]\npub use crate::platform_impl::vesper;\n')
