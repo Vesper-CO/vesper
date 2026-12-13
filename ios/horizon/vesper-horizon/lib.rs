@@ -130,7 +130,7 @@ use winit::keyboard::KeyCode;
 use winit::platform::ios::vesper as input;
 
 /// The keys the controls press, by index; VesperHorizon.h's VesperHorizonKey has the same order.
-const KEYS: [KeyCode; 26] = [
+const KEYS: [KeyCode; 27] = [
     KeyCode::KeyW,
     KeyCode::KeyA,
     KeyCode::KeyS,
@@ -157,6 +157,8 @@ const KEYS: [KeyCode; 26] = [
     KeyCode::F3,
     KeyCode::Tab,
     KeyCode::Backspace,
+    // Vesper Zoom's key (vesper-mods/vesper_zoom): the touch controls hold it while two fingers pinch.
+    KeyCode::KeyC,
 ];
 
 #[unsafe(no_mangle)]

@@ -45,6 +45,10 @@ h1 { font-size: 30px; font-weight: 780; letter-spacing: -.6px; margin-top: 6px;
   background: linear-gradient(90deg, #fff, #c9bfff 60%, #8f7cff); -webkit-background-clip: text; background-clip: text; color: transparent; }
 h3 { font-size: 16px; font-weight: 680; display: flex; align-items: center; gap: 8px; }
 .lead { font-size: 14.5px; margin-top: -4px; }
+.update { max-width: 720px; margin: 0 auto 12px; display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; justify-content: space-between;
+  padding: 12px 14px; border-radius: 16px; background: var(--accent-soft); border: 1px solid var(--line); animation: rise .5s var(--ease) both; }
+.update b { display: block; color: var(--text); font-size: 15px; } .update small { display: block; color: var(--muted); font-size: 12.5px; margin-top: 2px; }
+.update .row { display: flex; gap: 8px; flex-shrink: 0; }
 .muted { color: var(--muted); } .small { font-size: 12.5px; } .center { text-align: center; }
 .row { display: flex; align-items: center; gap: 8px; } .row.between { justify-content: space-between; } .row.gap { gap: 8px; } .row.wrap { flex-wrap: wrap; }
 

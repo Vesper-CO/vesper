@@ -28,4 +28,6 @@
 + (void)remove:(NSString *)projectId reply:(VesperReply)reply;
 /// Updates everything installed that has a newer version; replies with how many.
 + (void)updateAll:(VesperReply)reply;
+/// Whether a mod is installed and switched on in the current profile (reads two small files).
++ (BOOL)isOn:(NSString *)projectId;
 @end

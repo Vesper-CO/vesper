@@ -16,7 +16,8 @@ use (horizon_mod_host::main_with with the mods' entries and their `BuiltMod` lis
        horizon-mod-api and crates Horizon's own Cargo.lock already has;
      - it is made for this Horizon commit, or lists what it uses (`uses.json`), as Horizon's launcher requires to
        build a mod on another build;
-     - its package is at most PACKAGE_MAX unpacked, and all of them together at most TOTAL_MAX;
+     - its package is at most PACKAGE_MAX unpacked, and all of them together at most TOTAL_MAX (the room goes to
+       native-mods-first.txt, then to the most downloaded);
      - it is not named in native-mods-exclude.txt;
   3. downloads each from github.com only and checks its size and SHA-256 against the index;
   4. `cargo check`s every mod for aarch64-apple-ios and leaves out those that don't compile on this Horizon;
@@ -342,6 +343,7 @@ def main():
         ["git", "rev-parse", "HEAD"], cwd=src, capture_output=True, text=True).stdout.strip()
     game = re.search(r'VANILLA_VERSION: &str = "([^"]+)"', (src / "crates/horizon-core/src/version.rs").read_text()).group(1)
     excluded = ids_in(HERE / "native-mods-exclude.txt")
+    first = ids_in(HERE / "native-mods-first.txt")
     left_out, mods = {}, {}
     try:
         mods.update(own_mods(commit))
@@ -351,8 +353,10 @@ def main():
     index = None if os.environ.get("VESPER_NATIVE_MODS") == "none" else load_index()
     if index:
         locked = locked_crates(src)
+        # The room goes to the mods named in native-mods-first.txt (small ones that help on a phone),
+        # then to the most downloaded.
         projects = sorted((p for p in index["projects"] if p.get("kind") == "native-mod"),
-                          key=lambda p: -int(p.get("downloads") or 0))
+                          key=lambda p: (p.get("id") not in first, -int(p.get("downloads") or 0)))
         total = sum(m["unpacked"] for m in mods.values())
         for p in projects:
             mid = p.get("id", "")

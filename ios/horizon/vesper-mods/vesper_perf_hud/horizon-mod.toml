@@ -1,0 +1,14 @@
+# Performance: one of Vesper for iOS's own mods (ios/horizon/vesper-mods), compiled into the game by
+# ios/horizon/native_mods.py, which writes the build's Horizon commit into [native] in the app's copy.
+id = "vesper_perf_hud"
+name = "Performance"
+version = "1.0.0"
+description = "Shows your frame rate in the top left corner, in green, yellow or red, and the slowest frame of the last second, so you can tell which settings help."
+authors = ["Vesper"]
+api = "0.2"
+side = "client"
+
+[native]
+game = "26.3"
+horizon = "f1bb66f353cf67f2aa4665293fc75c8d91186fc7"
+mixins = "f1bb66f353cf67f2aa4665293fc75c8d91186fc7"

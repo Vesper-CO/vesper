@@ -1118,6 +1118,28 @@ setEd(state.ed, true);
 refreshCount();
 invoke('app_info').then((i) => ($('#about').textContent = `Vesper ${i.version} · not affiliated with Mojang or Microsoft`)).catch(() => {});
 
+// Vesper for iOS can't update itself (it is sideloaded), so a newer Vesper-x.y.z.ipa on GitHub shows a
+// bar at the top with the download. Hiding it hides that version only; Settings keeps saying it.
+async function checkUpdate() {
+  let u;
+  try { u = await invoke('app_update'); } catch { return; }
+  if (!u || !u.newer) return;
+  const about = $('#about');
+  if (about) about.textContent = `Vesper ${u.current} · Vesper ${u.latest} is out · not affiliated with Mojang or Microsoft`;
+  const bar = $('#update');
+  if (!bar || store.get('updateHidden') === u.latest) return;
+  bar.innerHTML = `<div><b>Vesper ${esc(u.latest)} is out</b><small>You have ${esc(u.current)}. Download the new .ipa and install it over this one with the same tool and Apple ID (Sideloadly, AltStore…). Your packs, worlds and settings stay.</small></div>
+    <div class="row"><button class="btn primary sm" data-u="get">Download</button><button class="btn sm" data-u="new">What’s new</button><button class="btn sm" data-u="hide" aria-label="Hide until the next version">Later</button></div>`;
+  bar.hidden = false;
+  bar.onclick = (e) => {
+    const act = e.target.closest('[data-u]')?.dataset.u;
+    if (act === 'get') openUrl(u.ipa || u.page);
+    else if (act === 'new') openUrl(u.page);
+    else if (act === 'hide') { store.set('updateHidden', u.latest); bar.hidden = true; }
+  };
+}
+checkUpdate();
+
 // ---------- mock (plain browser only) ----------
 async function mockInvoke(cmd, args) {
   await new Promise((r) => setTimeout(r, 250));
@@ -1132,7 +1154,7 @@ async function mockInvoke(cmd, args) {
   }
   if (cmd === 'cf_project') return { ...(await mockInvoke('cf_search', { index: 0 })).hits[0], screenshots: [], files: [{ id: 1, fileName: 'PrizmaVisuals 1.3.10.mcpack', url: 'x', size: 5e6, date: new Date().toISOString(), versions: ['1.21.120'] }] };
   if (cmd === 'hzmods_search' && args.group === 'vesper') {
-    const own = [["vesper_auto_sprint", "Auto Sprint", "Sprints whenever you walk forward, so you don't have to push the stick to its edge. Stops while you sneak; hunger rules still apply."], ["vesper_battery_saver", "Battery Saver", "Holds the frame rate down in menus (30 FPS) and to 5 FPS in the background, so the phone stays cool and the battery lasts. Optionally caps play at 30 FPS too."], ["vesper_coords", "Coordinates", "Shows where you are (X Y Z) and which way you face in the top left corner, without the debug screen a phone has no key for."], ["vesper_death_point", "Death Point", "When you respawn, tells you in chat where you died (X Y Z and the dimension), so you can find your things."], ["vesper_hotbar_refill", "Hotbar Refill", "When the stack in your hand runs out (blocks placed, food eaten, a tool broken), refills that slot from your inventory with the same item. No inventory juggling on a small screen."], ["vesper_keep_inventory", "Keep Inventory", "Turns on the Keep Inventory game rule in every world you open: dying keeps your items and experience. Touch controls make the odd fall more likely."], ["vesper_low_health", "Low Health Warning", "Glows the screen's edges red, pulsing, when you're down to three hearts: hard to miss on a small screen, where the hearts are tiny."], ["vesper_magnet", "Item Magnet", "Pulls dropped items and experience within a few blocks to you, so you don't have to walk over every one. Leaves what you throw yourself."], ["vesper_step_up", "Step Up", "Walks you up one-block steps without jumping, as on stairs: smoother than auto-jump on a touch stick."], ["vesper_tap_harvest", "Tap to Harvest", "Tap a fully grown crop to harvest it and plant it again. No breaking, no replanting by hand. Sneak to use an item on it instead."]];
+    const own = [["vesper_auto_sprint", "Auto Sprint", "Sprints whenever you walk forward, so you don't have to push the stick to its edge. Stops while you sneak; hunger rules still apply."], ["vesper_battery_saver", "Battery Saver", "Holds the frame rate down in menus (30 FPS) and to 5 FPS in the background, so the phone stays cool and the battery lasts. Optionally caps play at 30 FPS too."], ["vesper_camera", "Camera", "Set how far the third-person camera sits behind you, and skip the front-facing view when you switch views."], ["vesper_coords", "Coordinates", "Shows where you are (X Y Z) and which way you face in the top left corner, without the debug screen a phone has no key for."], ["vesper_death_point", "Death Point", "When you respawn, tells you in chat where you died (X Y Z and the dimension), so you can find your things."], ["vesper_effect_timers", "Effect Timers", "Lists your potion effects with their level and the time left, so you know when a potion is about to run out."], ["vesper_hotbar_refill", "Hotbar Refill", "When the stack in your hand runs out (blocks placed, food eaten, a tool broken), refills that slot from your inventory with the same item. No inventory juggling on a small screen."], ["vesper_keep_inventory", "Keep Inventory", "Turns on the Keep Inventory game rule in every world you open: dying keeps your items and experience. Touch controls make the odd fall more likely."], ["vesper_low_health", "Low Health Warning", "Glows the screen's edges red, pulsing, when you're down to three hearts: hard to miss on a small screen, where the hearts are tiny."], ["vesper_magnet", "Item Magnet", "Pulls dropped items and experience within a few blocks to you, so you don't have to walk over every one. Leaves what you throw yourself."], ["vesper_minimap", "Minimap", "A small map of the land around you in a corner of the screen, drawn by Horizon's own minimap. Pick its size, range, shape and corner."], ["vesper_perf_hud", "Performance", "Shows your frame rate in the top left corner, in green, yellow or red, and the slowest frame of the last second, so you can tell which settings help."], ["vesper_step_up", "Step Up", "Walks you up one-block steps without jumping, as on stairs: smoother than auto-jump on a touch stick."], ["vesper_tap_harvest", "Tap to Harvest", "Tap a fully grown crop to harvest it and plant it again. No breaking, no replanting by hand. Sneak to use an item on it instead."], ["vesper_zoom", "Zoom", "Pinch the game with two fingers to zoom in, like a spyglass you always carry. On a keyboard, hold C, and scroll to zoom further."]];
     const hits = own.filter(([, n, s]) => !args.query || (n + ' ' + s).toLowerCase().includes(args.query.toLowerCase()))
       .map(([id, name, summary], i) => ({ id, kind: 'native-mod', name, summary, authors: ['Vesper'], icon: '', version: '1.0.0', support: 'built-in', vesper: true,
         installed: i < 2, update: false, ...(i < 2 ? { on: i === 0 } : {}) }));
@@ -1169,5 +1191,6 @@ async function mockInvoke(cmd, args) {
   if (cmd === 'download' || cmd === 'import_file') return (await mockInvoke('library'))[0];
   if (cmd === 'native_bar') return { native: false };
   if (cmd === 'app_info') return { version: '0.1.0 (browser preview)' };
+  if (cmd === 'app_update') return { current: '1.0.0', latest: '1.0.1', newer: true, ipa: 'https://github.com/Vesper-CO/vesper/releases/download/v1.0.6/Vesper-1.0.1.ipa', page: 'https://github.com/Vesper-CO/vesper/releases' };
   return {};
 }
