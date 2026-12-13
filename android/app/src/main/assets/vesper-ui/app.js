@@ -615,10 +615,10 @@ function horizonHTML() {
     <p class="muted small">${horizon.ended
       ? `${horizon.code ? `The game stopped (code ${esc(String(horizon.code))}). Tap <b>Show log</b> to see why.` : 'The game has closed.'} To play again, Vesper needs a fresh start: tap <b>Close Vesper</b>, then open it from your Home Screen. Your profile, mods and settings are kept.`
       : horizon.paused ? 'The game is waiting on its title screen. Tap <b>Play</b> to go back to it.'
-      : `Java Edition ${horizon.running ? 'is starting. The game covers this screen once it has loaded.' : 'is ready. Saves, options and logs are in Android/data/xyz.playvesper.android/files/Horizon, which a computer sees over USB.'}`}</p>
+      : `Java Edition ${horizon.running ? 'is running. Tap Back to the game to play on; it keeps running while you\'re here.' : 'is ready. Saves, options and logs are in Android/data/xyz.playvesper.android/files/Horizon, which a computer sees over USB.'}`}</p>
     ${profiles ? `<button class="btn sm wide hz-prof" data-hz="profiles"${busy ? ' disabled' : ''}><span>Profile</span><b>${esc(profileName())}</b></button>` : ''}
     ${horizon.ended ? '<button class="btn primary wide" data-hz="exit">Close Vesper</button>'
-      : `<button class="btn primary wide hz-play${horizon.running ? '' : ' fx-glow'}" data-hz="play"${horizon.running ? ' disabled' : ''}>${horizon.running ? 'Starting…' : account.signedIn ? 'Play' : 'Play offline'}</button>`}
+      : `<button class="btn primary wide hz-play fx-glow" data-hz="play">${horizon.running ? 'Back to the game' : account.signedIn ? 'Play' : 'Play offline'}</button>`}
     <div class="row gap wrap">
       ${account.signedIn ? `<button class="btn sm" data-hz="offline"${busy || horizon.ended ? ' disabled' : ''}>Play offline</button>` : ''}
       <button class="btn sm" data-hz="log">Show log</button>

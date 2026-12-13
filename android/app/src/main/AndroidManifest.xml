@@ -33,11 +33,14 @@
 
         <!-- Java Edition: Horizon in a process of its own, so the game can end and start again while the
              launcher stays. Every configuration change is handled in place: recreating a NativeActivity
-             would start the game a second time. -->
+             would start the game a second time. Its own task, so opening Vesper from the home screen
+             mid-game shows the launcher without closing the game (the launcher's singleTask would). -->
         <activity
             android:name=".GameActivity"
             android:process=":game"
             android:exported="false"
+            android:label="Java Edition"
+            android:taskAffinity="xyz.playvesper.android.game"
             android:launchMode="singleTask"
             android:screenOrientation="sensorLandscape"
             android:theme="@style/Vesper.Game"

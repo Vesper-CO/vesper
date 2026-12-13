@@ -82,6 +82,16 @@ public class GameActivity extends NativeActivity {
         }
     }
 
+    /**
+     * The game has ended (libvesper_horizon calls this from the game's thread, then ends the process): back to
+     * the launcher, which is in a task of its own, and close this one.
+     */
+    @SuppressWarnings("unused")
+    public void endGame() {
+        startActivity(new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        finishAndRemoveTask();
+    }
+
     @Override
     protected void onDestroy() {
         if (controls != null) controls.detach();

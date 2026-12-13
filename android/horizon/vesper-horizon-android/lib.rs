@@ -52,8 +52,8 @@ fn log_to_file(truncate: bool) {
 }
 
 /// The game has ended, however it ended (`exit`, a panic, or `main` returning): finish the
-/// activity, then end the process at once. `finish` returns once Android has marked the activity
-/// finishing, so it doesn't start it again (a process that died with its activity open would be
+/// activity (GameActivity.endGame, which also brings the launcher back), then end the process at
+/// once. `finish` returns once Android has marked the activity finishing, so it doesn't start it again (a process that died with its activity open would be
 /// started again, game and all). Waiting for onDestroy instead would hang: NativeActivity's UI
 /// thread waits for this thread on the way there.
 fn finish_and_end(code: i32) -> ! {
@@ -69,7 +69,7 @@ fn finish_and_end(code: i32) -> ! {
         let finished = unsafe { jni::JavaVM::from_raw(vm.cast()) }.and_then(|vm| {
             let mut env = vm.attach_current_thread_permanently()?;
             let activity = unsafe { jni::objects::JObject::from_raw(activity.cast()) };
-            env.call_method(&activity, "finish", "()V", &[])?;
+            env.call_method(&activity, "endGame", "()V", &[])?;
             Ok(())
         });
         if let Err(error) = finished {
