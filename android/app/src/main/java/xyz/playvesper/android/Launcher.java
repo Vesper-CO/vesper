@@ -86,6 +86,33 @@ final class Launcher {
         activity.runJs("window.__vesperEmit && window.__vesperEmit(" + JSONObject.quote(event) + "," + js(payload) + ")");
     }
 
+    /**
+     * The launcher is back in front. If the game it started has ended, tell the page how (the page's own
+     * visibility events don't fire while the game covers it). The game's process can take a moment to go.
+     */
+    void resumed() {
+        if (!Game.launched) {
+            emit("horizon-paused", new JSONObject());
+            return;
+        }
+        pool.execute(() -> {
+            try {
+                for (int i = 0; i < 40 && Game.running(app); i++) Thread.sleep(250);
+                if (Game.running(app)) {
+                    emit("horizon-paused", new JSONObject());
+                    return;
+                }
+                Game.launched = false;
+                Integer code = Game.exitCode(app);
+                int c = code == null ? -1 : code;
+                JSONObject ended = new JSONObject().put("code", c);
+                if (c != 0) ended.put("log", Game.logTail(app));
+                emit("horizon-ended", ended);
+            } catch (InterruptedException | JSONException ignored) {
+            }
+        });
+    }
+
     private void toast(String text) {
         activity.runOnUiThread(() -> Toast.makeText(app, text, Toast.LENGTH_LONG).show());
     }

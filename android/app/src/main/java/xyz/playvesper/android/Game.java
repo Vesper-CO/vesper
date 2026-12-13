@@ -374,6 +374,11 @@ final class Game {
         else if ("opengl".equals(api)) env.add("WGPU_BACKEND=gl");
         // On 4 GB and less, the allocator hands freed memory back at once: Android ends apps by what they hold.
         if (memoryGB(c) < 4.5) env.add("MIMALLOC_PURGE_DELAY=0");
+        // How the game ends: libvesper_horizon writes its exit code here (no file afterwards: it crashed).
+        File exit = exitFile(c);
+        exit.delete();
+        env.add("VESPER_EXIT_FILE=" + exit.getPath());
+        launched = true;
         // One start per Play: the game activity takes this token, so Android starting it again (after the game
         // ended or crashed) goes back to the launcher instead of into a loop.
         String token = UUID.randomUUID().toString();
@@ -388,6 +393,24 @@ final class Game {
                 .putExtra(GameActivity.EXTRA_CONTROLS, controlsSize(c));
         c.startActivity(intent);
         return new JSONObject().put("online", false).put("graphics", api);
+    }
+
+    /** A game this process started that hasn't been seen to end yet. */
+    static volatile boolean launched;
+
+    static File exitFile(Context c) {
+        return new File(c.getFilesDir(), "game-exit");
+    }
+
+    /** The game's exit code, or null if it ended without one (a crash, or Android ending it). */
+    static Integer exitCode(Context c) {
+        File f = exitFile(c);
+        if (!f.isFile()) return null;
+        try {
+            return Integer.parseInt(read(f).trim());
+        } catch (NumberFormatException e) {
+            return null;
+        }
     }
 
     static File launchToken(Context c) {

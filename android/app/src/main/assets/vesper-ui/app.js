@@ -949,7 +949,8 @@ listen('horizon-paused', () => refreshHorizon());
 listen('horizon-ended', async (ev) => {
   await refreshHorizon();
   // 0: the player quit the game. Anything else: it stopped on its own, so show why.
-  if (ev.payload.code) logSheet(`The game stopped (code ${ev.payload.code})`, ev.payload.log);
+  if (ev.payload.code === -1) logSheet('The game crashed', ev.payload.log);
+  else if (ev.payload.code) logSheet(`The game stopped (code ${ev.payload.code})`, ev.payload.log);
   else toast('The game has closed. Tap Play to play again.');
 });
 

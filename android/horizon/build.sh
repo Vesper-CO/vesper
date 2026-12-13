@@ -33,8 +33,9 @@ export CXX_aarch64_linux_android="$TC/aarch64-linux-android$API-clang++"
 export AR_aarch64_linux_android="$TC/llvm-ar"
 export RANLIB_aarch64_linux_android="$TC/llvm-ranlib"
 export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$CC_aarch64_linux_android"
-# 16 KB pages (Android 15 devices may use them); Horizon's own -Zthreads stays.
-export CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS="-Zthreads=8 -C link-arg=-Wl,-z,max-page-size=16384"
+# 16 KB pages (Android 15 devices may use them); every exit goes through Vesper (lib.rs, __wrap_exit);
+# Horizon's own -Zthreads stays.
+export CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS="-Zthreads=8 -C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,--wrap=exit"
 export CARGO_INCREMENTAL=0
 echo "NDK: $NDK ($(sed -n 's/^Pkg.Revision *= *//p' "$NDK/source.properties" 2>/dev/null)), API $API"
 

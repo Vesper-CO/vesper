@@ -57,6 +57,10 @@ fn log_to_file(truncate: bool) {
 /// started again, game and all). Waiting for onDestroy instead would hang: NativeActivity's UI
 /// thread waits for this thread on the way there.
 fn finish_and_end(code: i32) -> ! {
+    // The launcher reads how the game ended from here (Game.java; no file means it crashed).
+    if let Some(path) = std::env::var_os("VESPER_EXIT_FILE") {
+        let _ = std::fs::write(path, code.to_string());
+    }
     let activity = ACTIVITY.swap(std::ptr::null_mut(), Ordering::AcqRel);
     let vm = VM.load(Ordering::Acquire);
     if !activity.is_null() && !vm.is_null() {
@@ -77,9 +81,12 @@ fn finish_and_end(code: i32) -> ! {
     unsafe { libc::_exit(code) }
 }
 
-extern "C" fn at_exit() {
-    eprintln!("Vesper: Horizon exited");
-    finish_and_end(0);
+/// Every `exit` in this library (Horizon's `std::process::exit` among them) comes here instead:
+/// build.sh links with `--wrap=exit`.
+#[unsafe(no_mangle)]
+extern "C" fn __wrap_exit(code: libc::c_int) -> ! {
+    eprintln!("Vesper: Horizon exited ({code})");
+    finish_and_end(code);
 }
 
 /// android-activity calls this on its own thread once the activity is created.
@@ -89,8 +96,6 @@ fn android_main(app: AndroidApp) {
     log_to_file(false);
     VM.store(app.vm_as_ptr(), Ordering::Release);
     ACTIVITY.store(app.activity_as_ptr(), Ordering::Release);
-    // SAFETY: registers a plain function with no captured state.
-    unsafe { libc::atexit(at_exit) };
     input::set_app(app);
     let code = run_on_game_stack();
     eprintln!("Vesper: Horizon ended ({code})");

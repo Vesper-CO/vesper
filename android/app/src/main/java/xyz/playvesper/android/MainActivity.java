@@ -92,6 +92,7 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         web.onResume();
+        launcher.resumed();
     }
 
     @Override
