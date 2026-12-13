@@ -12,6 +12,8 @@ name: Release
 #   Vesper-macOS.dmg                   macOS 11+, Apple silicon and Intel (universal)
 #   Vesper-<iOS version>.ipa           iPhone and iPad, unsigned, for Sideloadly or AltStore (ios/, its own version
 #                                      in ios/Natives/Info.plist; the website finds it as the release's .ipa)
+#   Vesper-<Android version>.apk       Android phones and tablets, 64-bit (android/, its own version in
+#                                      android/app/build.gradle; the website finds it as the release's .apk)
 on:
   push:
     tags:
@@ -234,6 +236,31 @@ jobs:
           ls -l ios-dist
           gh release upload "$TAG" ios-dist/*.ipa --clobber --repo "${{ github.repository }}"
 
+  android:
+    # Vesper for Android, built from the same tag by android-apk.yml; android-upload adds it to the release when
+    # it's done, like the iOS app.
+    uses: ./.github/workflows/android-apk.yml
+    with:
+      ref: ${{ inputs.tag || github.ref }}
+    secrets: inherit
+
+  android-upload:
+    name: Add the Android app to the release
+    needs: [android, publish]
+    if: always() && needs.android.result == 'success' && needs.publish.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: vesper-android-apk
+          path: android-dist
+      - name: Upload the APK
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          ls -l android-dist
+          gh release upload "$TAG" android-dist/*.apk --clobber --repo "${{ github.repository }}"
+
   publish:
     # Publish whatever was built as long as Windows was: a Linux or macOS failure must not hold back the update
     # every existing install is waiting for (the script names what is missing).
@@ -262,7 +289,7 @@ jobs:
         run: |
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             gh release create "$TAG" --title "Vesper $TAG" --prerelease=${{ contains(inputs.tag || github.ref_name, '-') }} --generate-notes \
-              --notes "Download Vesper for your system below (Windows: Vesper-Setup.exe, macOS: Vesper-macOS.dmg, Linux: the AppImage or the .deb, iPhone and iPad: the .ipa, to install with Sideloadly or AltStore; it's added a little after the others), or from https://playvesper.xyz. Existing installs update themselves."
+              --notes "Download Vesper for your system below (Windows: Vesper-Setup.exe, macOS: Vesper-macOS.dmg, Linux: the AppImage or the .deb, iPhone and iPad: the .ipa, to install with Sideloadly or AltStore, Android: the .apk; those two are added a little after the others), or from https://playvesper.xyz. Existing installs update themselves."
           fi
           gh release upload "$TAG" dist/* --clobber
           echo "Release assets:"
@@ -274,8 +301,8 @@ jobs:
     # would announce it twice. Needs the DISCORD_RELEASES_WEBHOOK secret (skipped without it). To ping a role, set
     # the repository variables DISCORD_RELEASE_ROLE (releases) and DISCORD_BETA_ROLE (tags with "-") to role ids.
     name: Announce in Discord
-    # After the iOS app too, so the post can link it; posted anyway if the iOS build failed.
-    needs: [publish, ios-upload]
+    # After the phone apps too, so the post can link them; posted anyway if their builds failed.
+    needs: [publish, ios-upload, android-upload]
     if: always() && github.event_name == 'push' && needs.publish.result == 'success'
     runs-on: ubuntu-latest
     env:
@@ -301,6 +328,8 @@ jobs:
           fi
           ipa=$(jq -r '[.assets[].name | select(endswith(".ipa"))][0] // ""' <<<"$rel")
           [ -n "$ipa" ] && downloads+="📱 **iPhone & iPad** · [$ipa]($dl/$ipa) (sideload with Sideloadly or AltStore)"$'\n'
+          apk=$(jq -r '[.assets[].name | select(endswith(".apk"))][0] // ""' <<<"$rel")
+          [ -n "$apk" ] && downloads+="🤖 **Android** · [$apk]($dl/$apk) (64-bit, allow installing from your browser)"$'\n'
           downloads+="🌐 [playvesper.xyz](https://playvesper.xyz) picks the right one for you"
           notes=$(jq -r '.body // ""' <<<"$rel" | head -c 3000)
           # Vesper's purples: the accent for releases, its lighter tint for betas.
