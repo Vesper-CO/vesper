@@ -5,7 +5,8 @@ Minecraft on Android phones and tablets, from the [Vesper](https://github.com/Ve
 - **Java Edition** (test builds): runs on [Horizon](https://github.com/horizon-rust/horizon), Minecraft: Java
   Edition rewritten in Rust, as native code in the app: no Java runtime. It draws with **Vulkan**, and with
   **OpenGL ES** where Vulkan doesn't work (or by choice, under Java › Graphics). It has touch controls, and uses
-  resources prepared from your own Minecraft: Java Edition on a computer. It plays offline for now.
+  resources prepared from your own Minecraft: Java Edition on a computer. Sign in with Microsoft to play online
+  as yourself (the same device-code sign-in as desktop and iOS Vesper), or play offline.
 - **Bedrock**: find add-ons, texture packs, maps and skins on CurseForge and hand them to Minecraft.
 
 ## Install
