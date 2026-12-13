@@ -113,6 +113,27 @@ if os.path.exists('crates/horizon-dualsense/src/xbox/device.rs'):
     edit('crates/horizon-dualsense/src/xbox/device.rs', xbox)
 
 
+# The PvP & HUD widgets start in the middle of the screen, a little apart, instead of in the
+# corners: on a phone the top corners sit under the notch and the top buttons, where they are
+# hard to grab in the HUD editor. Reset puts them back there too.
+edit('crates/horizon-client-render/src/pvp_hud.rs', lambda s: rep(rep(s, '''#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Layout(pub [Place; 13]);''', '''#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Layout(pub [Place; 13]);
+impl Default for Layout {
+    // Vesper (iOS): in the middle, in two columns down the screen.
+    fn default() -> Self {
+        Self(std::array::from_fn(|i| Place {
+            at: Some((if i % 2 == 0 { 0.42 } else { 0.58 }, 0.22 + (i / 2) as f32 * 0.09)),
+            scale: 100,
+        }))
+    }
+}'''), '''            if p == Place::default() {
+                continue;
+            }''', '''            if p == Layout::default().get(id) {
+                continue;
+            }'''))
+
+
 # ---------- 2. The guest stack on iOS's main thread ----------
 # iOS gives the main thread 1 MiB, and an app can't link a bigger one. Vesper's library
 # (vesper-horizon) moves the main thread onto a mapped stack of the full size before the
@@ -210,12 +231,16 @@ def vendor_winit(src):
             loop {
                 unsafe { core_foundation::runloop::CFRunLoopRun() };
                 // Vesper: Quit Game stopped the loop (vesper.rs). The game shuts down as when iOS
-                // ends an app (its windows destroyed, then LoopExiting), and the app quits.
-                if super::vesper::exit_requested() {
+                // ends an app (its windows destroyed, then LoopExiting), then Vesper's page comes
+                // back; the main run loop goes on running here for it (run never returns).
+                if super::vesper::exit_requested() && !super::vesper::quit_done() {
                     if let Some(app) = &application {
                         app_state::terminated(app);
                     }
-                    std::process::exit(0);
+                    extern "C" {
+                        fn vesper_horizon_quit();
+                    }
+                    unsafe { vesper_horizon_quit() };
                 }
             }
         }

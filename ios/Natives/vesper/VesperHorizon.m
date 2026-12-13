@@ -160,6 +160,8 @@ static void WatchMemory(void) {
     }];
 }
 
+static void VesperHorizonEnded(int code);
+
 static void StartHorizon(NSArray<NSString *> *args, NSString *logs) {
     // Horizon's own output (startup errors, panics) goes to a file the player can find in Files.
     NSString *log = [logs stringByAppendingPathComponent:@"vesper-horizon.log"];
@@ -195,12 +197,28 @@ static void StartHorizon(NSArray<NSString *> *args, NSString *logs) {
     [VesperHorizonControls attachWhenReady]; // its timer fires inside the game's run loop
     [NSNotificationCenter.defaultCenter postNotificationName:VesperHorizonWillStartNotification object:nil];
     int code = vesper_horizon_main(); // runs the main run loop while the game plays
+    VesperHorizonEnded(code);
+}
+
+static void VesperHorizonEnded(int code) {
+    if (ended) return;
     fprintf(stderr, "Vesper: Horizon ended (%d)\n", code);
     UIApplication.sharedApplication.idleTimerDisabled = NO;
     ended = YES;
     endCode = code;
+    // The game's windows stay up after it ends: hide them so Vesper's page shows again.
+    for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+        if (![scene isKindOfClass:UIWindowScene.class]) continue;
+        for (UIWindow *window in ((UIWindowScene *)scene).windows) {
+            if ([window.rootViewController isKindOfClass:NSClassFromString(@"VesperHomeViewController")]) [window makeKeyAndVisible];
+            else window.hidden = YES;
+        }
+    }
     [NSNotificationCenter.defaultCenter postNotificationName:VesperHorizonEndedNotification object:nil userInfo:@{@"code": @(code)}];
 }
+
+// Quit Game (winit, prepare.py): the game shut down; Vesper's run loop goes on.
+void vesper_horizon_quit(void) { VesperHorizonEnded(0); }
 #endif
 
 static NSString *Tail(NSString *path, NSUInteger bytes) {

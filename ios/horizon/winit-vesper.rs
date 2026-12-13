@@ -14,7 +14,7 @@ use crate::event::{
     DeviceEvent, ElementState, Event, KeyEvent, MouseButton, MouseScrollDelta, TouchPhase,
     WindowEvent,
 };
-use crate::keyboard::{Key, KeyCode, KeyLocation, NamedKey, NativeKey, NativeKeyCode, PhysicalKey};
+use crate::keyboard::{Key, KeyCode, KeyLocation, ModifiersState, NamedKey, NativeKey, NativeKeyCode, PhysicalKey};
 use crate::window::WindowId as RootWindowId;
 
 thread_local! {
@@ -23,6 +23,8 @@ thread_local! {
     static IME_ALLOWED: Cell<bool> = const { Cell::new(false) };
     static IME_AREA: Cell<Option<[f64; 4]>> = const { Cell::new(None) };
     static EXIT: Cell<bool> = const { Cell::new(false) };
+    static QUIT_DONE: Cell<bool> = const { Cell::new(false) };
+    static MODIFIERS: Cell<ModifiersState> = const { Cell::new(ModifiersState::empty()) };
 }
 
 /// The game asked to exit (Quit Game): stop the main run loop once, so the attached loop in
@@ -92,6 +94,7 @@ fn logical(code: KeyCode) -> (Key, Option<&'static str>) {
     let letter = |s: &'static str| (Key::Character(s.into()), Some(s));
     match code {
         KeyCode::KeyA => letter("a"),
+        KeyCode::KeyC => letter("c"),
         KeyCode::KeyD => letter("d"),
         KeyCode::KeyE => letter("e"),
         KeyCode::KeyQ => letter("q"),
@@ -142,6 +145,22 @@ pub fn key(code: KeyCode, pressed: bool) {
         },
         is_synthetic: false,
     });
+    // A keyboard also reports Shift and Control as modifiers. Horizon lets sneak and sprint go
+    // when the modifiers say Shift or Control is up, so the Sneak button must report them too.
+    let bit = match code {
+        KeyCode::ShiftLeft => ModifiersState::SHIFT,
+        KeyCode::ControlLeft => ModifiersState::CONTROL,
+        _ => return,
+    };
+    let mut state = MODIFIERS.get();
+    state.set(bit, pressed);
+    MODIFIERS.set(state);
+    send(WindowEvent::ModifiersChanged(state.into()));
+}
+
+/// True once, when the loop first sees Quit Game: the game is shut down a single time.
+pub(crate) fn quit_done() -> bool {
+    QUIT_DONE.replace(true)
 }
 
 /// Typed text, one key press and release per character, carrying it as a keyboard's text does.

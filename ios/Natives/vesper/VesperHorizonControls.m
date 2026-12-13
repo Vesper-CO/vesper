@@ -101,27 +101,28 @@ static CGImageRef ButtonArt(NSString *glyph, BOOL lit) {
     return image.CGImage;
 }
 
-// The joystick in the same pixel art: clean pixel circles (a one-pixel outline in even steps, a
-// rim just inside it), the base 22 pixels across (o outline, r light rim, m see-through middle)
+// The joystick in the same pixel art as the buttons: squares with cut corners, the base 22 pixels
+// across (o outline, r light rim above and left, d shadow below and right, m see-through middle)
 // and the knob 10 (h light edge, f face, s shadow), so their pixels are the same size.
 static CGImageRef StickArt(BOOL knob) {
     static UIImage *images[2];
     if (images[knob]) return images[knob].CGImage;
     NSArray<NSString *> *rows = knob ? @[
-        @"..oooooo..", @".ohhhhhho.", @"ohffffffso", @"ohffffffso", @"ohffffffso",
-        @"ohffffffso", @"ohffffffso", @"ohffffffso", @".osssssso.", @"..oooooo..",
+        @".oooooooo.", @"ohhhhhhhso", @"ohffffffso", @"ohffffffso", @"ohffffffso",
+        @"ohffffffso", @"ohffffffso", @"ohffffffso", @"osssssssso", @".oooooooo.",
     ] : @[
-        @".......oooooooo.......", @".....oorrrrrrrroo.....", @"....orrmmmmmmmmrro....",
-        @"...ormmmmmmmmmmmmro...", @"..ormmmmmmmmmmmmmmro..", @".ormmmmmmmmmmmmmmmmro.",
-        @".ormmmmmmmmmmmmmmmmro.", @"ormmmmmmmmmmmmmmmmmmro", @"ormmmmmmmmmmmmmmmmmmro",
-        @"ormmmmmmmmmmmmmmmmmmro", @"ormmmmmmmmmmmmmmmmmmro", @"ormmmmmmmmmmmmmmmmmmro",
-        @"ormmmmmmmmmmmmmmmmmmro", @"ormmmmmmmmmmmmmmmmmmro", @"ormmmmmmmmmmmmmmmmmmro",
-        @".ormmmmmmmmmmmmmmmmro.", @".ormmmmmmmmmmmmmmmmro.", @"..ormmmmmmmmmmmmmmro..",
-        @"...ormmmmmmmmmmmmro...", @"....orrmmmmmmmmrro....", @".....oorrrrrrrroo.....",
-        @".......oooooooo.......",
+        @".oooooooooooooooooooo.", @"orrrrrrrrrrrrrrrrrrrro", @"ormmmmmmmmmmmmmmmmmmdo",
+        @"ormmmmmmmmmmmmmmmmmmdo", @"ormmmmmmmmmmmmmmmmmmdo", @"ormmmmmmmmmmmmmmmmmmdo",
+        @"ormmmmmmmmmmmmmmmmmmdo", @"ormmmmmmmmmmmmmmmmmmdo", @"ormmmmmmmmmmmmmmmmmmdo",
+        @"ormmmmmmmmmmmmmmmmmmdo", @"ormmmmmmmmmmmmmmmmmmdo", @"ormmmmmmmmmmmmmmmmmmdo",
+        @"ormmmmmmmmmmmmmmmmmmdo", @"ormmmmmmmmmmmmmmmmmmdo", @"ormmmmmmmmmmmmmmmmmmdo",
+        @"ormmmmmmmmmmmmmmmmmmdo", @"ormmmmmmmmmmmmmmmmmmdo", @"ormmmmmmmmmmmmmmmmmmdo",
+        @"ormmmmmmmmmmmmmmmmmmdo", @"ormmmmmmmmmmmmmmmmmmdo", @"ordddddddddddddddddddo",
+        @".oooooooooooooooooooo.",
     ];
     NSDictionary<NSString *, UIColor *> *colors = @{
         @"o": [UIColor colorWithWhite:0 alpha:0.62], @"r": [UIColor colorWithWhite:0.85 alpha:0.42],
+        @"d": [UIColor colorWithWhite:0 alpha:0.30],
         @"m": [UIColor colorWithWhite:0.08 alpha:0.26], @"h": [UIColor colorWithWhite:1 alpha:0.62],
         @"f": [UIColor colorWithWhite:0.75 alpha:0.66], @"s": [UIColor colorWithWhite:0.25 alpha:0.6],
     };
@@ -505,16 +506,16 @@ static NSInteger GuiScaleSetting(void) {
 - (void)moveStick:(CGPoint)p {
     CGPoint c = _stickBase.center;
     CGFloat radius = kStickRadius * _size;
-    CGFloat dx = p.x - c.x, dy = p.y - c.y, len = hypot(dx, dy);
-    CGFloat k = len > radius ? radius / len : 1;
-    _stickKnob.center = CGPointMake(c.x + dx * k, c.y + dy * k);
+    CGFloat dx = p.x - c.x, dy = p.y - c.y;
+    // The knob stays inside the square base.
+    _stickKnob.center = CGPointMake(c.x + MAX(-radius, MIN(radius, dx)), c.y + MAX(-radius, MIN(radius, dy)));
     CGFloat nx = dx / radius, ny = dy / radius;
     NSMutableSet *keys = [NSMutableSet set];
     if (ny < -0.35) [keys addObject:@(VHKeyW)];
     if (ny > 0.35) [keys addObject:@(VHKeyS)];
     if (nx < -0.35) [keys addObject:@(VHKeyA)];
     if (nx > 0.35) [keys addObject:@(VHKeyD)];
-    if (ny < -0.35 && len > radius * 1.15) [keys addObject:@(VHKeyCtrl)]; // pushed past the edge: sprint
+    if (ny < -0.35 && -dy > radius * 1.15) [keys addObject:@(VHKeyCtrl)]; // pushed past the top edge: sprint
     [self setStickKeys:keys];
 }
 
