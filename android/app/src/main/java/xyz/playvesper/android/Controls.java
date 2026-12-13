@@ -368,17 +368,17 @@ final class Controls extends View {
 
     private void moveStick(float x, float y) {
         float radius = STICK_RADIUS * size * dp;
-        float dx = x - stickCenter[0], dy = y - stickCenter[1], len = (float) Math.hypot(dx, dy);
-        float k = len > radius ? radius / len : 1;
-        knobCenter[0] = stickCenter[0] + dx * k;
-        knobCenter[1] = stickCenter[1] + dy * k;
+        float dx = x - stickCenter[0], dy = y - stickCenter[1];
+        // The knob stays inside the square base.
+        knobCenter[0] = stickCenter[0] + Math.max(-radius, Math.min(radius, dx));
+        knobCenter[1] = stickCenter[1] + Math.max(-radius, Math.min(radius, dy));
         float nx = dx / radius, ny = dy / radius;
         Set<Integer> keys = new HashSet<>();
         if (ny < -0.35f) keys.add(Horizon.K_W);
         if (ny > 0.35f) keys.add(Horizon.K_S);
         if (nx < -0.35f) keys.add(Horizon.K_A);
         if (nx > 0.35f) keys.add(Horizon.K_D);
-        if (ny < -0.35f && len > radius * 1.15f) keys.add(Horizon.K_CTRL); // pushed past the edge: sprint
+        if (ny < -0.35f && -dy > radius * 1.15f) keys.add(Horizon.K_CTRL); // pushed past the top edge: sprint
         setStickKeys(keys);
     }
 
@@ -819,22 +819,26 @@ final class Controls extends View {
         String key = knob ? "knob" : "base";
         Bitmap done = art.get(key);
         if (done != null) return done;
+        // Squares with cut corners, like the buttons (and Vesper for iOS): the base 22 pixels across
+        // (o outline, r light rim above and left, d shadow below and right, m see-through middle), the
+        // knob 10 (h light edge, f face, s shadow), so their pixels are the same size.
         String[] rows = knob ? new String[]{
-                "..oooooo..", ".ohhhhhho.", "ohffffffso", "ohffffffso", "ohffffffso",
-                "ohffffffso", "ohffffffso", "ohffffffso", ".osssssso.", "..oooooo..",
+                ".oooooooo.", "ohhhhhhhso", "ohffffffso", "ohffffffso", "ohffffffso",
+                "ohffffffso", "ohffffffso", "ohffffffso", "osssssssso", ".oooooooo.",
         } : new String[]{
-                ".......oooooooo.......", ".....oorrrrrrrroo.....", "....orrmmmmmmmmrro....",
-                "...ormmmmmmmmmmmmro...", "..ormmmmmmmmmmmmmmro..", ".ormmmmmmmmmmmmmmmmro.",
-                ".ormmmmmmmmmmmmmmmmro.", "ormmmmmmmmmmmmmmmmmmro", "ormmmmmmmmmmmmmmmmmmro",
-                "ormmmmmmmmmmmmmmmmmmro", "ormmmmmmmmmmmmmmmmmmro", "ormmmmmmmmmmmmmmmmmmro",
-                "ormmmmmmmmmmmmmmmmmmro", "ormmmmmmmmmmmmmmmmmmro", "ormmmmmmmmmmmmmmmmmmro",
-                ".ormmmmmmmmmmmmmmmmro.", ".ormmmmmmmmmmmmmmmmro.", "..ormmmmmmmmmmmmmmro..",
-                "...ormmmmmmmmmmmmro...", "....orrmmmmmmmmrro....", ".....oorrrrrrrroo.....",
-                ".......oooooooo.......",
+                ".oooooooooooooooooooo.", "orrrrrrrrrrrrrrrrrrrro", "ormmmmmmmmmmmmmmmmmmdo",
+                "ormmmmmmmmmmmmmmmmmmdo", "ormmmmmmmmmmmmmmmmmmdo", "ormmmmmmmmmmmmmmmmmmdo",
+                "ormmmmmmmmmmmmmmmmmmdo", "ormmmmmmmmmmmmmmmmmmdo", "ormmmmmmmmmmmmmmmmmmdo",
+                "ormmmmmmmmmmmmmmmmmmdo", "ormmmmmmmmmmmmmmmmmmdo", "ormmmmmmmmmmmmmmmmmmdo",
+                "ormmmmmmmmmmmmmmmmmmdo", "ormmmmmmmmmmmmmmmmmmdo", "ormmmmmmmmmmmmmmmmmmdo",
+                "ormmmmmmmmmmmmmmmmmmdo", "ormmmmmmmmmmmmmmmmmmdo", "ormmmmmmmmmmmmmmmmmmdo",
+                "ormmmmmmmmmmmmmmmmmmdo", "ormmmmmmmmmmmmmmmmmmdo", "ordddddddddddddddddddo",
+                ".oooooooooooooooooooo.",
         };
         Map<Character, Integer> colors = new HashMap<>();
         colors.put('o', white(0, 0.62f));
         colors.put('r', white(0.85f, 0.42f));
+        colors.put('d', white(0, 0.30f));
         colors.put('m', white(0.08f, 0.26f));
         colors.put('h', white(1, 0.62f));
         colors.put('f', white(0.75f, 0.66f));

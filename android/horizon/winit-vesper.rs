@@ -8,7 +8,7 @@
 //! hands the events to the game with its own (prepare.py patches `single_iteration`).
 
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Mutex;
 
 use android_activity::{AndroidApp, AndroidAppWaker};
@@ -18,7 +18,9 @@ use crate::dpi::PhysicalPosition;
 use crate::event::{
     DeviceEvent, ElementState, KeyEvent, MouseButton, MouseScrollDelta, TouchPhase, WindowEvent,
 };
-use crate::keyboard::{Key, KeyCode, KeyLocation, NamedKey, NativeKey, NativeKeyCode, PhysicalKey};
+use crate::keyboard::{
+    Key, KeyCode, KeyLocation, ModifiersState, NamedKey, NativeKey, NativeKeyCode, PhysicalKey,
+};
 
 /// What the controls sent, kept in plain data until the loop turns it into winit's events.
 enum Input {
@@ -43,6 +45,8 @@ static WAITING: AtomicBool = AtomicBool::new(false);
 static CAPTURED: AtomicBool = AtomicBool::new(false);
 static OVERLAY_FOCUS: AtomicBool = AtomicBool::new(false);
 static IME_ALLOWED: AtomicBool = AtomicBool::new(false);
+// Shift and Control held by the controls (Sneak, sprint), as a keyboard's modifiers.
+static MODIFIERS: AtomicU32 = AtomicU32::new(0);
 static IME_AREA: Mutex<Option<[f64; 4]>> = Mutex::new(None);
 
 /// The app `android_main` was given: every event loop the game makes uses it (Horizon makes its
@@ -79,14 +83,14 @@ pub(crate) fn take() -> Vec<Out> {
     let device_id = || crate::event::DeviceId(DeviceId::dummy());
     let mut out = Vec::with_capacity(inputs.len());
     for input in inputs {
-        out.push(match input {
+        let event = match input {
             Input::Key(code, pressed) => {
                 let (logical_key, text) = logical(code);
                 let location = match code {
                     KeyCode::ShiftLeft | KeyCode::ControlLeft => KeyLocation::Left,
                     _ => KeyLocation::Standard,
                 };
-                Out::Window(WindowEvent::KeyboardInput {
+                out.push(Out::Window(WindowEvent::KeyboardInput {
                     device_id: device_id(),
                     event: KeyEvent {
                         physical_key: PhysicalKey::Code(code),
@@ -98,7 +102,19 @@ pub(crate) fn take() -> Vec<Out> {
                         platform_specific: KeyEventExtra {},
                     },
                     is_synthetic: false,
-                })
+                }));
+                // A keyboard also reports Shift and Control as modifiers. Horizon lets sneak and
+                // sprint go when the modifiers say Shift or Control is up, so the Sneak button and
+                // the stick's sprint report them too.
+                let bit = match code {
+                    KeyCode::ShiftLeft => ModifiersState::SHIFT,
+                    KeyCode::ControlLeft => ModifiersState::CONTROL,
+                    _ => continue,
+                };
+                let mut held = ModifiersState::from_bits_truncate(MODIFIERS.load(Ordering::Relaxed));
+                held.set(bit, pressed);
+                MODIFIERS.store(held.bits(), Ordering::Relaxed);
+                Out::Window(WindowEvent::ModifiersChanged(held.into()))
             },
             Input::Char(ch) => {
                 // Pressed and released, as one character from a keyboard.
@@ -135,7 +151,8 @@ pub(crate) fn take() -> Vec<Out> {
                 phase: TouchPhase::Moved,
             }),
             Input::Motion(dx, dy) => Out::Device(DeviceEvent::MouseMotion { delta: (dx, dy) }),
-        });
+        };
+        out.push(event);
     }
     out
 }

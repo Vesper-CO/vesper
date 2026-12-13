@@ -193,6 +193,27 @@ edit('crates/horizon-client-render/src/logging.rs', lambda s: s if 'no file lock
 
 # ---------- 2. What the crosshair is on, for the touch controls ----------
 # A tap attacks a mob and uses or places on a block, as on phone Minecraft (the same as iOS).
+# The PvP & HUD widgets start in the middle of the screen, a little apart, instead of in the
+# corners: on a phone the top corners sit under the notch and the top buttons, where they are
+# hard to grab in the HUD editor. Reset puts them back there too.
+edit('crates/horizon-client-render/src/pvp_hud.rs', lambda s: rep(rep(s, '''#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Layout(pub [Place; 13]);''', '''#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Layout(pub [Place; 13]);
+impl Default for Layout {
+    // Vesper (phones): in the middle, in two columns down the screen.
+    fn default() -> Self {
+        Self(std::array::from_fn(|i| Place {
+            at: Some((if i % 2 == 0 { 0.42 } else { 0.58 }, 0.22 + (i / 2) as f32 * 0.09)),
+            scale: 100,
+        }))
+    }
+}'''), '''            if p == Place::default() {
+                continue;
+            }''', '''            if p == Layout::default().get(id) {
+                continue;
+            }'''))
+
+
 # Android takes the window's surface away while the game is in the background and gives it a new one
 # when it comes back (winit's Resumed again, with the same Window). Horizon only makes its window on
 # the first Resumed: attach the renderer to the new surface on the later ones, or the game draws on
