@@ -360,7 +360,7 @@ final class Launcher {
             activity.startActivity(view);
             return new JSONObject().put("completed", true).put("activity", "minecraft");
         } catch (ActivityNotFoundException e) {
-            throw new Game.Fail("Minecraft isn't installed, or doesn't take this file. Try Open in….");
+            throw new Game.Fail("Minecraft isn't installed, or doesn't take this file. Try Open in… instead.");
         }
     }
 

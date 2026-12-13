@@ -167,6 +167,30 @@ def guest_stack(s):
 edit('crates/horizon-guest-stack/src/lib.rs', guest_stack)
 
 
+# File locks: Rust's std has none on Android (File::try_lock fails there), and only one game runs
+# at a time on a phone. The world's session.lock and the log folder's .lock count as held.
+edit('crates/horizon-client/src/save.rs', lambda s: s if 'no file locks' in s else rep(s, """        file.try_lock()
+            .map_err(|_| format!("{} is already open in another instance", world.display()))?;""",
+"""        let locked = file.try_lock();
+        // Vesper: Android's std has no file locks; one game runs at a time there.
+        #[cfg(target_os = "android")]
+        let locked = match locked {
+            Err(fs::TryLockError::Error(_)) => Ok(()),
+            other => other,
+        };
+        locked.map_err(|_| format!("{} is already open in another instance", world.display()))?;"""))
+edit('crates/horizon-client-render/src/logging.rs', lambda s: s if 'no file locks' in s else rep(s, """        Err(fs::TryLockError::Error(e)) => return Err(e),
+    }
+    let mut file = OpenOptions::new()""",
+"""        // Vesper: Android's std has no file locks; one game runs at a time there.
+        #[cfg(target_os = "android")]
+        Err(fs::TryLockError::Error(_)) => {}
+        #[cfg(not(target_os = "android"))]
+        Err(fs::TryLockError::Error(e)) => return Err(e),
+    }
+    let mut file = OpenOptions::new()"""))
+
+
 # ---------- 2. What the crosshair is on, for the touch controls ----------
 # A tap attacks a mob and uses or places on a block, as on phone Minecraft (the same as iOS).
 edit('crates/horizon-client/src/game/runtime/client_tick_steps.rs', lambda s: rep(s, '''                self.tick_fov();

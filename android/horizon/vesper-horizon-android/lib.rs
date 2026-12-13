@@ -52,33 +52,34 @@ fn log_to_file(truncate: bool) {
 }
 
 /// The game has ended, however it ended (`exit`, a panic, or `main` returning): finish the
-/// activity, whose `onDestroy` ends the process, and wait for that. A process that died with its
-/// activity still open would be started again by Android, game and all.
-fn finish_and_wait() {
+/// activity, then end the process at once. `finish` returns once Android has marked the activity
+/// finishing, so it doesn't start it again (a process that died with its activity open would be
+/// started again, game and all). Waiting for onDestroy instead would hang: NativeActivity's UI
+/// thread waits for this thread on the way there.
+fn finish_and_end(code: i32) -> ! {
     let activity = ACTIVITY.swap(std::ptr::null_mut(), Ordering::AcqRel);
     let vm = VM.load(Ordering::Acquire);
-    if activity.is_null() || vm.is_null() {
-        return;
+    if !activity.is_null() && !vm.is_null() {
+        // SAFETY: the VM pointer is android-activity's JavaVM; the activity is a live global
+        // reference (see VM above), borrowed here and not deleted.
+        let finished = unsafe { jni::JavaVM::from_raw(vm.cast()) }.and_then(|vm| {
+            let mut env = vm.attach_current_thread_permanently()?;
+            let activity = unsafe { jni::objects::JObject::from_raw(activity.cast()) };
+            env.call_method(&activity, "finish", "()V", &[])?;
+            Ok(())
+        });
+        if let Err(error) = finished {
+            eprintln!("Vesper: couldn't finish the game's activity: {error}");
+        }
     }
-    // SAFETY: the VM pointer is android-activity's JavaVM; the activity is a live global reference
-    // (see VM above), borrowed here and not deleted.
-    let finished = unsafe { jni::JavaVM::from_raw(vm.cast()) }.and_then(|vm| {
-        let mut env = vm.attach_current_thread_permanently()?;
-        let activity = unsafe { jni::objects::JObject::from_raw(activity.cast()) };
-        env.call_method(&activity, "finish", "()V", &[])?;
-        Ok(())
-    });
-    if let Err(error) = finished {
-        eprintln!("Vesper: couldn't finish the game's activity: {error}");
-        return;
-    }
-    // onDestroy normally comes within a frame or two; if not, end anyway.
-    std::thread::sleep(std::time::Duration::from_secs(5));
+    // SAFETY: ends the process without running exit handlers or destructors, which other
+    // threads of the game may still be using.
+    unsafe { libc::_exit(code) }
 }
 
 extern "C" fn at_exit() {
     eprintln!("Vesper: Horizon exited");
-    finish_and_wait();
+    finish_and_end(0);
 }
 
 /// android-activity calls this on its own thread once the activity is created.
@@ -93,7 +94,7 @@ fn android_main(app: AndroidApp) {
     input::set_app(app);
     let code = run_on_game_stack();
     eprintln!("Vesper: Horizon ended ({code})");
-    finish_and_wait();
+    finish_and_end(code);
 }
 
 extern "C" fn run_game(_: *mut c_void) {
@@ -104,8 +105,7 @@ extern "C" fn run_game(_: *mut c_void) {
     });
     if ended.is_err() {
         eprintln!("Horizon: the game panicked");
-        finish_and_wait();
-        std::process::abort();
+        finish_and_end(101);
     }
 }
 
