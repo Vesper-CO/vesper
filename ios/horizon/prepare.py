@@ -136,6 +136,22 @@ impl Default for Layout {
 
 # Quit Game on the title screen goes back to Vesper's page and keeps the game there, ready to
 # play again (winit-vesper.rs); an iOS app can't end itself, and the game can't start twice.
+# The game's title screen (after loading), with its music stopped; then the startup menu's.
+edit('crates/horizon-client/src/game/world/world_session.rs', lambda s: rep(s,
+    '            Action::Quit => {\n'
+    '                self.begin_closing_save(true)?;\n'
+    '                event_loop.set_control_flow(ControlFlow::Poll);\n'
+    '            }\n',
+    '            #[cfg(target_os = "ios")]\n'
+    '            Action::Quit => {\n'
+    '                self.audio.stop_all();\n'
+    '                winit::platform::ios::vesper::quit_to_vesper();\n'
+    '            }\n'
+    '            #[cfg(not(target_os = "ios"))]\n'
+    '            Action::Quit => {\n'
+    '                self.begin_closing_save(true)?;\n'
+    '                event_loop.set_control_flow(ControlFlow::Poll);\n'
+    '            }\n'))
 edit('crates/horizon-client/src/game/interface/startup_menu.rs', lambda s: rep(s,
     '            Action::Quit => event_loop.exit(),\n',
     '            #[cfg(target_os = "ios")]\n'
@@ -279,8 +295,17 @@ def vendor_winit(src):
 
     edit(ios + '/event_loop.rs', event_loop)
 
-    # While Vesper's page shows (Quit Game), the run loop observers leave the game alone.
+    # While Vesper's page shows (Quit Game), the run loop observers leave the game alone. And the
+    # game shuts down once: iOS ending the app (Close Vesper) after it ended finds it done.
     def app_state(s):
+        s = rep(s, '''pub(crate) fn terminated(application: &UIApplication) {
+    let mtm = MainThreadMarker::from(application);
+''', '''pub(crate) fn terminated(application: &UIApplication) {
+    let mtm = MainThreadMarker::from(application);
+    if AppState::get_mut(mtm).has_terminated() {
+        return;
+    }
+''')
         for f in ('handle_wakeup_transition', 'handle_main_events_cleared', 'handle_events_cleared'):
             s = rep(s, 'pub fn %s(mtm: MainThreadMarker) {\n' % f,
                     'pub fn %s(mtm: MainThreadMarker) {\n    if super::vesper::paused() {\n        return;\n    }\n' % f)

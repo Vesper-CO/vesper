@@ -237,19 +237,20 @@ static NSArray<UIWindow *> *HideGame(void) {
 // The game ended on an error (winit, prepare.py). Called on the game's stack: the page is told
 // once the main run loop runs on the main stack again, from the main queue.
 void vesper_horizon_quit(void) {
-    dispatch_async(dispatch_get_main_queue(), ^{ VesperHorizonEnded(1); });
+    // A run loop timer, not the main queue: a main queue block can't wait on the main queue.
+    [NSTimer scheduledTimerWithTimeInterval:0.05 repeats:NO block:^(NSTimer *t) { VesperHorizonEnded(1); }];
 }
 
 // Quit Game on the title screen (winit-vesper.rs): the game stays there, Vesper's page comes
 // back. Called on the game's stack, as above.
 void vesper_horizon_paused(void) {
-    dispatch_async(dispatch_get_main_queue(), ^{
+    [NSTimer scheduledTimerWithTimeInterval:0.05 repeats:NO block:^(NSTimer *t) {
         paused = YES;
         UIApplication.sharedApplication.idleTimerDisabled = NO;
         gameWindows = HideGame();
         fprintf(stderr, "Vesper: back to Vesper, the game waits on its title screen\n");
         [NSNotificationCenter.defaultCenter postNotificationName:VesperHorizonPausedNotification object:nil];
-    });
+    }];
 }
 
 // Play after Quit Game: the game's windows again, and the game takes the main run loop back.

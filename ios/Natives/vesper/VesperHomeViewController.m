@@ -117,7 +117,7 @@ static NSError *VError(NSString *msg) {
         [me.webView.configuration.userContentController removeScriptMessageHandlerForName:@"vesper"];
         [me.webView removeFromSuperview];
     }];
-    [NSNotificationCenter.defaultCenter addObserverForName:VesperHorizonPausedNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) {
+    [NSNotificationCenter.defaultCenter addObserverForName:VesperHorizonPausedNotification object:nil queue:nil usingBlock:^(NSNotification *n) {
         VesperHomeViewController *me = weakSelf;
         if (!me) return;
         if (me.gameRunning) {
@@ -127,8 +127,10 @@ static NSError *VError(NSString *msg) {
             [me.view addSubview:me.webView];
         }
         [me emit:@"horizon-paused" payload:@{}];
+        // A page whose process iOS ended while the game played comes back blank: load it again.
+        [me.webView evaluateJavaScript:@"1" completionHandler:^(id r, NSError *e) { if (e) [me.webView reload]; }];
     }];
-    [NSNotificationCenter.defaultCenter addObserverForName:VesperHorizonEndedNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *n) {
+    [NSNotificationCenter.defaultCenter addObserverForName:VesperHorizonEndedNotification object:nil queue:nil usingBlock:^(NSNotification *n) {
         VesperHomeViewController *me = weakSelf;
         if (!me) return;
         if (me.gameRunning) {
@@ -728,6 +730,11 @@ static NSError *VError(NSString *msg) {
 }
 
 #pragma mark navigation
+
+// iOS may end the page's process to make room while the game plays: load the page again.
+- (void)webViewWebContentProcessDidTerminate:(WKWebView *)webView {
+    if (!self.gameRunning) [webView reload];
+}
 
 - (void)webView:(WKWebView *)webView decidePolicyForNavigationAction:(WKNavigationAction *)action decisionHandler:(void (^)(WKNavigationActionPolicy))decisionHandler {
     NSURL *url = action.request.URL;
