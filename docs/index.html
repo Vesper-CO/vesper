@@ -694,7 +694,7 @@ if ('IntersectionObserver' in window) {
   const linux = `Linux (<a href="${DL}Vesper-linux-x86_64.AppImage">AppImage</a>, <a href="${DL}Vesper-linux-amd64.deb">.deb</a>)`;
   const win = `<a href="${DL}Vesper-Setup.exe">Windows</a>`, mac = `<a href="${DL}Vesper-macOS.dmg">macOS</a>`;
   const all = ` · <a href="${REL}">All versions</a>`;
-  const phoneLink = () => `<a href="${ipa}">iPhone and iPad</a> (.ipa, for Sideloadly or AltStore) and <a href="${apk}">Android</a> (.apk)`;
+  const phoneLink = () => `<a href="${ipa}" data-phone="ios">iPhone and iPad</a> (.ipa, for Sideloadly or AltStore) and <a href="${apk}" data-phone="android">Android</a> (.apk)`;
   const links = (current) => ({
     windows: `Also for ${mac}, ${linux}, ${phoneLink()}.`,
     mac: `Also for ${win}, ${linux}, ${phoneLink()}.`,
@@ -757,6 +757,17 @@ if ('IntersectionObserver' in window) {
   };
   document.querySelectorAll('[data-guide-tab]').forEach((t) => t.addEventListener('click', () => guideFor(t.dataset.guideTab)));
   if (os === 'android') guideFor('android');
+  // Downloading the iPhone or Android app opens its guide and scrolls down to it (the download keeps going).
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest('a'); if (!a || a.closest('#guide')) return;
+    const href = a.getAttribute('href') || '';
+    const kind = a.dataset.phone || (a.hasAttribute('data-ipa-link') || /\.ipa$/i.test(href) ? 'ios'
+      : a.hasAttribute('data-apk-link') || /\.apk$/i.test(href) ? 'android'
+      : a.hasAttribute('data-dl') && (os === 'ios' || os === 'android') ? os : null);
+    if (!kind) return;
+    guideFor(kind);
+    setTimeout(() => document.getElementById('guide').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' }), 350);
+  });
 
   // Version and size from the newest release. A build missing from it (one system's build failed) sends that
   // system to the releases page instead of a broken link.
