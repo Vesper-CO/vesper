@@ -7,6 +7,8 @@ description = "When the stack in your hand runs out (blocks placed, food eaten, 
 authors = ["Vesper"]
 api = "0.2"
 side = "server"
+license = "GPL-3.0-or-later"
+capabilities = ["registries"]
 
 [native]
 game = "26.3"

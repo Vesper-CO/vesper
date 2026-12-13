@@ -7,6 +7,8 @@ description = "Shows your frame rate in the top left corner, in green, yellow or
 authors = ["Vesper"]
 api = "0.2"
 side = "client"
+license = "GPL-3.0-or-later"
+capabilities = ["registries"]
 
 [native]
 game = "26.3"

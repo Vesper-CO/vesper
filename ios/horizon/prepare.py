@@ -209,9 +209,34 @@ def vendor_winit(src):
             app_state::handle_nonuser_event(self.mtm, EventWrapper::StaticEvent(Event::Resumed));
             loop {
                 unsafe { core_foundation::runloop::CFRunLoopRun() };
+                // Vesper: Quit Game stopped the loop (vesper.rs). The game shuts down as when iOS
+                // ends an app (its windows destroyed, then LoopExiting), and the app quits.
+                if super::vesper::exit_requested() {
+                    if let Some(app) = &application {
+                        app_state::terminated(app);
+                    }
+                    std::process::exit(0);
+                }
             }
         }
 ''')
+        # Quit Game asks the loop to exit, which winit ignores on iOS: Vesper ends the app instead.
+        s = rep(s, '''    pub(crate) fn exit(&self) {
+        // https://developer.apple.com/library/archive/qa/qa1561/_index.html
+        // it is not possible to quit an iOS app gracefully and programmatically
+        tracing::warn!("`ControlFlow::Exit` ignored on iOS");
+    }
+
+    pub(crate) fn exiting(&self) -> bool {
+        false
+    }''', '''    pub(crate) fn exit(&self) {
+        // Vesper: Quit Game closes the app (vesper.rs stops the loop; `run` ends it).
+        super::vesper::request_exit();
+    }
+
+    pub(crate) fn exiting(&self) -> bool {
+        super::vesper::exit_requested()
+    }''')
         return s
 
     edit(ios + '/event_loop.rs', event_loop)

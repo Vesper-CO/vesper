@@ -7,6 +7,8 @@ description = "A small map of the land around you in a corner of the screen, dra
 authors = ["Vesper"]
 api = "0.2"
 side = "client"
+license = "GPL-3.0-or-later"
+capabilities = ["registries"]
 
 [native]
 game = "26.3"

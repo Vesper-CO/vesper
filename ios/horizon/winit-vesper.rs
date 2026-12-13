@@ -22,6 +22,21 @@ thread_local! {
     static CAPTURED: Cell<bool> = const { Cell::new(false) };
     static IME_ALLOWED: Cell<bool> = const { Cell::new(false) };
     static IME_AREA: Cell<Option<[f64; 4]>> = const { Cell::new(None) };
+    static EXIT: Cell<bool> = const { Cell::new(false) };
+}
+
+/// The game asked to exit (Quit Game): stop the main run loop once, so the attached loop in
+/// `EventLoop::run` shuts the game down outside any event and ends the app.
+pub(crate) fn request_exit() {
+    if !EXIT.replace(true) {
+        // SAFETY: CFRunLoopGetMain has no preconditions; stopping it makes CFRunLoopRun return.
+        unsafe { core_foundation::runloop::CFRunLoopStop(core_foundation::runloop::CFRunLoopGetMain()) };
+    }
+}
+
+/// Whether the game asked to exit.
+pub(crate) fn exit_requested() -> bool {
+    EXIT.get()
 }
 
 /// The game wants text (a text box has focus) or no longer does (Window::set_ime_allowed).

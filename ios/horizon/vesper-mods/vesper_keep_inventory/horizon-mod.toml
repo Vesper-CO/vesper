@@ -7,6 +7,8 @@ description = "Turns on the Keep Inventory game rule in every world you open: dy
 authors = ["Vesper"]
 api = "0.2"
 side = "server"
+license = "GPL-3.0-or-later"
+capabilities = ["registries"]
 
 [native]
 game = "26.3"
