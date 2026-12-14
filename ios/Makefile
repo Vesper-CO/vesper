@@ -29,6 +29,8 @@ all: clean package dsym
 
 help:
 	echo 'make horizon   builds Horizon (Java Edition, Rust) into build/horizon'
+	echo 'make jdk       builds the Java runtime for Build on this iPhone into build/jdk (BOOT_JDK: a JDK 26 or 27)'
+	echo 'make prepare-root  the preparer'"'"'s folder for Build on this iPhone (after make horizon; JAVA_HOME: a JDK 25+)'
 	echo 'make native    builds the app binary'
 	echo 'make assets    compiles Assets.xcassets'
 	echo 'make payload   makes artifacts/Payload/Vesper.app'
@@ -39,6 +41,20 @@ help:
 horizon:
 	echo '[Vesper $(VERSION)] horizon'
 	bash $(SOURCEDIR)/horizon/build.sh
+
+# Build on this iPhone: OpenJDK's Zero VM for iOS, and Vesper's part that runs the preparer's Java steps in it.
+jdk:
+	echo '[Vesper $(VERSION)] jdk'
+	WORK=$(SOURCEDIR)/build/jdk-work bash $(SOURCEDIR)/jdk/build.sh ios-device $(SOURCEDIR)/build/jdk
+	$(MAKE) jdk-host
+
+jdk-host:
+	rm -rf $(SOURCEDIR)/build/jdk/vesper-host
+	"$(BOOT_JDK)/bin/javac" --release 25 -d $(SOURCEDIR)/build/jdk/vesper-host $(SOURCEDIR)/jdk/host/xyz/playvesper/java/Host.java
+
+prepare-root:
+	echo '[Vesper $(VERSION)] prepare-root'
+	bash $(SOURCEDIR)/jdk/prepare-root.sh
 
 native:
 	echo '[Vesper $(VERSION)] native'
@@ -72,6 +88,14 @@ payload: native assets
 	# The native mods compiled into the game (horizon/native_mods.py): their packages, beside the executable.
 	rm -rf $(APP)/horizon-native-mods
 	if [ -d $(SOURCEDIR)/build/horizon/native-mods ]; then cp -R $(SOURCEDIR)/build/horizon/native-mods $(APP)/horizon-native-mods; fi
+	# Build on this iPhone: Java's classes and data (the VM takes lib/ beside the executable as java.home), Vesper's
+	# part, and the preparer's folder.
+	rm -rf $(APP)/lib $(APP)/horizon-prepare-root
+	if [ -f $(SOURCEDIR)/build/jdk/static/libjvm.a ] && [ -d $(SOURCEDIR)/build/horizon/prepare-root ]; then \
+		cp -R $(SOURCEDIR)/build/jdk/lib $(APP)/lib; \
+		cp -R $(SOURCEDIR)/build/jdk/vesper-host $(APP)/lib/vesper-host; \
+		cp -R $(SOURCEDIR)/build/horizon/prepare-root $(APP)/horizon-prepare-root; \
+	fi
 	rm -rf $(OUTPUTDIR)/Payload
 	mkdir -p $(OUTPUTDIR)/Payload
 	cp -R $(APP) $(OUTPUTDIR)/Payload/
@@ -90,4 +114,4 @@ dsym: payload
 clean:
 	rm -rf $(WORKINGDIR) $(OUTPUTDIR)
 
-.PHONY: all help horizon native assets payload package dsym clean
+.PHONY: all help horizon jdk jdk-host prepare-root native assets payload package dsym clean

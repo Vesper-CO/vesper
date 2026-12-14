@@ -19,6 +19,8 @@ horizon-mod-api = { path = "../horizon-mod-api" }
 horizon-mod-host = { path = "../horizon-mod-host", default-features = false }
 # Written by native_mods.py: the native mods from Horizon's library built into this game.
 vesper-native-mods = { path = "../vesper-native-mods" }
+# "Build on this iPhone": the preparer, its Java steps in the app's JVM (prepare.py).
+horizon-prepare = { path = "../horizon-prepare" }
 libc = "0.2"
 minisign-verify = "0.3"
 vesper-target = { path = "../vesper-target" }

@@ -6,7 +6,7 @@ on:
   push:
     branches: [main]
     tags-ignore: ['**']
-    paths: ['ios/**', '!ios/jdk/**', '.github/workflows/ios-ipa.yml']
+    paths: ['ios/**', '.github/workflows/ios-ipa.yml']
   pull_request:
     paths: ['ios/**', '.github/workflows/ios-ipa.yml']
   workflow_dispatch:
@@ -82,6 +82,33 @@ jobs:
           rustup target add aarch64-apple-ios
           rustc --version
 
+      # Build on this iPhone: a JDK 27 builds the Zero VM for iOS (cached until ios/jdk/build.sh changes) and
+      # Vesper's Java part; a JDK 25 compiles Horizon's exporters for the preparer's folder.
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: |
+            25
+            27
+
+      - name: Restore the Java runtime
+        uses: actions/cache@v4
+        with:
+          path: ios/build/jdk
+          key: jdk-ios-${{ hashFiles('ios/jdk/build.sh') }}
+
+      - name: Java runtime (Build on this iPhone)
+        env:
+          BOOT_JDK: ${{ env.JAVA_HOME_27_ARM64 }}
+        run: |
+          if [ -f build/jdk/static/libjvm.a ]; then
+            make jdk-host
+          else
+            brew install autoconf > /dev/null
+            make jdk
+          fi
+          du -sh build/jdk/static build/jdk/lib build/jdk/vesper-host
+
       # Restored from the newest earlier run and saved even when the build fails, so a failed
       # run's compiled crates still speed up the next one.
       - name: Restore Horizon's build cache
@@ -103,6 +130,11 @@ jobs:
         run: |
           make horizon
           ls -la build/horizon
+
+      - name: The preparer's folder (Build on this iPhone)
+        env:
+          JAVA_HOME: ${{ env.JAVA_HOME_25_ARM64 }}
+        run: make prepare-root
 
       - name: Save Horizon's build cache
         if: always() && steps.horizon-cache.outcome == 'success'
@@ -149,6 +181,13 @@ jobs:
           test -x "$APP/Vesper"
           test -d "$APP/Frameworks/UnzipKit.framework"
           nm "$APP/Vesper" | grep -q vesper_horizon_main && echo "Horizon: linked"
+          # Build on this iPhone: the Zero VM, its classes and Vesper's part, the preparer and its folder
+          nm "$APP/Vesper" | grep -q ' T _JNI_CreateJavaVM' && nm "$APP/Vesper" | grep -q vesper_prepare && echo "Java: linked"
+          test -f "$APP/lib/modules/java.base/java/lang/Object.class"
+          test -f "$APP/lib/vesper-host/xyz/playvesper/java/Host.class"
+          test -f "$APP/horizon-prepare-root/research-lock.json"
+          test -f "$APP/horizon-prepare-root/exporters/manifest.json"
+          echo "Java: lib $(du -sh "$APP/lib" | cut -f1), preparer's folder $(du -sh "$APP/horizon-prepare-root" | cut -f1)"
           # The native mods built into the game (horizon/native_mods.py), and their packages beside it.
           if [ -f "$APP/horizon-native-mods/index.json" ]; then
             echo "Native mods: $(jq '.mods | length' "$APP/horizon-native-mods/index.json") ($(du -sh "$APP/horizon-native-mods" | cut -f1))"

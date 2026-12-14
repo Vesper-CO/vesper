@@ -75,6 +75,29 @@ if(EXISTS "${HORIZON_DIR}/libvesper_horizon.a")
 else()
   message(STATUS "Horizon: no library in ${HORIZON_DIR}; building without Java Edition")
 endif()
+
+# "Build on this iPhone": OpenJDK's Zero VM as static libraries (ios/jdk/build.sh into ../build/jdk), for Horizon's
+# preparer's Java steps. Its natives are found by name at run time: every library whole, and their symbols exported.
+set(JDK_DIR "${CMAKE_CURRENT_LIST_DIR}/../build/jdk")
+if(EXISTS "${HORIZON_DIR}/libvesper_horizon.a" AND EXISTS "${JDK_DIR}/static/libjvm.a")
+  message(STATUS "Java: linking the Zero VM from ${JDK_DIR}")
+  target_compile_definitions(Vesper PRIVATE VESPER_JAVA=1)
+  target_include_directories(Vesper PRIVATE "${JDK_DIR}/include")
+  target_sources(Vesper PRIVATE vesper/VesperJava.m vesper/VesperJavaBuild.m)
+  set(JDK_LINK_ITEMS)
+  foreach(lib jvm java nio net zip jimage verify extnet fallbackLinker syslookup)
+    list(APPEND JDK_LINK_ITEMS "-Wl,-force_load,${JDK_DIR}/static/lib${lib}.a")
+  endforeach()
+  target_link_libraries(Vesper
+    ${JDK_LINK_ITEMS}
+    "${JDK_DIR}/static/libffi.a"
+    "-Wl,-export_dynamic"
+    "-lz"
+    "-lc++"
+    "-framework CoreFoundation"
+    "-framework SystemConfiguration"
+  )
+endif()
 set_target_properties(Vesper PROPERTIES
   OUTPUT_NAME Vesper
   MACOSX_BUNDLE TRUE

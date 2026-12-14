@@ -594,3 +594,51 @@ if os.path.exists(dst):
     shutil.rmtree(dst)
 shutil.copytree(os.path.join(HERE, 'vesper-target'), dst)
 print('copied:', dst)
+
+# ---------- 5. horizon-prepare on iOS ("Build on this iPhone") ----------
+# iOS starts no processes: every Java step runs in the app's own JVM (ios/jdk), through vesper_java.rs in worker.rs's
+# place. The preparer's root (research-lock.json, the exporters' sources and classes) is copied for the app by
+# build.sh before this runs, so its exporters key is the desktop's.
+shutil.copyfile(os.path.join(HERE, 'vesper-prepare', 'vesper_java.rs'), 'crates/horizon-prepare/src/vesper_java.rs')
+print('copied: crates/horizon-prepare/src/vesper_java.rs')
+edit('crates/horizon-prepare/src/lib.rs', lambda s: rep(
+    s, '\nmod worker;\n',
+    '\n#[cfg(not(target_os = "ios"))]\nmod worker;\n'
+    '// Vesper: iOS starts no processes; the Java steps run in the app\'s JVM.\n'
+    '#[cfg(target_os = "ios")]\n#[path = "vesper_java.rs"]\nmod worker;\n'))
+
+
+def prepare_java(s):
+    s = rep(s, '\nfn find_tools(major: i64, more: &[PathBuf], compiler: bool) -> Result<Jdk, String> {\n',
+            '\n// Vesper: on iOS the app\'s own JVM (vesper_java.rs) runs every Java step.\n'
+            '#[cfg(target_os = "ios")]\n'
+            'fn find_tools(_major: i64, _more: &[PathBuf], _compiler: bool) -> Result<Jdk, String> {\n'
+            '    Ok(Jdk { javac: PathBuf::from("/vesper/java/bin/javac"), java: PathBuf::from("/vesper/java/bin/java") })\n'
+            '}\n\n'
+            '#[cfg(not(target_os = "ios"))]\n'
+            'fn find_tools(major: i64, more: &[PathBuf], compiler: bool) -> Result<Jdk, String> {\n')
+    s = rep(s, '\n    pub fn java(&self, args: &[String], cwd: Option<&Path>, log: &fs::File) -> Result<(), String> {\n',
+            '\n    #[cfg(target_os = "ios")]\n'
+            '    pub fn java(&self, args: &[String], cwd: Option<&Path>, log: &fs::File) -> Result<(), String> {\n'
+            '        crate::worker::run(args, cwd, log)\n'
+            '    }\n\n'
+            '    #[cfg(not(target_os = "ios"))]\n'
+            '    pub fn java(&self, args: &[String], cwd: Option<&Path>, log: &fs::File) -> Result<(), String> {\n')
+    return s
+
+
+edit('crates/horizon-prepare/src/java.rs', prepare_java)
+
+
+def prepare_lib(s):
+    # The app's JVM has one working directory for every program: the data generator's output goes by full path
+    # instead of relative to its own.
+    old = '"--output".into(),\n                    "out".into(),'
+    new = '"--output".into(),\n                    arg(&datagen.join("out")),'
+    if old in s:
+        s = s.replace(old, new)
+    assert new in s, 'not found: the data generator\'s --output'
+    return s
+
+
+edit('crates/horizon-prepare/src/lib.rs', prepare_lib)

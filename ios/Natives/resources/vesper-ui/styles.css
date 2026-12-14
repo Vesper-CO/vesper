@@ -182,6 +182,12 @@ html:not(.ed-java) .only-j, .ed-java .only-b { display: none !important; }
 .steps li b { font-size: 14.5px; } .steps li span { color: var(--muted); font-size: 13px; line-height: 1.45; }
 
 /* Get from computer: the transfer's progress */
+.hz-build { display: grid; gap: 8px; margin: 12px 0; padding: 12px; border-radius: 14px; background: var(--glass2); border: 1px solid var(--line); }
+.hz-build p { margin: 0; }
+.hz-build .row.between { display: flex; justify-content: space-between; align-items: baseline; }
+.hz-bar { height: 6px; border-radius: 6px; background: rgba(255, 255, 255, .08); overflow: hidden; }
+.hz-bar i { display: block; height: 100%; width: 0; border-radius: 6px; background: var(--btn-grad); transition: width .25s; }
+.hz-or { margin: 14px 0 8px; font-size: 13px; color: var(--muted); font-weight: 600; }
 #sh-bar { height: 6px; border-radius: 6px; background: rgba(255, 255, 255, .08); overflow: hidden; }
 #sh-bar i { display: block; height: 100%; border-radius: 6px; background: var(--btn-grad); transition: width .25s; }
 

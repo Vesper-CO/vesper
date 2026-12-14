@@ -1,0 +1,216 @@
+// The Java "Build on this iPhone" runs: OpenJDK's Zero VM (an interpreter; iOS lets an app generate no code), linked
+// into the app (ios/jdk/build.sh). One JVM for the app's life, started the first time a step needs it; Host.java runs
+// in it each program horizon-prepare would start as a `java` process on a computer (vesper_java.rs calls these).
+#import <Foundation/Foundation.h>
+#include <jni.h>
+#include <stdarg.h>
+#include <unistd.h>
+#include "VesperJava.h"
+
+static JavaVM *vm;
+static jclass host;
+static NSString *startError;
+static FILE *vmLog;
+
+NSString *VesperJavaWorkDirectory(void) {
+    NSString *dir = [NSSearchPathForDirectoriesInDomains(NSLibraryDirectory, NSUserDomainMask, YES).firstObject
+        stringByAppendingPathComponent:@"Java"];
+    [NSFileManager.defaultManager createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
+    return dir;
+}
+
+// What the VM itself prints (its warnings, a crash's first lines) goes to Library/Java/jvm.log.
+static jint VMPrint(FILE *stream, const char *format, va_list args) {
+    return vmLog ? vfprintf(vmLog, format, args) : 0;
+}
+
+static void VMExit(jint code) {
+    if (vmLog) { fprintf(vmLog, "The JVM exited (%d)\n", code); fflush(vmLog); }
+}
+
+static void VMAbort(void) {
+    if (vmLog) { fputs("The JVM aborted\n", vmLog); fflush(vmLog); }
+}
+
+// The heap: a third of the phone's memory, from 1 to 3 GB. One program runs at a time; a 6 GB iPhone gets 2 GB.
+static long long HeapMegabytes(void) {
+    long long total = (long long)(NSProcessInfo.processInfo.physicalMemory >> 20);
+    return MAX(1024, MIN(3072, total / 3));
+}
+
+static BOOL Start(void) {
+    if (vm) return YES;
+    if (startError) return NO;
+    NSString *work = VesperJavaWorkDirectory();
+    vmLog = fopen([work stringByAppendingPathComponent:@"jvm.log"].fileSystemRepresentation, "w");
+    if (vmLog) setvbuf(vmLog, NULL, _IOLBF, 0);
+    // One working directory for every program (the preparer names their files by full path): Java keeps the one it
+    // starts in as user.dir.
+    chdir(work.fileSystemRepresentation);
+    NSString *bundle = NSBundle.mainBundle.bundlePath;
+    NSArray<NSString *> *options = @[
+        [@"-Djava.class.path=" stringByAppendingString:[bundle stringByAppendingPathComponent:@"lib/vesper-host"]],
+        [NSString stringWithFormat:@"-Xmx%lldm", HeapMegabytes()],
+        @"-Xss16m",
+        @"-XX:+UseSerialGC",
+        @"-XX:-UsePerfData",
+        @"-Xshare:off",
+        @"-Xrs",
+        [@"-XX:ErrorFile=" stringByAppendingString:[work stringByAppendingPathComponent:@"hs_err.log"]],
+        [@"-Djava.io.tmpdir=" stringByAppendingString:NSTemporaryDirectory()],
+        [@"-Duser.home=" stringByAppendingString:work],
+        @"-Dfile.encoding=UTF-8",
+        @"-Dstdout.encoding=UTF-8",
+        @"-Dstderr.encoding=UTF-8",
+        @"-Dsun.misc.unsafe.memory.access=allow",
+        @"-Dlog4j2.disableJmx=true",
+        @"-Dlog4j.skipJansi=true",
+        @"-Djava.awt.headless=true",
+    ];
+    NSUInteger n = options.count + 3;
+    JavaVMOption *opts = calloc(n, sizeof(JavaVMOption));
+    for (NSUInteger i = 0; i < options.count; i++) opts[i].optionString = strdup(options[i].UTF8String);
+    opts[n - 3].optionString = "vfprintf";
+    opts[n - 3].extraInfo = (void *)VMPrint;
+    opts[n - 2].optionString = "exit";
+    opts[n - 2].extraInfo = (void *)VMExit;
+    opts[n - 1].optionString = "abort";
+    opts[n - 1].extraInfo = (void *)VMAbort;
+    JavaVMInitArgs args = {.version = JNI_VERSION_21, .nOptions = (jint)n, .options = opts, .ignoreUnrecognized = JNI_TRUE};
+    JNIEnv *env = NULL;
+    NSDate *began = NSDate.date;
+    jint result = JNI_CreateJavaVM(&vm, (void **)&env, &args);
+    if (result != JNI_OK) {
+        vm = NULL;
+        startError = [NSString stringWithFormat:@"Java didn't start (%d); see Library/Java/jvm.log", result];
+        NSLog(@"Vesper: %@", startError);
+        return NO;
+    }
+    jclass found = (*env)->FindClass(env, "xyz/playvesper/java/Host");
+    if (!found || (*env)->ExceptionCheck(env)) {
+        (*env)->ExceptionDescribe(env);
+        (*env)->ExceptionClear(env);
+        startError = @"Java started without Vesper's part (lib/vesper-host)";
+        return NO;
+    }
+    host = (*env)->NewGlobalRef(env, found);
+    NSLog(@"Vesper: Java started in %.1f s (heap %lld MB)", -began.timeIntervalSinceNow, HeapMegabytes());
+    return YES;
+}
+
+static JNIEnv *Env(void) {
+    JNIEnv *env = NULL;
+    if ((*vm)->GetEnv(vm, (void **)&env, JNI_VERSION_21) == JNI_EDETACHED) {
+        JavaVMAttachArgs attach = {.version = JNI_VERSION_21, .name = "vesper-prepare", .group = NULL};
+        (*vm)->AttachCurrentThreadAsDaemon(vm, (void **)&env, &attach);
+    }
+    return env;
+}
+
+static char *Copy(NSString *text) {
+    return strdup((text ?: @"").UTF8String);
+}
+
+// The pending exception as text (cleared), or nil.
+static NSString *Failure(JNIEnv *env) {
+    jthrowable thrown = (*env)->ExceptionOccurred(env);
+    if (!thrown) return nil;
+    (*env)->ExceptionClear(env);
+    jclass object = (*env)->FindClass(env, "java/lang/Object");
+    jmethodID toString = (*env)->GetMethodID(env, object, "toString", "()Ljava/lang/String;");
+    jstring text = (*env)->CallObjectMethod(env, thrown, toString);
+    NSString *message = @"Java failed";
+    if (text && !(*env)->ExceptionCheck(env)) {
+        const char *chars = (*env)->GetStringUTFChars(env, text, NULL);
+        message = @(chars);
+        (*env)->ReleaseStringUTFChars(env, text, chars);
+    }
+    (*env)->ExceptionClear(env);
+    return message;
+}
+
+static jobjectArray Strings(JNIEnv *env, const char *json) {
+    NSArray *list = [NSJSONSerialization JSONObjectWithData:[NSData dataWithBytes:json length:strlen(json)] options:0 error:nil];
+    if (![list isKindOfClass:NSArray.class]) list = @[];
+    jobjectArray array = (*env)->NewObjectArray(env, (jsize)list.count, (*env)->FindClass(env, "java/lang/String"), NULL);
+    for (NSUInteger i = 0; i < list.count; i++) {
+        jstring s = (*env)->NewStringUTF(env, [list[i] description].UTF8String);
+        (*env)->SetObjectArrayElement(env, array, (jsize)i, s);
+        (*env)->DeleteLocalRef(env, s);
+    }
+    return array;
+}
+
+static jstring Str(JNIEnv *env, const char *text) {
+    return (*env)->NewStringUTF(env, text ?: "");
+}
+
+char *vesper_java_run(const char *args, const char *cwd, const char *log, int *code) {
+    @autoreleasepool {
+        if (!Start()) return Copy(startError);
+        JNIEnv *env = Env();
+        (*env)->PushLocalFrame(env, 64);
+        chdir(VesperJavaWorkDirectory().fileSystemRepresentation);
+        jmethodID run = (*env)->GetStaticMethodID(env, host, "run", "([Ljava/lang/String;Ljava/lang/String;)I");
+        *code = (*env)->CallStaticIntMethod(env, host, run, Strings(env, args), Str(env, log));
+        NSString *failed = Failure(env);
+        (*env)->PopLocalFrame(env, NULL);
+        return failed ? Copy(failed) : NULL;
+    }
+}
+
+char *vesper_java_worker_start(const char *classes, const char *classpath, const char *cwd, const char *log, int *id) {
+    @autoreleasepool {
+        if (!Start()) return Copy(startError);
+        JNIEnv *env = Env();
+        (*env)->PushLocalFrame(env, 16);
+        chdir(VesperJavaWorkDirectory().fileSystemRepresentation);
+        jmethodID start = (*env)->GetStaticMethodID(env, host, "workerStart",
+            "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)I");
+        *id = (*env)->CallStaticIntMethod(env, host, start, Str(env, classes), Str(env, classpath), Str(env, log));
+        NSString *failed = Failure(env);
+        (*env)->PopLocalFrame(env, NULL);
+        return failed ? Copy(failed) : NULL;
+    }
+}
+
+char *vesper_java_worker_task(int id, const char *cwd, const char *log, const char *main, const char *args) {
+    @autoreleasepool {
+        if (!Start()) return Copy(startError);
+        JNIEnv *env = Env();
+        (*env)->PushLocalFrame(env, 64);
+        chdir(VesperJavaWorkDirectory().fileSystemRepresentation);
+        jmethodID task = (*env)->GetStaticMethodID(env, host, "workerTask",
+            "(ILjava/lang/String;Ljava/lang/String;[Ljava/lang/String;)Ljava/lang/String;");
+        jstring reply = (*env)->CallStaticObjectMethod(env, host, task, (jint)id, Str(env, log), Str(env, main), Strings(env, args));
+        NSString *failed = Failure(env);
+        if (!failed && reply) {
+            const char *chars = (*env)->GetStringUTFChars(env, reply, NULL);
+            if (chars[0]) failed = @(chars);
+            (*env)->ReleaseStringUTFChars(env, reply, chars);
+        }
+        (*env)->PopLocalFrame(env, NULL);
+        return failed ? Copy(failed) : NULL;
+    }
+}
+
+void vesper_java_worker_end(int id) {
+    if (!vm || !host) return;
+    JNIEnv *env = Env();
+    jmethodID end = (*env)->GetStaticMethodID(env, host, "workerEnd", "(I)V");
+    (*env)->CallStaticVoidMethod(env, host, end, (jint)id);
+    (*env)->ExceptionClear(env);
+}
+
+void vesper_java_free(char *text) {
+    free(text);
+}
+
+BOOL VesperJavaUsedUp(void) {
+    if (!vm || !host) return NO;
+    JNIEnv *env = Env();
+    jmethodID used = (*env)->GetStaticMethodID(env, host, "usedUp", "()Z");
+    BOOL result = (*env)->CallStaticBooleanMethod(env, host, used);
+    (*env)->ExceptionClear(env);
+    return result;
+}

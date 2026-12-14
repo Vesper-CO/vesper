@@ -524,6 +524,7 @@ $('#edswitch').addEventListener('click', (e) => {
 const HORIZON_URL = 'https://github.com/horizon-rust/horizon';
 let horizon = null; // { available, ready, folder, running } from the app; null in a browser
 let account = { signedIn: false }; // { signedIn, name, uuid, skin } from the app (never a token)
+let build = null; // Build on this iPhone: { available, running, stage, fraction, message } from the app
 let login = null; // { user_code, device_code, ... } while signing in
 function accountHTML() {
   if (!window.__VESPER_APP__) return '';
@@ -589,7 +590,9 @@ function horizonHTML() {
   if (!horizon.ready) {
     return `${accountHTML()}<div class="card soon">
       <h3>Set up Java Edition</h3>
-      <p class="muted">Java Edition runs on <b>Horizon</b>, Minecraft: Java Edition in Rust, with no JIT. It needs the game's resources, made once from your own copy of Minecraft: Java Edition by Vesper on a computer.</p>
+      <p class="muted">Java Edition runs on <b>Horizon</b>, Minecraft: Java Edition in Rust, with no JIT. It needs the game's resources, made once from Minecraft: Java Edition's own files.${build && build.available ? ' Build them on this iPhone, or get them from Vesper on a computer.' : ' Vesper on a computer makes them.'}</p>
+      ${buildHTML()}
+      ${build && build.available ? '<h4 class="hz-or">Or get them from a computer</h4>' : ''}
       <ol class="steps">
         <li><b>Prepare on your computer</b><span>Open Vesper, pick the Rust edition and press Play once.</span></li>
         <li><b>Send from your computer</b><span>There, open Settings › iPhone › Send to iPhone.</span></li>
@@ -624,12 +627,60 @@ function horizonHTML() {
       <b>${controlsSize}%</b></label>
   </div>`;
 }
+// Build on this iPhone: Vesper downloads Minecraft from Mojang and runs Horizon's preparer here (VesperJavaBuild.m).
+function buildHTML() {
+  if (!build || !build.available) return '';
+  if (build.running) {
+    const pct = Math.round((build.fraction || 0) * 100);
+    return `<div class="hz-build">
+      <div class="row between"><b>${build.stage === 'download' ? 'Downloading from Mojang' : 'Building on this iPhone'}</b><span class="small muted">${pct}%</span></div>
+      <div class="hz-bar"><i style="width:${pct}%"></i></div>
+      <p class="small muted hz-build-msg">${esc(build.message || '')}</p>
+      <p class="small"><b>Keep Vesper open.</b> The screen stays on by itself; plugging in helps.</p>
+    </div>`;
+  }
+  return `<div class="hz-build">
+    <p class="small muted">${build.stage === 'failed' ? `The last try stopped: ${esc(build.message || '')}` : 'Downloads the game files from Mojang (about 1 GB) and builds the resources here. It takes a while, about 10 to 30 minutes; keep Vesper open.'}</p>
+    <button class="btn sm primary fx-glow" data-hz="build">${build.stage === 'failed' ? 'Try again' : 'Build on this iPhone'}</button>
+  </div>`;
+}
+listen('build-progress', (ev) => {
+  build = Object.assign(build || { available: true }, ev.payload, { running: true });
+  const el = $('.java-soon .hz-build');
+  if (!el || !el.querySelector('.hz-bar')) return renderHorizon();
+  const pct = Math.round((build.fraction || 0) * 100);
+  el.querySelector('.hz-bar i').style.width = `${pct}%`;
+  el.querySelector('.row span').textContent = `${pct}%`;
+  el.querySelector('.row b').textContent = build.stage === 'download' ? 'Downloading from Mojang' : 'Building on this iPhone';
+  if (build.message) el.querySelector('.hz-build-msg').textContent = build.message;
+});
+async function startBuild() {
+  if (!account.signedIn) {
+    toast('Sign in with your Microsoft account first: the game files come from Mojang for your account.', true);
+    return FX.shake($('.java-soon .acc-card'));
+  }
+  build = Object.assign(build || {}, { running: true, stage: 'download', fraction: 0, message: 'Starting…' });
+  renderHorizon();
+  FX.haptic('medium');
+  try {
+    await invoke('build_start');
+    toast('Java Edition is ready.', false, 'ok');
+    FX.haptic('success');
+  } catch (e) {
+    FX.haptic('error');
+    logSheet('Building on this iPhone stopped', String((e && e.message) || e) + '\n\nThe whole log is in Files › Vesper › Horizon › logs › build-on-iphone.log.');
+  }
+  try { build = await invoke('build_status'); } catch { /* keep */ }
+  await refreshHorizon();
+  if (horizon && horizon.ready) FX.confetti($('.java-soon [data-hz="play"]'));
+}
 function renderHorizon() {
   $$('.java-soon').forEach((el) => (el.innerHTML = horizonHTML()));
 }
 async function refreshHorizon() {
   if (!window.__VESPER_APP__) return renderHorizon();
   try { horizon = await invoke('horizon_status'); } catch { horizon = null; }
+  try { build = await invoke('build_status'); } catch { build = null; }
   try { profiles = await invoke('profiles_list'); } catch { profiles = null; }
   try { controlsSize = Math.round((await invoke('controls_size')).size * 100); } catch { /* keep */ }
   await refreshAccount();
@@ -1037,6 +1088,8 @@ document.addEventListener('click', async (e) => {
   try {
     if (act === 'receive') {
       return receiveSheet();
+    } else if (act === 'build') {
+      return startBuild();
     } else if (act === 'tune') {
       const r = await invoke('horizon_tune');
       FX.haptic('success');

@@ -1,6 +1,6 @@
 # "Build on this iPhone": the Java runtime the iOS app runs vanilla's data generator and Horizon's exporters with
 # (OpenJDK's Zero VM as static libraries, ios/jdk/build.sh), and a timing of the whole preparation under Zero on a
-# Linux runner beside HotSpot, for comparison. Run by hand; the IPA build uses the runtime from here.
+# Linux runner beside HotSpot, for comparison. Run by hand; the IPA build (ios-ipa.yml) builds its own runtime the same way.
 name: Vesper iOS Java runtime
 
 on:
@@ -14,14 +14,11 @@ on:
         description: 'Time the preparation under Zero (Linux)'
         type: boolean
         default: true
-  push:
-    branches: [main]
-    paths: ['ios/jdk/**', '.github/workflows/ios-jdk.yml']
 
 jobs:
   runtime:
     name: Zero runtime (${{ matrix.target }})
-    if: github.event_name == 'push' || inputs.runtime
+    if: inputs.runtime
     runs-on: macos-15
     timeout-minutes: 240
     strategy:
@@ -55,7 +52,7 @@ jobs:
 
   bench:
     name: Preparation under Zero (timing)
-    if: github.event_name == 'push' || inputs.bench
+    if: inputs.bench
     runs-on: ubuntu-latest
     container: debian:sid
     timeout-minutes: 300

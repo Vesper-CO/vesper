@@ -9,6 +9,9 @@
 #import "VesperHorizonControls.h"
 #import "VesperAccount.h"
 #import "VesperShare.h"
+#if VESPER_JAVA
+#import "VesperJavaBuild.h"
+#endif
 
 #if __has_include("VesperSecrets.h")
 #import "VesperSecrets.h" // written by CI: #define VESPER_CF_KEY "..."
@@ -344,6 +347,21 @@ static NSError *VError(NSString *msg) {
         VesperShareReceive(str(@"host"), [str(@"port") integerValue], str(@"code") ?: @"",
             ^(int64_t got, int64_t total) { [weakSelf emit:@"share-progress" payload:@{@"got": @(got), @"total": @(total)}]; },
             ^(NSDictionary *result, NSString *error) { reply(result, error); });
+    } else if ([cmd isEqualToString:@"build_status"]) {
+#if VESPER_JAVA
+        reply(VesperJavaBuildStatus(), nil);
+#else
+        reply(@{@"available": @NO}, nil);
+#endif
+    } else if ([cmd isEqualToString:@"build_start"]) {
+        // "Build on this iPhone": replies when the resources are ready (or it failed); build-progress meanwhile
+#if VESPER_JAVA
+        __weak VesperHomeViewController *weakSelf = self;
+        VesperJavaBuildStart(^(NSDictionary *update) { [weakSelf emit:@"build-progress" payload:update]; },
+            ^(NSString *error) { reply(error ? nil : @{}, error); });
+#else
+        reply(nil, @"This build of Vesper can't build Java Edition's resources on the phone.");
+#endif
     } else if ([cmd isEqualToString:@"share_cancel"]) {
         VesperShareCancel();
         reply(@{}, nil);
