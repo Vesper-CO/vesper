@@ -154,7 +154,8 @@ public final class Host {
             for (Object r : all) {
                 var tags = new HashMap<Object, List<?>>();
                 try (var stream = (Stream<?>) getTags.invoke(r)) {
-                    for (Object tag : (Iterable<?>) stream::iterator) {
+                    for (var it = stream.iterator(); it.hasNext();) {
+                        Object tag = it.next();
                         tags.put(tagKey.invoke(tag), ((Stream<?>) tagStream.invoke(tag)).toList());
                     }
                 }
