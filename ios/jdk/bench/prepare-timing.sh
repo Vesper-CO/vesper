@@ -12,7 +12,7 @@ for f in "$JDK"/*; do [ "$(basename "$f")" = bin ] || ln -s "$f" "$WRAP/"; done
 case $MODE in
     jit) VM=() ;;
     int) VM=(-Xint) ;;
-    zero) VM=(-zero) ;;
+    zero) VM=(-zero -Xshare:off) ;;  # Debian's Zero warns about its CDS archive on stdout, where the workers reply
 esac
 # horizon-prepare passes -XX:TieredStopAtLevel=1: there is no compiler to stop in -Xint or Zero.
 cat > "$WRAP/bin/java" << EOF
