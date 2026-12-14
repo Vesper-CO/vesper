@@ -54,6 +54,19 @@
             <meta-data android:name="android.app.lib_name" android:value="vesper_horizon" />
         </activity>
 
+        <!-- Java Edition on the Java engine: Mojang's game in a JVM, in the game's process like Horizon. -->
+        <activity
+            android:name=".JavaGameActivity"
+            android:process=":game"
+            android:exported="false"
+            android:label="Java Edition"
+            android:taskAffinity="xyz.playvesper.android.game"
+            android:launchMode="singleTask"
+            android:screenOrientation="sensorLandscape"
+            android:theme="@style/Vesper.Game"
+            android:resizeableActivity="false"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density|fontScale|layoutDirection|locale|mcc|mnc|touchscreen|colorMode" />
+
         <!-- Set up on this phone: downloads Minecraft from Mojang and prepares Java Edition's resources. -->
         <service
             android:name=".PrepareService"

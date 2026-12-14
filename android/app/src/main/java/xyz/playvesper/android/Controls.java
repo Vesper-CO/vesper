@@ -91,7 +91,7 @@ final class Controls extends View {
     // What's been typed since the keyboard came up: drawn above it, since it covers the game's text box.
     private final StringBuilder typed = new StringBuilder();
     private final Paint stripPaint = new Paint(), typedPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Runnable overlayFocusOff = () -> Horizon.overlayFocus(false);
+    private final Runnable overlayFocusOff = () -> input.overlayFocus(false);
     private final float[] stickCenter = new float[2], knobCenter = new float[2];
     private boolean captured, attached, textWanted, keyboardShown;
     private int guiScale;
@@ -104,6 +104,9 @@ final class Controls extends View {
             ui.postDelayed(this, 200);
         }
     };
+
+    /** The game the controls drive: Horizon (GameActivity) or the Java engine (JavaGameActivity). */
+    static GameInput input;
 
     static Controls attach(Activity activity, double size, String gameDir) {
         Controls c = new Controls(activity, size, gameDir);
@@ -143,12 +146,14 @@ final class Controls extends View {
 
         // Top, in the middle: three small buttons. Bottom right: jump and sneak. The inventory is the "…"
         // beside the hotbar.
-        buttons.add(new Button("View", "view", "key:" + Horizon.K_F5, false, false));
-        buttons.add(new Button("Chat", "chat", "key:" + Horizon.K_T, false, false));
-        buttons.add(new Button("Pause", "menu", "key:" + Horizon.K_ESCAPE, true, false));
-        buttons.add(new Button("Jump", "jump", "key:" + Horizon.K_SPACE, false, false));
-        buttons.add(new Button("Sneak", "sneak", "key:" + Horizon.K_SHIFT, false, true));
-        buttons.add(new Button("Inventory", "more", "key:" + Horizon.K_E, false, false));
+        buttons.add(new Button("View", "view", "key:" + GameInput.K_F5, false, false));
+        buttons.add(new Button("Chat", "chat", "key:" + GameInput.K_T, false, false));
+        buttons.add(new Button("Pause", "menu", "key:" + GameInput.K_ESCAPE, true, false));
+        buttons.add(new Button("Jump", "jump", "key:" + GameInput.K_SPACE, false, false));
+        buttons.add(new Button("Sneak", "sneak", "key:" + GameInput.K_SHIFT, false, true));
+        buttons.add(new Button("Inventory", "more", "key:" + GameInput.K_E, false, false));
+        // In menus, for a game that doesn't say when a text field has the focus (the Java engine).
+        buttons.add(new Button("Keyboard", "chat", "keyboard:0", true, false));
     }
 
     private static boolean isTablet(Context c) {
@@ -204,6 +209,7 @@ final class Controls extends View {
         for (int i = 0; i < row.length; i++) named(row[i]).frame.set(x + i * (t + gap), top, x + i * (t + gap) + t, top + t);
         Button pause = named("Pause");
         if (!captured) pause.frame.set(left, top, left + t, top + t);
+        named("Keyboard").frame.set(right - t, top, right, top + t);
         pause.symbol = captured ? "menu" : "back";
         RectF bar = hotbarRect();
         float slot = bar.height(), g = slot / 11;
@@ -258,23 +264,24 @@ final class Controls extends View {
 
     private void selectSlot(int slot) {
         if (slot < 0) return;
-        Horizon.key(Horizon.K_1 + slot, true);
-        Horizon.key(Horizon.K_1 + slot, false);
+        input.key(GameInput.K_1 + slot, true);
+        input.key(GameInput.K_1 + slot, false);
     }
 
     // ---------- mode ----------
 
     private void refreshMode() {
-        boolean now = Horizon.captured();
+        boolean now = input.captured();
         boolean changed = now != captured;
         captured = now;
         for (Button b : buttons) b.hidden = !(captured || b.menu);
+        named("Keyboard").hidden = captured || !(input instanceof JavaInput);
         if (changed) {
             releaseAll();
             layout();
         }
         if (captured) layout(); // the inventory follows the game's GUI scale
-        boolean wants = Horizon.textFocused();
+        boolean wants = input.textFocused();
         if (wants && !textWanted) showKeyboard();
         else if (!wants && textWanted) hideKeyboard();
         textWanted = wants;
@@ -293,9 +300,16 @@ final class Controls extends View {
         String[] parts = action.split(":");
         int n = Integer.parseInt(parts[1]);
         switch (parts[0]) {
-            case "key": Horizon.key(n, down); break;
-            case "mouse": Horizon.mouseButton(n, down); break;
-            case "scroll": if (down) Horizon.scroll(n); break;
+            case "key": input.key(n, down); break;
+            case "mouse": input.mouseButton(n, down); break;
+            case "scroll": if (down) input.scroll(n); break;
+            case "keyboard":
+                if (down && input instanceof JavaInput) {
+                    ((JavaInput) input).wantKeyboard(true);
+                    textWanted = true;
+                    showKeyboard();
+                }
+                break;
             default: break;
         }
     }
@@ -306,7 +320,7 @@ final class Controls extends View {
     private void pointAt(float x, float y) {
         getLocationOnScreen(here);
         activity.getWindow().getDecorView().getLocationOnScreen(game);
-        Horizon.pointer(x + here[0] - game[0], y + here[1] - game[1]);
+        input.pointer(x + here[0] - game[0], y + here[1] - game[1]);
     }
 
     private void after(long ms, Runnable r) {
@@ -317,9 +331,9 @@ final class Controls extends View {
     private void pressSoon(Touch s) {
         after(35, () -> {
             if (s.role != Role.POINT) return; // became a scroll
-            Horizon.mouseButton(Horizon.LEFT, true);
+            input.mouseButton(GameInput.LEFT, true);
             s.pressed = true;
-            if (s.releaseOnPress) after(50, () -> Horizon.mouseButton(Horizon.LEFT, false));
+            if (s.releaseOnPress) after(50, () -> input.mouseButton(GameInput.LEFT, false));
         });
     }
 
@@ -330,8 +344,8 @@ final class Controls extends View {
             @Override
             public void run() {
                 if (s.role != Role.HOTBAR) return;
-                Horizon.key(Horizon.K_Q, true);
-                Horizon.key(Horizon.K_Q, false);
+                input.key(GameInput.K_Q, true);
+                input.key(GameInput.K_Q, false);
                 s.holdTask = this;
                 ui.postDelayed(this, DROP_REPEAT);
             }
@@ -354,13 +368,13 @@ final class Controls extends View {
     private void setStickKeys(Set<Integer> keys) {
         for (Integer k : new ArrayList<>(stickKeys)) {
             if (!keys.contains(k)) {
-                Horizon.key(k, false);
+                input.key(k, false);
                 stickKeys.remove(k);
             }
         }
         for (Integer k : keys) {
             if (!stickKeys.contains(k)) {
-                Horizon.key(k, true);
+                input.key(k, true);
                 stickKeys.add(k);
             }
         }
@@ -374,11 +388,11 @@ final class Controls extends View {
         knobCenter[1] = stickCenter[1] + Math.max(-radius, Math.min(radius, dy));
         float nx = dx / radius, ny = dy / radius;
         Set<Integer> keys = new HashSet<>();
-        if (ny < -0.35f) keys.add(Horizon.K_W);
-        if (ny > 0.35f) keys.add(Horizon.K_S);
-        if (nx < -0.35f) keys.add(Horizon.K_A);
-        if (nx > 0.35f) keys.add(Horizon.K_D);
-        if (ny < -0.35f && -dy > radius * 1.15f) keys.add(Horizon.K_CTRL); // pushed past the top edge: sprint
+        if (ny < -0.35f) keys.add(GameInput.K_W);
+        if (ny > 0.35f) keys.add(GameInput.K_S);
+        if (nx < -0.35f) keys.add(GameInput.K_A);
+        if (nx > 0.35f) keys.add(GameInput.K_D);
+        if (ny < -0.35f && -dy > radius * 1.15f) keys.add(GameInput.K_CTRL); // pushed past the top edge: sprint
         setStickKeys(keys);
     }
 
@@ -420,7 +434,7 @@ final class Controls extends View {
                 for (int i = 0; i < touches.size(); i++) {
                     Touch o = touches.valueAt(i);
                     if (o.role == Role.POINT) {
-                        Horizon.mouseButton(Horizon.LEFT, false);
+                        input.mouseButton(GameInput.LEFT, false);
                         o.role = Role.SCROLL;
                     }
                 }
@@ -444,7 +458,7 @@ final class Controls extends View {
         s.holdTask = () -> {
             if (s.role != Role.LOOK || Math.hypot(s.lastX - s.startX, s.lastY - s.startY) > TAP_MOVE * dp) return;
             s.holding = true; // held still: break
-            Horizon.mouseButton(Horizon.LEFT, true);
+            input.mouseButton(GameInput.LEFT, true);
         };
         ui.postDelayed(s.holdTask, HOLD);
     }
@@ -458,7 +472,7 @@ final class Controls extends View {
         s.lastY = y;
         switch (s.role) {
             case STICK: moveStick(x, y); break;
-            case LOOK: Horizon.look((x - px) / dp * LOOK_SCALE, (y - py) / dp * LOOK_SCALE); break;
+            case LOOK: input.look((x - px) / dp * LOOK_SCALE, (y - py) / dp * LOOK_SCALE); break;
             case POINT: pointAt(x, y); break;
             case HOTBAR: {
                 RectF bar = hotbarRect();
@@ -473,7 +487,7 @@ final class Controls extends View {
             case SCROLL: {
                 float dy = y - s.startY;
                 if (Math.abs(dy) >= 24 * dp) {
-                    Horizon.scroll(dy > 0 ? 1 : -1);
+                    input.scroll(dy > 0 ? 1 : -1);
                     s.startX = x;
                     s.startY = y;
                 }
@@ -501,17 +515,17 @@ final class Controls extends View {
                 break;
             case LOOK:
                 if (s.holding) {
-                    Horizon.mouseButton(Horizon.LEFT, false);
+                    input.mouseButton(GameInput.LEFT, false);
                 } else if (!cancelled && SystemClock.uptimeMillis() - s.began < TAP
                         && Math.hypot(s.lastX - s.startX, s.lastY - s.startY) <= TAP_MOVE * dp) {
                     // A quick tap, as on phone Minecraft: hit a mob, use or place on anything else.
-                    int button = Horizon.target() == 2 ? Horizon.LEFT : Horizon.RIGHT;
-                    Horizon.mouseButton(button, true);
-                    after(50, () -> Horizon.mouseButton(button, false));
+                    int button = input.target() == 2 ? GameInput.LEFT : GameInput.RIGHT;
+                    input.mouseButton(button, true);
+                    after(50, () -> input.mouseButton(button, false));
                 }
                 break;
             case POINT:
-                if (s.pressed) Horizon.mouseButton(Horizon.LEFT, false);
+                if (s.pressed) input.mouseButton(GameInput.LEFT, false);
                 else {
                     // Still waiting for its press: click, then let go.
                     s.role = Role.POINT;
@@ -570,20 +584,20 @@ final class Controls extends View {
     }
 
     private void sendText(String text) {
-        Horizon.text(text);
+        input.text(text);
         typed.append(text);
         invalidate();
     }
 
     private void backspace() {
-        tapKey(Horizon.K_BACKSPACE);
+        tapKey(GameInput.K_BACKSPACE);
         if (typed.length() > 0) typed.setLength(typed.length() - 1);
         invalidate();
     }
 
     private void showKeyboard() {
         ui.removeCallbacks(overlayFocusOff);
-        Horizon.overlayFocus(true);
+        input.overlayFocus(true);
         typed.setLength(0);
         setWindowFocusable(true);
         requestFocus();
@@ -610,9 +624,9 @@ final class Controls extends View {
     }
 
     private void keyboardAgainAt(float x, float y) {
-        if (keyboardShown || !Horizon.textFocused()) return;
+        if (keyboardShown || !input.textFocused()) return;
         double[] a = new double[4];
-        if (!Horizon.textArea(a)) return;
+        if (!input.textArea(a)) return;
         getLocationOnScreen(here);
         activity.getWindow().getDecorView().getLocationOnScreen(game);
         float bx = (float) a[0] - here[0] + game[0], by = (float) a[1] - here[1] + game[1];
@@ -625,8 +639,8 @@ final class Controls extends View {
     }
 
     private void tapKey(int key) {
-        Horizon.key(key, true);
-        Horizon.key(key, false);
+        input.key(key, true);
+        input.key(key, false);
     }
 
     @Override
@@ -659,7 +673,7 @@ final class Controls extends View {
             }
 
             private void enter() {
-                tapKey(Horizon.K_ENTER);
+                tapKey(GameInput.K_ENTER);
                 putKeyboardAway();
             }
 
@@ -703,8 +717,8 @@ final class Controls extends View {
                     case KeyEvent.KEYCODE_DEL: backspace(); break;
                     case KeyEvent.KEYCODE_ENTER:
                     case KeyEvent.KEYCODE_NUMPAD_ENTER: enter(); break;
-                    case KeyEvent.KEYCODE_TAB: tapKey(Horizon.K_TAB); break;
-                    case KeyEvent.KEYCODE_ESCAPE: tapKey(Horizon.K_ESCAPE); break;
+                    case KeyEvent.KEYCODE_TAB: tapKey(GameInput.K_TAB); break;
+                    case KeyEvent.KEYCODE_ESCAPE: tapKey(GameInput.K_ESCAPE); break;
                     default: {
                         int ch = e.getUnicodeChar();
                         if (ch > 0) sendText(new String(Character.toChars(ch)));
@@ -725,21 +739,21 @@ final class Controls extends View {
     public boolean onKeyDown(int keyCode, KeyEvent event) {
         if (keyCode == KeyEvent.KEYCODE_BACK) {
             // With the keyboard away and the game still wanting text, Back leaves the text box (Escape).
-            tapKey(Horizon.K_ESCAPE);
+            tapKey(GameInput.K_ESCAPE);
             return true;
         }
         // A hardware keyboard (or adb) while a text box has focus: its keys come here, not to the input
         // connection.
-        if (Horizon.textFocused()) {
+        if (input.textFocused()) {
             switch (keyCode) {
                 case KeyEvent.KEYCODE_DEL: backspace(); return true;
                 case KeyEvent.KEYCODE_ENTER:
                 case KeyEvent.KEYCODE_NUMPAD_ENTER:
-                    tapKey(Horizon.K_ENTER);
+                    tapKey(GameInput.K_ENTER);
                     putKeyboardAway();
                     return true;
-                case KeyEvent.KEYCODE_TAB: tapKey(Horizon.K_TAB); return true;
-                case KeyEvent.KEYCODE_ESCAPE: tapKey(Horizon.K_ESCAPE); return true;
+                case KeyEvent.KEYCODE_TAB: tapKey(GameInput.K_TAB); return true;
+                case KeyEvent.KEYCODE_ESCAPE: tapKey(GameInput.K_ESCAPE); return true;
                 default: {
                     int ch = event.getUnicodeChar();
                     if (ch > 0) {

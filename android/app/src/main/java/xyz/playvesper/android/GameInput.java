@@ -1,0 +1,48 @@
+package xyz.playvesper.android;
+
+/** What the touch controls (Controls) send to the game and ask it, for either engine. Called on the UI thread. */
+interface GameInput {
+    // The same order as Horizon's KEYS (vesper-horizon-android/lib.rs).
+    int K_W = 0, K_A = 1, K_S = 2, K_D = 3, K_SPACE = 4, K_SHIFT = 5, K_CTRL = 6, K_E = 7, K_Q = 8,
+            K_ESCAPE = 9, K_1 = 10, K_ENTER = 19, K_T = 20, K_F5 = 21, K_SLASH = 22, K_F3 = 23, K_TAB = 24,
+            K_BACKSPACE = 25, K_C = 26;
+    int LEFT = 0, RIGHT = 1;
+
+    void key(int key, boolean pressed);
+
+    void mouseButton(int button, boolean pressed);
+
+    void look(double dx, double dy);
+
+    void pointer(double x, double y);
+
+    void scroll(float lines);
+
+    void text(String text);
+
+    void overlayFocus(boolean focused);
+
+    /** What the crosshair is on: 0 nothing (or not known), 1 a block, 2 an entity. */
+    int target();
+
+    boolean captured();
+
+    boolean textFocused();
+
+    boolean textArea(double[] out);
+
+    /** Horizon, through libvesper_horizon (loaded only when this is used). */
+    final class Rust implements GameInput {
+        public void key(int key, boolean pressed) { Horizon.key(key, pressed); }
+        public void mouseButton(int button, boolean pressed) { Horizon.mouseButton(button, pressed); }
+        public void look(double dx, double dy) { Horizon.look(dx, dy); }
+        public void pointer(double x, double y) { Horizon.pointer(x, y); }
+        public void scroll(float lines) { Horizon.scroll(lines); }
+        public void text(String text) { Horizon.text(text); }
+        public void overlayFocus(boolean focused) { Horizon.overlayFocus(focused); }
+        public int target() { return Horizon.target(); }
+        public boolean captured() { return Horizon.captured(); }
+        public boolean textFocused() { return Horizon.textFocused(); }
+        public boolean textArea(double[] out) { return Horizon.textArea(out); }
+    }
+}

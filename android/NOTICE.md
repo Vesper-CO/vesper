@@ -29,9 +29,27 @@ iOS (`../ios`), under the same license.
 - The Android NDK's `libc++_shared.so` (LLVM libc++, Apache-2.0 with LLVM exceptions), which that Java needs.
 - [XZ for Java](https://tukaani.org/xz/java.html) (`org.tukaani:xz`, 0BSD), which unpacks that archive.
 
+The Java engine (Java › Engine › Java), staged by `java/build_engine.py` from pinned commits:
+
+- [Amethyst-Android](https://github.com/AngelAuraMC/Amethyst-Android) (a PojavLauncher fork,
+  [LGPL-3.0](https://github.com/AngelAuraMC/Amethyst-Android/blob/v3_openjdk/LICENSE)): its launch core in
+  `app_pojavlauncher/src/main/jni` (the JVM launcher, the EGL context bridges, the GLFW input bridge, its hooks),
+  built unchanged into `libpojavexec.so` and `libexithook.so`; Vesper's Java classes under `net/kdt`,
+  `org/lwjgl/glfw` and `com/oracle/dalvik` are written to the same JNI interface. Built from source here, so it
+  can be rebuilt and relinked.
+- [androidnsbypass](https://github.com/alexytomi/androidnsbypass) (MIT and BSD-2-Clause), built into
+  `libandroidnsbypass.so`.
+- [bytehook](https://github.com/bytedance/bhook) and shadowhook (ByteDance, MIT), from Maven Central.
+- From Amethyst's prebuilt libraries: [LWJGL](https://www.lwjgl.org) 3.3.3 and 3.4.1 for Android
+  (BSD-3-Clause, with their bundled FreeType (FTL), shaderc and VMA (Apache-2.0/MIT)) and its GLFW for Android;
+  [MobileGlues](https://github.com/MobileGL-Dev/MobileGlues) (LGPL-2.1); [OpenAL Soft](https://openal-soft.org)
+  (LGPL-2.0-or-later); [SDL](https://libsdl.org) 3 (zlib); [SPIRV-Cross](https://github.com/KhronosGroup/SPIRV-Cross)
+  (Apache-2.0).
+
 No Minecraft code or assets are in this app. Java Edition's resources are prepared from the player's own copy of
 Minecraft: Java Edition: on the phone (Set up on this phone downloads it from Mojang for the signed-in account
-that owns it), or by Vesper on their computer.
+that owns it), or by Vesper on their computer. The Java engine downloads each version's game, libraries and assets
+from Mojang on the phone.
 
 ## Vesper assets
 

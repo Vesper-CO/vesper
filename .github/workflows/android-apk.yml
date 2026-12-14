@@ -1,5 +1,6 @@
 # Vesper for Android (the android/ folder): one .apk for 64-bit Android phones and tablets. Java Edition runs
-# on Horizon (Minecraft: Java Edition in Rust), built here for aarch64-linux-android with the runner's NDK.
+# on Horizon (Minecraft: Java Edition in Rust), built here for aarch64-linux-android with the runner's NDK, or
+# on the Java engine (Mojang's own game in a JVM, launched through Amethyst-Android's core).
 name: Vesper Android APK
 
 on:
@@ -152,6 +153,17 @@ jobs:
             echo "::warning::No CurseForge key: Bedrock search will not work in this build."
           fi
 
+      # The Java engine (Mojang's game in a JVM): Amethyst-Android's launch core (LGPL-3.0) and androidnsbypass, at
+      # fixed commits, built with the app's NDK build; LWJGL, MobileGlues, OpenAL and SDL from Amethyst's prebuilts.
+      - name: Java engine
+        if: hashFiles('android/settings.gradle') != ''
+        run: |
+          fetch() { mkdir -p "$1" && git -C "$1" init -q && git -C "$1" fetch -q --depth 1 "$2" "$3" && git -C "$1" checkout -q FETCH_HEAD; }
+          fetch "$RUNNER_TEMP/amethyst" https://github.com/AngelAuraMC/Amethyst-Android 9423d6054115767b56de7ed0b83ed18fc1eba3c2
+          fetch "$RUNNER_TEMP/nsbypass" https://github.com/alexytomi/androidnsbypass 9f57982abf007aacc45becfc9328ae06fa6bbe3b
+          python3 android/java/build_engine.py "$RUNNER_TEMP/amethyst" "$RUNNER_TEMP/nsbypass" android/build/java-engine arm64-v8a
+          du -sh android/build/java-engine
+
       - name: Build APK
         if: hashFiles('android/settings.gradle') != ''
         working-directory: android
@@ -172,6 +184,8 @@ jobs:
           unzip -l "$apk" | grep -E "libvesper_horizon.so|assets/vesper-ui/index.html"
           # Set up on this phone: horizon-prepare, Java and Horizon's exporter sources.
           unzip -l "$apk" | grep -E "assets/prepare/arm64-v8a/tools.tar.xz$"
+          # The Java engine: its launcher libraries and Amethyst's LWJGL and renderer.
+          unzip -l "$apk" | grep -E "lib/arm64-v8a/lib(pojavexec|exithook|androidnsbypass|bytehook)\.so$|assets/java/arm64-v8a/libmobileglues\.so$|assets/java/lwjgl3/3\.3\.3/lwjgl\.jar$"
           # 16 KB pages: every LOAD segment of the library aligned to 2**14 or more.
           readelf -lW app/src/main/jniLibs/arm64-v8a/libvesper_horizon.so | awk '$1=="LOAD"{print "LOAD align", $NF}' | sort -u
           "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm" -D --defined-only \

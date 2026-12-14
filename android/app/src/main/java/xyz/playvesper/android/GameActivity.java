@@ -55,7 +55,10 @@ public class GameActivity extends NativeActivity {
         View decor = getWindow().getDecorView();
         // The controls' window needs the game window's token, which it has once it is attached.
         decor.post(() -> {
-            if (!isFinishing() && controls == null) controls = Controls.attach(this, size, gameDir);
+            if (!isFinishing() && controls == null) {
+                Controls.input = new GameInput.Rust();
+                controls = Controls.attach(this, size, gameDir);
+            }
         });
     }
 

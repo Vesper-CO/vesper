@@ -1,0 +1,99 @@
+package xyz.playvesper.android;
+
+import org.lwjgl.glfw.CallbackBridge;
+
+/** The touch controls driving the Java engine: GLFW keys and the mouse through libpojavexec (CallbackBridge). */
+final class JavaInput implements GameInput {
+    // GLFW's key codes for GameInput's keys, in its order.
+    private static final int[] GLFW = {87, 65, 83, 68, 32, 340, 341, 69, 81, 256, 49, 50, 51, 52, 53, 54, 55, 56, 57,
+            257, 84, 294, 47, 292, 258, 259, 67};
+    private static final int MOD_SHIFT = 1, MOD_CONTROL = 2;
+
+    /** Game pixels per pixel of the game's view (the game may draw at a lower resolution than the screen). */
+    volatile float scale = 1;
+    private int mods;
+    // Chat (T or /) opened: the keyboard until the game takes the mouse back.
+    private volatile boolean typing;
+    private volatile long typingSince;
+
+    @Override
+    public void key(int key, boolean pressed) {
+        if (key < 0 || key >= GLFW.length) return;
+        int code = GLFW[key];
+        int bit = key == K_SHIFT ? MOD_SHIFT : key == K_CTRL ? MOD_CONTROL : 0;
+        if (bit != 0) mods = pressed ? mods | bit : mods & ~bit;
+        CallbackBridge.sendKey(code, mods, pressed);
+        if (pressed && (key == K_T || key == K_SLASH) && CallbackBridge.isGrabbing()) wantKeyboard(true);
+        if (pressed && key == K_SLASH) CallbackBridge.sendChar('/', mods);
+        if (pressed && (key == K_ESCAPE || key == K_ENTER)) typing = false;
+    }
+
+    @Override
+    public void mouseButton(int button, boolean pressed) {
+        CallbackBridge.sendMouseButton(button == RIGHT ? 1 : 0, pressed);
+    }
+
+    @Override
+    public void look(double dx, double dy) {
+        CallbackBridge.sendCursorPos(CallbackBridge.mouseX + (float) dx, CallbackBridge.mouseY + (float) dy);
+    }
+
+    @Override
+    public void pointer(double x, double y) {
+        CallbackBridge.sendCursorPos((float) x * scale, (float) y * scale);
+    }
+
+    @Override
+    public void scroll(float lines) {
+        CallbackBridge.sendScroll(0, lines);
+    }
+
+    @Override
+    public void text(String text) {
+        for (int i = 0; i < text.length(); i++) {
+            char ch = text.charAt(i);
+            if (ch == '\n') {
+                key(K_ENTER, true);
+                key(K_ENTER, false);
+            } else {
+                CallbackBridge.sendChar(ch, mods);
+            }
+        }
+    }
+
+    @Override
+    public void overlayFocus(boolean focused) {
+    }
+
+    @Override
+    public int target() {
+        return 0;
+    }
+
+    @Override
+    public boolean captured() {
+        boolean grabbed = CallbackBridge.isGrabbing();
+        return grabbed;
+    }
+
+    @Override
+    public boolean textFocused() {
+        // Back in the game (a moment after chat opened, which the game takes a frame or two to show): done typing.
+        if (CallbackBridge.isGrabbing()) {
+            if (System.currentTimeMillis() - typingSince > 1000) typing = false;
+            return false;
+        }
+        return typing;
+    }
+
+    @Override
+    public boolean textArea(double[] out) {
+        return false;
+    }
+
+    /** The keyboard for a text field in a menu (the game doesn't say when one has the focus). */
+    void wantKeyboard(boolean on) {
+        typing = on;
+        typingSince = System.currentTimeMillis();
+    }
+}

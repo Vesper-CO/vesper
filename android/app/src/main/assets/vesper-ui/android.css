@@ -11,3 +11,15 @@
 .java-soon .err { color: #ffc2c9; }
 #hz-prep .bar { height: 6px; border-radius: 6px; background: rgba(255, 255, 255, .08); overflow: hidden; margin: 8px 0; }
 #hz-prep .bar i { display: block; height: 100%; border-radius: 6px; background: var(--btn-grad); transition: width .25s; }
+
+/* Java Edition's engine (Rust or Java) and the version picker. */
+.eng-card h3 { margin: 0; }
+.seg { display: flex; gap: 4px; padding: 4px; margin: 10px 0 8px; border-radius: 12px; background: var(--glass2); border: 1px solid var(--line); }
+.seg button { flex: 1; padding: 8px 0; border-radius: 9px; color: var(--muted); font-weight: 650; font-size: 14px; transition: all .2s var(--ease); }
+.seg button.on { background: var(--btn-grad); color: var(--accent-ink); box-shadow: 0 4px 16px rgba(var(--btn-rgb), .35); }
+.seg button:disabled { opacity: .5; }
+.java-soon .hz-prof { margin-top: 8px; }
+.jv-list { margin-top: 10px; gap: 8px; }
+.jv-list .btn.wide { justify-content: flex-start; text-align: left; }
+.jv-list .btn.wide small { opacity: .7; font-weight: 500; margin-left: auto; white-space: nowrap; }
+#jv-show { margin: 4px 0 8px; }

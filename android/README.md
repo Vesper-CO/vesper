@@ -7,6 +7,10 @@ Minecraft on Android phones and tablets, from the [Vesper](https://github.com/Ve
   and with **OpenGL ES** where Vulkan doesn't work (or by choice, under Java › Graphics). It has touch controls,
   and uses resources prepared from your own Minecraft: Java Edition, on the phone or on a computer. Sign in with Microsoft to play online
   as yourself (the same device-code sign-in as desktop and iOS Vesper), or play offline.
+  Java › **Engine** switches to **Java**: Mojang's own game in a JVM on the phone, in the version you pick
+  (releases or snapshots, like desktop Vesper's picker). It lists only the versions it can run: 1.18 up to
+  26.3-snapshot-3 (later ones open an SDL3 window, which isn't bridged yet). Each version downloads from Mojang
+  on the phone, into `files/minecraft`.
 - **Bedrock**: find add-ons, texture packs, maps and skins on CurseForge and hand them to Minecraft.
 
 ## Install
@@ -31,7 +35,11 @@ USB:
   Phone › Send to phone). Or copy the contents of `%APPDATA%\Vesper\rust\prepared\<build>` (the folder with
   `horizon-resources.json`) here by hand.
 - `game`: worlds (`saves`), `options.txt` and packs of the Default profile; `profiles/<id>`: the others.
-- `logs`: `vesper-horizon.log` (Horizon's output) and the game's logs. Send them with a bug report.
+- `logs`: `vesper-horizon.log` (Horizon's output), `java-latest.log` (the Java engine's) and the game's logs.
+  Send them with a bug report.
+
+The Java engine shares those profile folders (worlds, options) and keeps Mojang's files beside them in
+`Android/data/xyz.playvesper.android/files/minecraft` (versions, libraries, assets), one download per version.
 
 ## Layout
 
@@ -39,7 +47,13 @@ USB:
   for iOS's page with `android.js` for its native calls, answered by `Launcher`). `GameActivity` is a
   NativeActivity in a process of its own (`:game`) that runs Horizon; `Controls` draws the touch controls in a
   window over it and sends their keys and mouse through `Horizon` (JNI). `ShareClient` is Get from computer;
-  `Prepare` (run by the foreground service `PrepareService`) is Set up on this phone.
+  `Prepare` (run by the foreground service `PrepareService`) is Set up on this phone. The Java engine:
+  `JavaEngine` (versions, downloads, the JVM's launch) and `JavaGameActivity` (in `:game` too), with
+  `JavaInput` turning the controls into GLFW input; the classes under `net/kdt`, `org/lwjgl/glfw` and
+  `com/oracle/dalvik` are the Java side libpojavexec's JNI expects.
+- `java/`: the Java engine's native side. `build_engine.py` stages Amethyst-Android's launch core
+  (libpojavexec, libexithook) and androidnsbypass, built by Gradle's ndk-build with `Android.mk`, and its
+  prebuilt LWJGL, MobileGlues, OpenAL, SDL3 and SPIRV-Cross for Android, into `build/java-engine`.
 - `horizon/`: Horizon for Android. `build.sh` fetches Horizon at the commit `../ios/horizon/build.sh` pins,
   rebrands it (`../ios/horizon/rebrand`), runs `prepare.py` and builds `vesper-horizon-android`
   (`libvesper_horizon.so`) for `aarch64-linux-android` with the NDK. It also builds `horizon-prepare` with
@@ -53,6 +67,8 @@ with the Android SDK and NDK, rustup's `aarch64-linux-android` target, Python 3,
 
 ```sh
 bash horizon/build.sh
+# The Java engine: Amethyst-Android and androidnsbypass at the commits the workflow pins.
+python3 java/build_engine.py path/to/Amethyst-Android path/to/androidnsbypass build/java-engine arm64-v8a
 mkdir -p app/src/main/jniLibs/arm64-v8a
 cp build/horizon/libvesper_horizon.stripped.so app/src/main/jniLibs/arm64-v8a/libvesper_horizon.so
 gradle assembleRelease
