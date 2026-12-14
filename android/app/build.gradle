@@ -53,4 +53,18 @@ android {
         // Stored uncompressed and page-aligned in the APK, and loaded from it: Horizon's library is large.
         jniLibs { useLegacyPackaging false }
     }
+
+    // Set up on this phone: horizon-prepare, Java and Horizon's exporter sources for each ABI, packed by
+    // horizon/pack_tools.py (horizon/build.sh) into ../build/prepare-assets/prepare/<abi>/tools.tar.xz.
+    sourceSets {
+        main { assets.srcDirs += ['../build/prepare-assets'] }
+    }
+    androidResources {
+        noCompress += ['xz']
+    }
+}
+
+dependencies {
+    // Unpacks tools.tar.xz (XZ for Java, public domain).
+    implementation 'org.tukaani:xz:1.10'
 }

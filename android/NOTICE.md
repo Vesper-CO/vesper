@@ -18,9 +18,20 @@ iOS (`../ios`), under the same license.
 - [winit](https://github.com/rust-windowing/winit) 0.30.13 (Apache-2.0) and
   [android-activity](https://github.com/rust-mobile/android-activity) (MIT or Apache-2.0), part of Horizon's
   build; `horizon/prepare.py` adds the touch controls' input to winit's Android backend (`horizon/winit-vesper.rs`).
+- Horizon's `horizon-prepare` (LGPL-3.0-or-later), built for Android by `horizon/build.sh` with the changes in
+  `horizon/prepare_tool.py`, and Horizon's exporter sources (`mods/horizon/src/test/java`), in
+  `assets/prepare/<abi>/tools.tar.xz` for Set up on this phone (`horizon/pack_tools.py`).
+- Java 25 for Android: [OpenJDK](https://openjdk.org) as built for Android by
+  [AngelAuraMC/angelauramc-openjdk-build](https://github.com/AngelAuraMC/angelauramc-openjdk-build) (its
+  `download_jre25` release, pinned by SHA-256 in `horizon/pack_tools.py`), in the same archive:
+  GPL-2.0 with the Classpath Exception; its `legal/` folder with every module's license comes with it. The source
+  is OpenJDK's with that repository's build scripts and patches.
+- The Android NDK's `libc++_shared.so` (LLVM libc++, Apache-2.0 with LLVM exceptions), which that Java needs.
+- [XZ for Java](https://tukaani.org/xz/java.html) (`org.tukaani:xz`, 0BSD), which unpacks that archive.
 
 No Minecraft code or assets are in this app. Java Edition's resources are prepared from the player's own copy of
-Minecraft: Java Edition, by Vesper on their computer.
+Minecraft: Java Edition: on the phone (Set up on this phone downloads it from Mojang for the signed-in account
+that owns it), or by Vesper on their computer.
 
 ## Vesper assets
 
