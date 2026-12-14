@@ -12,6 +12,7 @@ import hashlib
 import json
 import os
 import sys
+import time
 import urllib.request
 
 MANIFEST = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"
@@ -19,8 +20,14 @@ SYSTEM = os.environ.get("MOJANG_OS", "linux")
 
 
 def get(url):
-    with urllib.request.urlopen(url, timeout=120) as r:
-        return r.read()
+    for attempt in range(5):
+        try:
+            with urllib.request.urlopen(url, timeout=60) as r:
+                return r.read()
+        except OSError:
+            if attempt == 4:
+                raise
+            time.sleep(2 ** attempt)
 
 
 def fetch(url, path, sha1=None):
@@ -72,7 +79,7 @@ def main():
     for obj in json.load(open(index_path))["objects"].values():
         h = obj["hash"]
         jobs.append((f"https://resources.download.minecraft.net/{h[:2]}/{h}", os.path.join(root, "assets", "objects", h[:2], h), h))
-    with concurrent.futures.ThreadPoolExecutor(32) as pool:
+    with concurrent.futures.ThreadPoolExecutor(16) as pool:
         list(pool.map(lambda j: fetch(*j), jobs))
     print(f"Minecraft {version}: {len(jobs)} files")
 
