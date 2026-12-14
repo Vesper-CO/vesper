@@ -20,6 +20,7 @@ mod phone;
 mod presence;
 mod rust;
 mod settings;
+mod storage;
 
 use error::CmdResult;
 use tauri::{AppHandle, Manager};
@@ -106,6 +107,9 @@ fn main() {
             instances::update_instance,
             instances::delete_instance,
             instances::open_instance_folder,
+            storage::storage_list,
+            storage::delete_version,
+            storage::delete_rust_build,
             auth::login_start,
             auth::login_finish,
             auth::login_cancel,

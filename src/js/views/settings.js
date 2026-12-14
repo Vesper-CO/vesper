@@ -1,6 +1,6 @@
 import { invoke, listen } from '../api.js';
 import { S, applyTheme } from '../state.js';
-import { $, esc, toast, errMsg, ramLabel, modal } from '../util.js';
+import { $, esc, toast, errMsg, ramLabel, modal, ask } from '../util.js';
 import { promptUpdate } from '../shell.js';
 import { popNumber } from '../fx.js';
 
@@ -25,6 +25,8 @@ export async function render(el) {
     <div class="card"><div class="row" style="justify-content:space-between;align-items:center;gap:14px"><span>Play Java Edition on your phone<br><small class="muted">Sends this computer's Rust resources to Vesper for iOS and Android over your Wi-Fi. They are made from your own Minecraft, so nothing leaves your network.</small></span><button class="btn primary" id="phone">Send to phone</button></div></div>
     <h2>Discord</h2>
     <div class="card" id="dc"></div>
+    <h2>Storage</h2>
+    <div class="card" id="store"><p class="muted" style="margin:0">Adding up sizes…</p></div>
     <h2>Updates</h2>
     <div class="card"><div class="row" style="justify-content:space-between"><span>Check for updates when Vesper starts</span><button class="switch ${s.auto_update ? 'on' : ''}" id="auto" role="switch" aria-checked="${s.auto_update}" aria-label="Check for updates on start"></button></div>
       <div class="row"><button class="btn" id="check">Check for updates</button><button class="btn" id="data">Open data folder</button></div></div>
@@ -47,6 +49,7 @@ export async function render(el) {
   const dcs = $('#dcs');
   if (dcs) dcs.onclick = (e) => { S.settings.discord_presence = !S.settings.discord_presence; e.target.classList.toggle('on', S.settings.discord_presence); e.target.setAttribute('aria-checked', S.settings.discord_presence); save(); };
   $('#data').onclick = () => invoke('open_data_folder');
+  drawStorage();
   $('#phone').onclick = sendToPhone;
   $('#check').onclick = async () => {
     try { const info = await invoke('check_update'); if (!info) return toast('Vesper is up to date', 'ok'); promptUpdate(info); } catch (e) { toast(errMsg(e), 'error'); }
@@ -54,6 +57,36 @@ export async function render(el) {
 }
 
 const mb = (n) => `${(n / 1048576).toFixed(0)} MB`;
+const bytes = (n) => (n >= 1 << 30 ? `${(n / (1 << 30)).toFixed(1)} GB` : `${Math.max(1, Math.round(n / 1048576))} MB`);
+
+// Downloaded game versions and the Rust edition's builds: unused ones can go (instances are deleted in Instances).
+async function drawStorage() {
+  const el = $('#store');
+  if (!el) return;
+  let s;
+  try { s = await invoke('storage_list'); } catch (e) { el.innerHTML = `<p class="muted" style="margin:0">${esc(errMsg(e))}</p>`; return; }
+  const row = (title, sub, button) => `<div class="row" style="justify-content:space-between;align-items:center;gap:14px"><span>${title}<br><small class="muted">${sub}</small></span>${button}</div>`;
+  const versions = s.versions.map((v) => row(esc(v.id), `${bytes(v.size)}${v.used_by.length ? ` · used by ${esc(v.used_by.join(', '))}` : ' · not used by any instance'}`,
+    v.used_by.length ? '' : `<button class="btn" data-del-ver="${esc(v.id)}">Delete</button>`)).join('');
+  const builds = s.rust_builds.map((b) => row(`Rust edition ${esc(b.id)}`, `${bytes(b.size)} · ${b.current ? 'the one Play uses' : 'an earlier build'}`,
+    b.current ? '' : `<button class="btn" data-del-rust="${esc(b.id)}">Delete</button>`)).join('');
+  el.innerHTML = `<h3>Game versions</h3>
+    <p class="muted" style="margin:0">Versions Vesper downloaded for your instances. One no instance uses can be deleted; Play downloads it again if it's needed. To delete an instance, open it in Instances.</p>
+    ${versions || '<p class="muted" style="margin:0">None downloaded yet.</p>'}
+    ${builds ? `<h3>Rust edition</h3>${builds}` : ''}`;
+  el.onclick = async (e) => {
+    const b = e.target.closest('[data-del-ver],[data-del-rust]');
+    if (!b) return;
+    const ver = b.dataset.delVer;
+    const id = ver || b.dataset.delRust;
+    if (!await ask(ver ? `Delete Minecraft ${id}? Play downloads it again if an instance needs it.` : `Delete the Rust edition's build ${id} and its prepared files?`, 'Delete')) return;
+    try {
+      await invoke(ver ? 'delete_version' : 'delete_rust_build', { id });
+      toast(ver ? `Deleted ${id}` : 'Build deleted', 'ok');
+    } catch (err) { toast(errMsg(err), 'error'); }
+    drawStorage();
+  };
+}
 
 // The pairing code and the transfer. Closing the window stops sharing.
 async function sendToPhone() {
