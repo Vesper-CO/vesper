@@ -636,11 +636,12 @@ function buildHTML() {
       <div class="row between"><b>${build.stage === 'download' ? 'Downloading from Mojang' : 'Building on this iPhone'}</b><span class="small muted">${pct}%</span></div>
       <div class="hz-bar"><i style="width:${pct}%"></i></div>
       <p class="small muted hz-build-msg">${esc(build.message || '')}</p>
+      <p class="small muted hz-build-detail">${esc(build.detail || '')}</p>
       <p class="small"><b>Keep Vesper open.</b> The screen stays on by itself; plugging in helps.</p>
     </div>`;
   }
   return `<div class="hz-build">
-    <p class="small muted">${build.stage === 'failed' ? `The last try stopped: ${esc(build.message || '')}` : 'Downloads the game files from Mojang (about 1 GB) and builds the resources here. It takes a while, about 10 to 30 minutes; keep Vesper open.'}</p>
+    <p class="small muted">${build.stage === 'failed' ? `The last try stopped: ${esc(build.message || '')}` : 'Downloads the game files from Mojang and builds the resources here. It takes a while, about 10 to 30 minutes; keep Vesper open. The music downloads afterwards.'}</p>
     <button class="btn sm primary fx-glow" data-hz="build">${build.stage === 'failed' ? 'Try again' : 'Build on this iPhone'}</button>
   </div>`;
 }
@@ -653,6 +654,7 @@ listen('build-progress', (ev) => {
   el.querySelector('.row span').textContent = `${pct}%`;
   el.querySelector('.row b').textContent = build.stage === 'download' ? 'Downloading from Mojang' : 'Building on this iPhone';
   if (build.message) el.querySelector('.hz-build-msg').textContent = build.message;
+  el.querySelector('.hz-build-detail').textContent = build.detail || '';
 });
 async function startBuild() {
   if (!account.signedIn) {

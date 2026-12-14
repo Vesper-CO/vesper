@@ -216,3 +216,4 @@ h2.sec { font-size: 19px; font-weight: 750; margin-top: 10px; }
   #results, #library { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   #results > .empty, #library > .empty { grid-column: 1 / -1; }
 }
+.hz-build-detail:empty { display: none; }

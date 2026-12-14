@@ -1,4 +1,5 @@
 #import <UIKit/UIKit.h>
+#import <BackgroundTasks/BackgroundTasks.h>
 #import <CommonCrypto/CommonDigest.h>
 #import "VesperJavaBuild.h"
 #import "VesperAccount.h"
@@ -7,6 +8,7 @@
 // Horizon's preparer, linked from libvesper_horizon.a (ios/horizon/vesper-horizon/lib.rs)
 extern char *vesper_prepare(const char *root, const char *serverJar, const char *minecraft, const char *output,
                             void (*report)(double fraction, const char *line));
+extern char *vesper_prepare_check(const char *root, const char *output);
 extern void vesper_prepare_free(char *text);
 
 static NSString *const kManifest = @"https://piston-meta.mojang.com/mc/game/version_manifest_v2.json";
@@ -15,6 +17,9 @@ static BOOL running;
 static NSString *stage = @"";
 static double fraction;
 static NSString *message = @"";
+static NSString *detail = @"";
+static BOOL fetchingLater, fetchedLater;
+static id continued;  // the BGContinuedProcessingTask that lets the build go on when Vesper leaves the screen
 static void (^progressBlock)(NSDictionary *);
 static NSFileHandle *buildLog;
 
@@ -40,7 +45,7 @@ static BOOL Available(void) {
 
 NSDictionary *VesperJavaBuildStatus(void) {
     return @{@"available": @(Available()), @"running": @(running), @"stage": stage, @"fraction": @(fraction),
-             @"message": message};
+             @"message": message, @"detail": detail};
 }
 
 static void Log(NSString *line) {
@@ -53,7 +58,22 @@ static void Report(NSString *newStage, double f, NSString *text) {
         if (newStage) stage = newStage;
         if (f >= 0) fraction = f;
         if (text.length) message = text;
-        if (progressBlock) progressBlock(@{@"stage": stage, @"fraction": @(fraction), @"message": message});
+        if (@available(iOS 26.0, *)) {
+            BGContinuedProcessingTask *task = continued;
+            if (task) {
+                double whole = [stage isEqualToString:@"download"] ? fraction * 0.1 : 0.1 + fraction * 0.9;
+                task.progress.completedUnitCount = (int64_t)(whole * 1000);
+            }
+        }
+        if (progressBlock) progressBlock(@{@"stage": stage, @"fraction": @(fraction), @"message": message, @"detail": detail});
+    });
+}
+
+// The line under the bar: the downloads that run beside the build
+static void Detail(NSString *text) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        detail = text ?: @"";
+        if (progressBlock) progressBlock(@{@"stage": stage, @"fraction": @(fraction), @"message": message, @"detail": detail});
     });
 }
 
@@ -93,8 +113,35 @@ static NSData *Get(NSString *url, NSString **error) {
     return result;
 }
 
-// Every file in `jobs` ({url, path, sha1, size}) not already there, eight at a time, each checked.
-static NSString *DownloadAll(NSArray<NSDictionary *> *jobs) {
+typedef void (^Progress)(long long got, long long total);
+
+// One download, checked against its sha1 and moved to `path`; nil when it worked, else what went wrong.
+static NSString *Fetch(NSURLSession *session, NSDictionary *j) {
+    __block NSString *problem;
+    dispatch_semaphore_t done = dispatch_semaphore_create(0);
+    [[session downloadTaskWithURL:[NSURL URLWithString:j[@"url"]] completionHandler:^(NSURL *tmp, NSURLResponse *r, NSError *e) {
+        NSFileManager *fm = NSFileManager.defaultManager;
+        NSInteger status = [(NSHTTPURLResponse *)r statusCode];
+        if (e || status != 200) {
+            problem = e.localizedDescription ?: [NSString stringWithFormat:@"HTTP %ld", (long)status];
+        } else if (![Sha1(tmp.path) isEqualToString:j[@"sha1"]]) {
+            problem = @"the file didn't match its checksum";
+        } else {
+            NSString *path = j[@"path"];
+            [fm createDirectoryAtPath:path.stringByDeletingLastPathComponent withIntermediateDirectories:YES attributes:nil error:nil];
+            [fm removeItemAtPath:path error:nil];
+            NSError *moveError;
+            if (![fm moveItemAtPath:tmp.path toPath:path error:&moveError]) problem = moveError.localizedDescription;
+        }
+        dispatch_semaphore_signal(done);
+    }] resume];
+    dispatch_semaphore_wait(done, DISPATCH_TIME_FOREVER);
+    return problem;
+}
+
+// Every file in `jobs` ({url, path, sha1, size}) not already there, 16 at a time (HTTP/2 to one host), each checked
+// and tried three times. A file already there and right is kept, so a stopped download picks up where it was.
+static NSString *DownloadAllWith(NSArray<NSDictionary *> *jobs, Progress progress) {
     NSFileManager *fm = NSFileManager.defaultManager;
     NSMutableArray *todo = [NSMutableArray array];
     long long total = 0;
@@ -105,47 +152,42 @@ static NSString *DownloadAll(NSArray<NSDictionary *> *jobs) {
     }
     if (!todo.count) return nil;
     NSURLSessionConfiguration *config = NSURLSessionConfiguration.defaultSessionConfiguration;
-    config.HTTPMaximumConnectionsPerHost = 8;
-    config.timeoutIntervalForRequest = 120;
+    config.HTTPMaximumConnectionsPerHost = 16;
+    config.timeoutIntervalForRequest = 60;
     NSURLSession *session = [NSURLSession sessionWithConfiguration:config];
-    dispatch_semaphore_t slots = dispatch_semaphore_create(8);
+    dispatch_semaphore_t slots = dispatch_semaphore_create(16);
     dispatch_group_t group = dispatch_group_create();
+    dispatch_queue_t queue = dispatch_get_global_queue(QOS_CLASS_UTILITY, 0);
     __block long long got = 0;
     __block NSString *failure;
     NSObject *lock = [NSObject new];
     for (NSDictionary *j in todo) {
         @synchronized (lock) { if (failure) break; }
         dispatch_semaphore_wait(slots, DISPATCH_TIME_FOREVER);
-        dispatch_group_enter(group);
-        [[session downloadTaskWithURL:[NSURL URLWithString:j[@"url"]]
-                    completionHandler:^(NSURL *tmp, NSURLResponse *r, NSError *e) {
+        dispatch_group_async(group, queue, ^{
             NSString *problem;
-            NSInteger status = [(NSHTTPURLResponse *)r statusCode];
-            if (e || status != 200) {
-                problem = e.localizedDescription ?: [NSString stringWithFormat:@"HTTP %ld", (long)status];
-            } else if (![Sha1(tmp.path) isEqualToString:j[@"sha1"]]) {
-                problem = @"the file didn't match its checksum";
-            } else {
-                NSString *path = j[@"path"];
-                [fm createDirectoryAtPath:path.stringByDeletingLastPathComponent withIntermediateDirectories:YES attributes:nil error:nil];
-                [fm removeItemAtPath:path error:nil];
-                NSError *moveError;
-                if (![fm moveItemAtPath:tmp.path toPath:path error:&moveError]) problem = moveError.localizedDescription;
+            for (int attempt = 0; attempt < 3; attempt++) {
+                if (attempt) [NSThread sleepForTimeInterval:1 << attempt];
+                if (!(problem = Fetch(session, j))) break;
             }
             @synchronized (lock) {
                 if (problem && !failure) failure = [NSString stringWithFormat:@"%@: %@", [j[@"url"] lastPathComponent], problem];
                 got += [j[@"size"] longLongValue];
-                long long g = got;
-                Report(nil, total ? (double)g / total : 0,
-                       [NSString stringWithFormat:@"Downloading from Mojang… %lld of %lld MB", g >> 20, total >> 20]);
+                if (progress) progress(got, total);
             }
             dispatch_semaphore_signal(slots);
-            dispatch_group_leave(group);
-        }] resume];
+        });
     }
     dispatch_group_wait(group, DISPATCH_TIME_FOREVER);
     [session finishTasksAndInvalidate];
     return failure;
+}
+
+static NSString *DownloadAll(NSArray<NSDictionary *> *jobs) {
+    return DownloadAllWith(jobs, ^(long long got, long long total) {
+        Report(nil, total ? (double)got / total : 0,
+               [NSString stringWithFormat:@"Downloading from Mojang… %lld of %lld MB", got >> 20, total >> 20]);
+    });
 }
 
 static BOOL Allowed(NSArray *rules) {
@@ -159,8 +201,9 @@ static BOOL Allowed(NSArray *rules) {
     return ok;
 }
 
-// The pinned version into `mc` (versions/, libraries/, assets/) and its server jar to `serverJar`.
-static NSString *GetMinecraft(NSDictionary *pins, NSString *mc, NSString *serverJar) {
+// The pinned version's jars, libraries and asset index into `mc` (versions/, libraries/, assets/indexes/), and its server
+// jar to `serverJar`: what the Java steps need. The index's objects go to `objects`.
+static NSString *GetMinecraft(NSDictionary *pins, NSString *mc, NSString *serverJar, NSDictionary **objects, NSData **indexData) {
     NSString *version = pins[@"version"], *error;
     Report(@"download", 0, [NSString stringWithFormat:@"Asking Mojang for Minecraft %@…", version]);
     // The version file the preparer pins, which Mojang keeps by its sha1 (it republishes version files; the preparer
@@ -203,14 +246,102 @@ static NSString *GetMinecraft(NSDictionary *pins, NSString *mc, NSString *server
     NSDictionary *index = meta[@"assetIndex"];
     NSString *indexPath = [mc stringByAppendingPathComponent:[NSString stringWithFormat:@"assets/indexes/%@.json", index[@"id"]]];
     if ((error = DownloadAll(@[@{@"url": index[@"url"], @"path": indexPath, @"sha1": index[@"sha1"], @"size": index[@"size"] ?: @0}]))) return error;
-    NSDictionary *objects = [NSJSONSerialization JSONObjectWithData:[NSData dataWithContentsOfFile:indexPath] options:0 error:nil][@"objects"];
-    for (NSDictionary *o in objects.allValues) {
-        NSString *h = o[@"hash"], *two = [h substringToIndex:2];
-        [jobs addObject:@{@"url": [NSString stringWithFormat:@"https://resources.download.minecraft.net/%@/%@", two, h],
-                          @"path": [mc stringByAppendingPathComponent:[NSString stringWithFormat:@"assets/objects/%@/%@", two, h]],
-                          @"sha1": h, @"size": o[@"size"] ?: @0}];
-    }
+    *indexData = [NSData dataWithContentsOfFile:indexPath];
+    *objects = [NSJSONSerialization JSONObjectWithData:*indexData ?: NSData.data options:0 error:nil][@"objects"];
+    if (![*objects isKindOfClass:NSDictionary.class]) return @"Mojang's asset index has no objects";
     return DownloadAll(jobs);
+}
+
+// ---------- the asset objects ----------
+
+// What the preparer's asset steps copy from the index (horizon-prepare sounds, languages, fonts, panorama, packs)
+static BOOL Wanted(NSString *name) {
+    if ([name hasPrefix:@"/"] || [name containsString:@".."]) return NO;
+    return [name isEqualToString:@"pack.mcmeta"] || [name isEqualToString:@"minecraft/sounds.json"]
+        || [name hasPrefix:@"minecraft/sounds/"] || [name hasPrefix:@"minecraft/lang/"] || [name hasPrefix:@"minecraft/font/"]
+        || [name hasPrefix:@"minecraft/resourcepacks/"] || [name hasPrefix:@"minecraft/textures/gui/title/background/"];
+}
+
+// English and the phone's languages, as the game names them (de_de, pt_br, zh_cn)
+static NSSet<NSString *> *PhoneLanguages(NSDictionary *objects) {
+    NSMutableSet *codes = [NSMutableSet setWithObject:@"en_us"];
+    for (NSString *preferred in NSLocale.preferredLanguages) {
+        NSLocale *locale = [NSLocale localeWithLocaleIdentifier:preferred];
+        NSString *language = locale.languageCode.lowercaseString, *region = locale.countryCode.lowercaseString;
+        if (!language.length) continue;
+        NSString *exact = region.length ? [NSString stringWithFormat:@"%@_%@", language, region] : nil;
+        if (exact && objects[[NSString stringWithFormat:@"minecraft/lang/%@.json", exact]]) { [codes addObject:exact]; continue; }
+        NSString *prefix = [NSString stringWithFormat:@"minecraft/lang/%@_", language];
+        for (NSString *name in objects) {
+            if ([name hasPrefix:prefix]) { [codes addObject:name.lastPathComponent.stringByDeletingPathExtension]; break; }
+        }
+    }
+    return codes;
+}
+
+// What can wait until after the build: the music and records (silent until they arrive) and the other languages
+static BOOL Later(NSString *name, NSSet *languages) {
+    if ([name hasPrefix:@"minecraft/sounds/music/"] || [name hasPrefix:@"minecraft/sounds/records/"]) return YES;
+    if ([name hasPrefix:@"minecraft/lang/"]) return ![languages containsObject:name.lastPathComponent.stringByDeletingPathExtension];
+    return NO;
+}
+
+static NSString *ObjectURL(NSString *hash) {
+    return [NSString stringWithFormat:@"https://resources.download.minecraft.net/%@/%@", [hash substringToIndex:2], hash];
+}
+
+static NSString *ObjectPath(NSString *mc, NSString *hash) {
+    return [mc stringByAppendingPathComponent:[NSString stringWithFormat:@"assets/objects/%@/%@", [hash substringToIndex:2], hash]];
+}
+
+// Moves the downloaded objects `names` from the store in `mc` to `resources`/assets/<name>, where the game reads them
+// (over the client jar's placeholders), as the preparer's asset steps copy them.
+static NSString *Place(NSDictionary *objects, NSArray<NSString *> *names, NSString *mc, NSString *resources) {
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSMutableDictionary<NSString *, NSString *> *placed = [NSMutableDictionary dictionary];
+    for (NSString *name in names) {
+        NSString *hash = objects[name][@"hash"];
+        NSString *destination = [resources stringByAppendingPathComponent:[@"assets" stringByAppendingPathComponent:name]];
+        [fm createDirectoryAtPath:destination.stringByDeletingLastPathComponent withIntermediateDirectories:YES attributes:nil error:nil];
+        [fm removeItemAtPath:destination error:nil];
+        NSError *e;
+        BOOL ok = placed[hash] ? [fm copyItemAtPath:placed[hash] toPath:destination error:&e]
+                               : [fm moveItemAtPath:ObjectPath(mc, hash) toPath:destination error:&e];
+        if (!ok) return [NSString stringWithFormat:@"%@: %@", name, e.localizedDescription];
+        placed[hash] = destination;
+    }
+    return nil;
+}
+
+void VesperJavaBuildFetchLater(void) {
+    if (running || fetchingLater || fetchedLater || ![VesperAccountStatus()[@"signedIn"] boolValue]) return;
+    NSString *resources = [Documents() stringByAppendingPathComponent:@"Horizon/resources"];
+    NSData *index = [NSData dataWithContentsOfFile:[resources stringByAppendingPathComponent:@"asset-index.json"]];
+    NSDictionary *objects = index ? [NSJSONSerialization JSONObjectWithData:index options:0 error:nil][@"objects"] : nil;
+    if (![objects isKindOfClass:NSDictionary.class]) return;
+    fetchingLater = YES;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        // Whatever the game would read that isn't there: after "Build on this iPhone", the music and the other
+        // languages; resources from a computer have it all already.
+        NSFileManager *fm = NSFileManager.defaultManager;
+        NSMutableArray *jobs = [NSMutableArray array];
+        for (NSString *name in objects) {
+            NSString *hash = objects[name][@"hash"];
+            if (!Wanted(name) || ![hash isKindOfClass:NSString.class] || hash.length != 40) continue;
+            NSString *path = [resources stringByAppendingPathComponent:[@"assets" stringByAppendingPathComponent:name]];
+            if ([fm fileExistsAtPath:path]) continue;
+            [jobs addObject:@{@"url": ObjectURL(hash), @"path": path, @"sha1": hash, @"size": objects[name][@"size"] ?: @0}];
+        }
+        NSString *error = jobs.count ? DownloadAllWith(jobs, ^(long long got, long long total) {
+            Detail([NSString stringWithFormat:@"Music and languages: %lld of %lld MB", got >> 20, total >> 20]);
+        }) : nil;
+        if (error) NSLog(@"Vesper: the music and languages will come later: %@", error);
+        Detail(@"");
+        dispatch_async(dispatch_get_main_queue(), ^{
+            fetchingLater = NO;
+            fetchedLater = !error;
+        });
+    });
 }
 
 // ---------- the preparer ----------
@@ -243,8 +374,50 @@ static NSString *PrepareRoot(NSString **error) {
     return root;
 }
 
+// iOS 26 and later: a build the player started may go on, with the system's progress, while Vesper is off the
+// screen. A safety net only: the system slows it down there and may stop it, so the way is still to keep Vesper open.
+// Sideloading may rename the app, and the identifiers then don't match: the build simply runs without it.
+static void AskToGoOnInBackground(void) {
+    if (@available(iOS 26.0, *)) {
+        NSString *bundle = NSBundle.mainBundle.bundleIdentifier;
+        NSString *wildcard = [bundle stringByAppendingString:@".build.*"];
+        NSArray *permitted = [NSBundle.mainBundle objectForInfoDictionaryKey:@"BGTaskSchedulerPermittedIdentifiers"];
+        if (!bundle || ![permitted containsObject:wildcard]) return;
+        @try {
+            static BOOL registered;
+            if (!registered) {
+                registered = [BGTaskScheduler.sharedScheduler registerForTaskWithIdentifier:wildcard usingQueue:nil
+                                                                              launchHandler:^(BGTask *task) {
+                    BGContinuedProcessingTask *build = (BGContinuedProcessingTask *)task;
+                    build.progress.totalUnitCount = 1000;
+                    build.expirationHandler = ^{
+                        dispatch_async(dispatch_get_main_queue(), ^{ if (continued == build) continued = nil; });
+                        [build setTaskCompletedWithSuccess:NO];
+                    };
+                    dispatch_async(dispatch_get_main_queue(), ^{
+                        if (running) continued = build;
+                        else [build setTaskCompletedWithSuccess:YES];
+                    });
+                }];
+            }
+            if (!registered) return;
+            NSString *identifier = [NSString stringWithFormat:@"%@.build.%@", bundle, NSUUID.UUID.UUIDString];
+            BGContinuedProcessingTaskRequest *request = [[BGContinuedProcessingTaskRequest alloc]
+                initWithIdentifier:identifier title:@"Building Java Edition" subtitle:@"Faster with Vesper open"];
+            NSError *error;
+            if (![BGTaskScheduler.sharedScheduler submitTaskRequest:request error:&error]) NSLog(@"Vesper: no background build: %@", error);
+        } @catch (NSException *exception) {
+            NSLog(@"Vesper: no background build: %@", exception.reason);
+        }
+    }
+}
+
 static void Finish(NSString *error, void (^done)(NSString *)) {
     dispatch_async(dispatch_get_main_queue(), ^{
+        if (@available(iOS 26.0, *)) {
+            [(BGContinuedProcessingTask *)continued setTaskCompletedWithSuccess:!error];
+            continued = nil;
+        }
         running = NO;
         progressBlock = nil;
         UIApplication.sharedApplication.idleTimerDisabled = NO;
@@ -253,6 +426,7 @@ static void Finish(NSString *error, void (^done)(NSString *)) {
         [buildLog closeFile];
         buildLog = nil;
         done(error);
+        if (!error) VesperJavaBuildFetchLater();
     });
 }
 
@@ -266,6 +440,7 @@ void VesperJavaBuildStart(void (^progress)(NSDictionary *), void (^done)(NSStrin
     fraction = 0;
     message = @"Starting…";
     UIApplication.sharedApplication.idleTimerDisabled = YES;
+    AskToGoOnInBackground();
     NSString *horizon = [Documents() stringByAppendingPathComponent:@"Horizon"];
     NSString *logs = [horizon stringByAppendingPathComponent:@"logs"];
     [NSFileManager.defaultManager createDirectoryAtPath:logs withIntermediateDirectories:YES attributes:nil error:nil];
@@ -291,8 +466,36 @@ void VesperJavaBuildStart(void (^progress)(NSDictionary *), void (^done)(NSStrin
 
             NSString *mc = [VesperJavaWorkDirectory() stringByAppendingPathComponent:@"minecraft"];
             NSString *serverJar = [mc stringByAppendingPathComponent:@"server.jar"];
-            if ((error = GetMinecraft(pins, mc, serverJar))) { Finish([@"Downloading from Mojang failed: " stringByAppendingString:error], done); return; }
-            Log([NSString stringWithFormat:@"Downloaded in %.0f s", -began.timeIntervalSinceNow]);
+            NSDictionary *objects;
+            NSData *index;
+            if ((error = GetMinecraft(pins, mc, serverJar, &objects, &index))) { Finish([@"Downloading from Mojang failed: " stringByAppendingString:error], done); return; }
+            Log([NSString stringWithFormat:@"Downloaded the game in %.0f s", -began.timeIntervalSinceNow]);
+
+            // The sounds, languages and fonts download beside the build (the Java steps need only the jars); the
+            // music and the other languages wait until after it.
+            NSSet *languages = PhoneLanguages(objects);
+            NSMutableArray<NSString *> *now = [NSMutableArray array];
+            NSMutableArray *jobs = [NSMutableArray array];
+            long long later = 0;
+            for (NSString *name in objects) {
+                NSString *hash = objects[name][@"hash"];
+                if (!Wanted(name) || ![hash isKindOfClass:NSString.class] || hash.length != 40) continue;
+                if (Later(name, languages)) { later += [objects[name][@"size"] longLongValue]; continue; }
+                [now addObject:name];
+                [jobs addObject:@{@"url": ObjectURL(hash), @"path": ObjectPath(mc, hash), @"sha1": hash, @"size": objects[name][@"size"] ?: @0}];
+            }
+            Log([NSString stringWithFormat:@"%lu sounds, languages and fonts now (%@), %lld MB of music and languages after",
+                 (unsigned long)now.count, [languages.allObjects componentsJoinedByString:@", "], later >> 20]);
+            __block NSString *assetError;
+            dispatch_group_t assets = dispatch_group_create();
+            dispatch_group_async(assets, dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+                NSDate *start = NSDate.date;
+                assetError = DownloadAllWith(jobs, ^(long long got, long long total) {
+                    Detail([NSString stringWithFormat:@"Sounds and languages: %lld of %lld MB", got >> 20, total >> 20]);
+                });
+                Log([NSString stringWithFormat:@"Sounds and languages downloaded in %.0f s", -start.timeIntervalSinceNow]);
+                Detail(@"");
+            });
 
             Report(@"prepare", 0, @"Building the resources… keep Vesper open");
             NSDate *prepared = NSDate.date;
@@ -305,9 +508,24 @@ void VesperJavaBuildStart(void (^progress)(NSDictionary *), void (^done)(NSStrin
                 vesper_prepare_free(failed);
                 Log([@"Failed: " stringByAppendingString:error]);
                 Log([NSString stringWithFormat:@"Java's log: %@", [VesperJavaWorkDirectory() stringByAppendingPathComponent:@"jvm.log"]]);
+                dispatch_group_wait(assets, DISPATCH_TIME_FOREVER);
                 { Finish(error, done); return; }
             }
-            Log([NSString stringWithFormat:@"Built in %.0f s (%.0f s in all)", -prepared.timeIntervalSinceNow, -began.timeIntervalSinceNow]);
+            Log([NSString stringWithFormat:@"Built in %.0f s", -prepared.timeIntervalSinceNow]);
+            if (dispatch_group_wait(assets, DISPATCH_TIME_NOW)) {
+                Report(nil, -1, @"Finishing the sounds and languages download…");
+                dispatch_group_wait(assets, DISPATCH_TIME_FOREVER);
+            }
+            if (assetError) { Finish([@"Downloading from Mojang failed: " stringByAppendingString:assetError], done); return; }
+            if ((error = Place(objects, now, mc, building))) { Finish([@"Couldn't put the sounds in place: " stringByAppendingString:error], done); return; }
+            [index writeToFile:[building stringByAppendingPathComponent:@"asset-index.json"] atomically:YES];
+            if ((failed = vesper_prepare_check(root.fileSystemRepresentation, building.fileSystemRepresentation))) {
+                error = @(failed);
+                vesper_prepare_free(failed);
+                Log([@"Failed: " stringByAppendingString:error]);
+                { Finish(error, done); return; }
+            }
+            Log([NSString stringWithFormat:@"Ready in %.0f s in all", -began.timeIntervalSinceNow]);
             NSString *resources = [horizon stringByAppendingPathComponent:@"resources"];
             [fm removeItemAtPath:resources error:nil];
             NSError *moveError;

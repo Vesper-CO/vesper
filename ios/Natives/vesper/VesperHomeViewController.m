@@ -349,6 +349,7 @@ static NSError *VError(NSString *msg) {
             ^(NSDictionary *result, NSString *error) { reply(result, error); });
     } else if ([cmd isEqualToString:@"build_status"]) {
 #if VESPER_JAVA
+        VesperJavaBuildFetchLater();  // what a build left for later, if anything
         reply(VesperJavaBuildStatus(), nil);
 #else
         reply(@{@"available": @NO}, nil);

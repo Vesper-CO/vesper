@@ -96,6 +96,7 @@ if(EXISTS "${HORIZON_DIR}/libvesper_horizon.a" AND EXISTS "${JDK_DIR}/static/lib
     "-lc++"
     "-framework CoreFoundation"
     "-framework SystemConfiguration"
+    "-weak_framework BackgroundTasks"
   )
 endif()
 set_target_properties(Vesper PROPERTIES

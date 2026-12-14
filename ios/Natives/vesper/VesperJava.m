@@ -48,7 +48,7 @@ static BOOL Start(void) {
     // starts in as user.dir.
     chdir(work.fileSystemRepresentation);
     NSString *bundle = NSBundle.mainBundle.bundlePath;
-    NSArray<NSString *> *options = @[
+    NSMutableArray<NSString *> *options = [@[
         [@"-Djava.class.path=" stringByAppendingString:[bundle stringByAppendingPathComponent:@"lib/vesper-host"]],
         [NSString stringWithFormat:@"-Xmx%lldm", HeapMegabytes()],
         @"-Xss16m",
@@ -66,7 +66,10 @@ static BOOL Start(void) {
         @"-Dlog4j2.disableJmx=true",
         @"-Dlog4j.skipJansi=true",
         @"-Djava.awt.headless=true",
-    ];
+    ] mutableCopy];
+    // More options for a measurement (the simulator check sets VESPER_JAVA_OPTIONS), space-separated
+    NSString *more = NSProcessInfo.processInfo.environment[@"VESPER_JAVA_OPTIONS"];
+    for (NSString *option in [more componentsSeparatedByString:@" "]) if (option.length) [options addObject:option];
     NSUInteger n = options.count + 3;
     JavaVMOption *opts = calloc(n, sizeof(JavaVMOption));
     for (NSUInteger i = 0; i < options.count; i++) opts[i].optionString = strdup(options[i].UTF8String);

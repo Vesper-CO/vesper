@@ -41,7 +41,6 @@ xcrun --sdk iphonesimulator clang -target arm64-apple-ios17.0-simulator -isysroo
 cp -R "$JDK/lib" "$OUT/bin/lib"
 mkdir -p "$OUT/bin/lib/vesper-host"
 javac --release 25 -d "$OUT/bin/lib/vesper-host" "$HERE/../host/xyz/playvesper/java/Host.java"
-cp -R "$ROOT" "$OUT/root"
 
 DEVICE=$(xcrun simctl list devices available -j | python3 -c '
 import json, sys
@@ -50,16 +49,30 @@ print(devs[-1]["udid"])')
 xcrun simctl boot "$DEVICE" 2> /dev/null || true
 xcrun simctl bootstatus "$DEVICE" -b > /dev/null
 echo "Simulator: $(xcrun simctl list devices | grep "$DEVICE" | sed 's/^ *//')"
-set +e
-xcrun simctl spawn "$DEVICE" "$OUT/bin/vesper-simtest" "$OUT/root" "$JAR" "$MC" "$OUT/prepared" | tee "$OUT/run.log"
-status=${PIPESTATUS[0]}
-set -e
-tail -1 "$OUT/run.log" | sed 's/^/- Simulator: /' >> "$GITHUB_STEP_SUMMARY"
-if [ "$status" -ne 0 ]; then
-    data=$(xcrun simctl getenv "$DEVICE" HOME 2> /dev/null || true)
-    for f in "$data/Library/Java/jvm.log" "$OUT/root/.local/"*.log "$OUT/root/.local/datagen/datagen.log"; do
-        [ -f "$f" ] && { echo "== $f"; tail -40 "$f"; }
-    done
-fi
-du -sh "$OUT/prepared" 2> /dev/null || true
+# Each variant in a fresh process (one JVM a process) on a fresh copy of the preparer's folder:
+#   name:VAR=value,VAR=value   (SIM_VARIANTS, space-separated; default: the app as it ships)
+status=0
+for variant in ${SIM_VARIANTS:-app:}; do
+    name=${variant%%:*}
+    envs=()
+    IFS=',' read -ra pairs <<< "${variant#*:}"
+    for pair in ${pairs[@]+"${pairs[@]}"}; do if [ -n "$pair" ]; then envs+=("SIMCTL_CHILD_$pair"); fi; done
+    rm -rf "$OUT/root" "$OUT/prepared"
+    cp -R "$ROOT" "$OUT/root"
+    echo "== $name ${envs[*]+${envs[*]}}"
+    set +e
+    env ${envs[@]+"${envs[@]}"} xcrun simctl spawn "$DEVICE" "$OUT/bin/vesper-simtest" "$OUT/root" "$JAR" "$MC" "$OUT/prepared" | tee "$OUT/run-$name.log"
+    code=${PIPESTATUS[0]}
+    set -e
+    echo "- Simulator, $name: $(tail -1 "$OUT/run-$name.log")" >> "$GITHUB_STEP_SUMMARY"
+    grep -E "Ran the data|Exported" "$OUT/run-$name.log" | sed 's/^/    /' >> "$GITHUB_STEP_SUMMARY" || true
+    if [ "$code" -ne 0 ]; then
+        status=$code
+        data=$(xcrun simctl getenv "$DEVICE" HOME 2> /dev/null || true)
+        for f in "$data/Library/Java/jvm.log" "$OUT/root/.local/"*.log "$OUT/root/.local/datagen/datagen.log" "$OUT/root/.local/"*/*.log; do
+            [ -f "$f" ] && { echo "== $f"; tail -40 "$f"; }
+        done
+    fi
+    du -sh "$OUT/prepared" 2> /dev/null || true
+done
 exit "$status"
