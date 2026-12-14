@@ -275,7 +275,7 @@ final class Controls extends View {
         boolean changed = now != captured;
         captured = now;
         for (Button b : buttons) b.hidden = !(captured || b.menu);
-        named("Keyboard").hidden = captured || !(input instanceof JavaInput);
+        named("Keyboard").hidden = captured || !(input instanceof JavaInput) || !((JavaInput) input).keyboardButton();
         if (changed) {
             releaseAll();
             layout();

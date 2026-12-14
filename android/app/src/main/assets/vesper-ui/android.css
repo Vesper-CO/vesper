@@ -23,3 +23,13 @@
 .jv-list .btn.wide { justify-content: flex-start; text-align: left; }
 .jv-list .btn.wide small { opacity: .7; font-weight: 500; margin-left: auto; white-space: nowrap; }
 #jv-show { margin: 4px 0 8px; }
+.jv-row { display: flex; gap: 8px; align-items: center; }
+.jv-row .btn.wide { flex: 1; min-width: 0; }
+.jv-row .btn.sm { flex: none; }
+/* The Java engine's mod library (Modrinth, CurseForge) replaces Horizon's for that engine. */
+.eng-java .hz-lib, html:not(.eng-java) .jm-lib { display: none !important; }
+.jm-lib .chips + .search, #jm-src { margin-top: 8px; }
+#jm-need-loader { margin: 8px 0; }
+.jm-gallery { display: flex; gap: 8px; overflow-x: auto; margin: 10px 0; }
+.jm-gallery img { height: 120px; border-radius: 10px; flex: none; }
+.loader-seg { margin-top: 8px; }

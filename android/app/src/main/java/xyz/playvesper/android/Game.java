@@ -408,7 +408,7 @@ final class Game {
     /** The Java engine's Play: the picked version, installed, in the current profile's folder. */
     private static JSONObject playJava(Context c, String sessionFile) throws JSONException {
         String version = JavaEngine.version(c);
-        if (version == null || !JavaEngine.installed(c, version)) throw new Fail("Pick a Minecraft version and download it first.");
+        if (version == null || !JavaEngine.ready(c)) throw new Fail("Pick a Minecraft version and download it (and its mod loader) first.");
         File gameDir = gameDir(c);
         tuneOptions(c, gameDir, false);
         File exit = exitFile(c);

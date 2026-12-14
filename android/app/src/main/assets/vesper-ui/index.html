@@ -45,6 +45,24 @@
         <div class="list" id="hz-results"></div>
         <button class="btn wide" id="hz-more" hidden>Load more</button>
       </div>
+      <!-- The Java engine's mod library: Modrinth and CurseForge (JavaMods.java) -->
+      <div class="only-j jm-lib">
+        <h2 class="sec">Mod library</h2>
+        <p class="muted small" id="jm-for"></p>
+        <div class="chips" id="jm-src"></div>
+        <div class="search">
+          <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input id="jm-q" type="search" placeholder="Search mods" autocomplete="off" autocorrect="off" enterkeyhint="search">
+        </div>
+        <div class="chips scroll" id="jm-kinds"></div>
+        <div class="row between">
+          <span class="muted small" id="jm-count"></span>
+          <button class="btn sm fx-select" id="jm-sort" aria-label="Sort" aria-haspopup="menu"><span>Most relevant</span><svg viewBox="0 0 24 24" class="fx-chev"><path d="m7 10 5 5 5-5"/></svg></button>
+        </div>
+        <div class="warnbox" id="jm-need-loader" hidden>Mods need a mod loader. Pick <b>Fabric</b> or <b>Quilt</b> under Mod loader above, then download it.</div>
+        <div class="list" id="jm-results"></div>
+        <button class="btn wide" id="jm-more" hidden>Load more</button>
+      </div>
       <div class="search only-b">
         <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
         <input id="q" type="search" placeholder="Search packs" autocomplete="off" autocorrect="off" enterkeyhint="search">
@@ -71,6 +89,14 @@
         </div>
         <p class="muted small" id="hz-prof-line" hidden></p>
         <div class="list" id="hz-installed"></div>
+      </div>
+      <div class="only-j jm-lib">
+        <div class="row between">
+          <h2 class="sec">Installed</h2>
+          <button class="btn sm" id="jm-update-all">Update all</button>
+        </div>
+        <p class="muted small" id="jm-prof-line"></p>
+        <div class="list" id="jm-installed"></div>
       </div>
       <div class="row gap only-b">
         <button class="btn" id="files-btn">

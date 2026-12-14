@@ -107,8 +107,10 @@ final class Launcher {
     /** The Java engine for the page: which engine plays, the picked version and whether it's downloaded. */
     private JSONObject javaStatus() throws JSONException {
         String v = JavaEngine.version(app);
+        // installed: Play can start it (the game, and the mod loader picked); gameInstalled: the game alone.
         return new JSONObject().put("available", JavaEngine.available(app)).put("engine", JavaEngine.engine(app))
-                .put("version", v == null ? JSONObject.NULL : v).put("installed", v != null && JavaEngine.installed(app, v));
+                .put("version", v == null ? JSONObject.NULL : v).put("installed", v != null && JavaEngine.ready(app))
+                .put("gameInstalled", v != null && JavaEngine.installed(app, v)).put("loader", JavaEngine.loader(app));
     }
 
     void resumed() {
@@ -242,16 +244,49 @@ final class Launcher {
             case "java_select": {
                 String version = a.getString("id");
                 JavaEngine.setVersion(app, version);
-                return new JSONObject().put("installed", JavaEngine.installed(app, version));
+                return javaStatus();
+            }
+            case "java_delete": {
+                if (Game.running(app)) throw new Game.Fail("The game is running. Delete once it has stopped.");
+                if (Prepare.state().optBoolean("running")) throw new Game.Fail("Vesper is downloading. Delete once it's done.");
+                JavaEngine.delete(app, a.getString("id"));
+                return JavaEngine.versions(app);
             }
             case "java_install": {
                 String version = a.getString("id");
                 if (!JavaEngine.available(app)) throw new Game.Fail("This build of Vesper can't run the Java engine on this phone.");
                 if (Game.running(app)) throw new Game.Fail("The game is running. Download once it has stopped.");
                 activity.askNotifications();
-                if (!PrepareService.start(app, c -> JavaEngine.install(c, version))) throw new Game.Fail("Vesper is already downloading.");
+                // The game, or only the mod loader when the game is already here.
+                Prepare.Task task = JavaEngine.installed(app, version)
+                        ? c -> new File(JavaEngine.minecraft(c), JavaEngine.installLoader(c, version, JavaEngine.loader(c)))
+                        : c -> JavaEngine.install(c, version);
+                if (!PrepareService.start(app, task)) throw new Game.Fail("Vesper is already downloading.");
                 return Prepare.state();
             }
+            case "java_loader":
+                if (Game.running(app)) throw new Game.Fail("The game is running. Change the mod loader once it has stopped.");
+                JavaEngine.setLoader(app, a.getString("loader"));
+                return javaStatus();
+
+            // ---------- the Java engine's mod library (Modrinth, CurseForge) ----------
+            case "jmods_search":
+                return JavaMods.search(app, a.optString("source", "modrinth"), a.optString("kind", "mod"), a.optString("query"),
+                        a.optString("sort", "relevance"), a.optInt("offset"), a.optBoolean("compatible", true));
+            case "jmods_project":
+                return JavaMods.project(app, a.optString("source"), a.getString("id"));
+            case "jmods_install":
+                return JavaMods.install(app, a.optString("source"), a.optString("kind", "mod"), a.getString("id"),
+                        a.has("file") && !a.isNull("file") ? a.getString("file") : null, a.optString("title"), a.has("icon") ? a.optString("icon") : null);
+            case "jmods_installed":
+                return JavaMods.installed(app);
+            case "jmods_toggle":
+                return new JSONObject().put("enabled", JavaMods.toggle(app, a.getString("kind"), a.getString("filename")));
+            case "jmods_remove":
+                JavaMods.remove(app, a.getString("kind"), a.getString("filename"));
+                return null;
+            case "jmods_update_all":
+                return JavaMods.updateAll(app);
             case "horizon_play":
                 return play(a);
             case "horizon_log":

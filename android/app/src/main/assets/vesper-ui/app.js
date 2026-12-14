@@ -369,7 +369,7 @@ function libHTML(x, i) {
 }
 
 async function loadLibrary() {
-  if (isJava()) return hzLoadInstalled();
+  if (isJava()) return jEngine() ? jmLoadInstalled() : hzLoadInstalled();
   try {
     state.lib = await invoke('library');
   } catch (e) {
@@ -511,7 +511,7 @@ function setEd(ed, first = false) {
   if (ed !== 'java') refreshCount();
   else refreshBadge();
   search(true);
-  if (ed === 'java') hzSearch(true);
+  if (ed === 'java') (jEngine() ? jmSearch(true) : hzSearch(true));
   const page = $$('.page').find((p) => !p.hidden)?.dataset.page;
   if (!first && page === 'library') loadLibrary();
 }
@@ -605,20 +605,27 @@ function javaHTML(j) {
   const v = j.version;
   const ver = `<button class="btn sm wide hz-prof" data-jv="pick"${busy ? ' disabled' : ''}><span>Version</span><b>${v ? esc(v) : 'Pick one'}</b></button>`;
   const prof = profiles ? `<button class="btn sm wide hz-prof" data-hz="profiles"${busy ? ' disabled' : ''}><span>Profile</span><b>${esc(profileName())}</b></button>` : '';
+  const loader = j.loader || 'vanilla';
+  const loaders = `<div class="loader-seg"><span class="muted small">Mod loader</span><div class="seg" role="tablist">${[['vanilla', 'None'], ['fabric', 'Fabric'], ['quilt', 'Quilt']].map(([k, n]) => `<button class="${loader === k ? 'on' : ''}" data-loader="${k}"${busy ? ' disabled' : ''}>${n}</button>`).join('')}</div></div>`;
   if (!v || !j.installed) {
+    const what = !v ? '' : j.gameInstalled ? `${LOADER_NAME[loader]} for ${esc(v)}` : loader === 'vanilla' ? esc(v) : `${esc(v)} with ${LOADER_NAME[loader]}`;
     return `${accountHTML()}<div class="card soon">
       <h3>Java Edition</h3>
-      <p class="muted small">Pick a version, then download it. Vesper gets the game from Mojang (a few hundred MB for each version) and keeps it for next time.</p>
+      <p class="muted small">${j.gameInstalled
+        ? `${LOADER_NAME[loader]} runs mods from the mod library. Vesper gets it from ${loader === 'quilt' ? 'Quilt' : 'Fabric'}'s own servers (a few MB).`
+        : 'Pick a version, then download it. Vesper gets the game from Mojang (a few hundred MB for each version) and keeps it for next time.'}</p>
       ${ver}
+      ${loaders}
       ${p.error && p.kind === 'java' && p.error !== 'Cancelled.' ? `<p class="small err">${esc(p.error)}</p>` : ''}
-      <button class="btn primary wide fx-glow" data-jv="install"${v ? '' : ' disabled'}>Download ${v ? esc(v) : ''}</button>
+      <button class="btn primary wide fx-glow" data-jv="install"${v ? '' : ' disabled'}>Download ${what}</button>
       ${prof}
     </div>`;
   }
   return `${accountHTML()}<div class="card soon">
     <h3>Java Edition</h3>
-    <p class="muted small">${horizon.running ? 'The game is running. Tap Back to the game to play on.' : `Minecraft ${esc(v)} is ready. Saves, options and logs are in Android/data/xyz.playvesper.android/files/Horizon.`}</p>
+    <p class="muted small">${horizon.running ? 'The game is running. Tap Back to the game to play on.' : `Minecraft ${esc(v)}${loader === 'vanilla' ? '' : ' with ' + LOADER_NAME[loader]} is ready. Saves, options and logs are in Android/data/xyz.playvesper.android/files/Horizon.`}</p>
     ${ver}
+    ${loaders}
     ${prof}
     <button class="btn primary wide hz-play fx-glow" data-hz="play">${horizon.running ? 'Back to the game' : account.signedIn ? 'Play' : 'Play offline'}</button>
     <div class="row gap wrap">
@@ -632,26 +639,43 @@ function javaHTML(j) {
       <b>${controlsSize}%</b></label>
   </div>`;
 }
-// The version picker: like desktop Vesper's (Releases, Snapshots), with only the versions this build runs.
+// The version picker: like desktop Vesper's (Releases, Snapshots), with only the versions this build runs, and the
+// downloaded ones, which can be deleted (two taps, like a profile).
 async function versionSheet() {
   let list;
   try { list = await invoke('java_versions'); } catch (e) { return fail(e); }
-  let show = 'release';
+  let show = 'release', deleting = null;
+  const row = (x) => `<button class="btn wide${x.id === list.selected ? ' primary' : ''}" data-ver="${esc(x.id)}">${x.id === list.selected ? '✓ ' : ''}${esc(x.id)}<small>${x.installed ? 'Downloaded' : new Date(x.releaseTime).toLocaleDateString()}</small></button>`;
   const draw = () => {
-    const rows = list.versions.filter((x) => x.type === show);
+    const rows = show === 'installed' ? list.versions.filter((x) => x.installed) : list.versions.filter((x) => x.type === show);
     openSheet(`<h2>Minecraft version</h2>
-      <div class="chips" id="jv-show">${[['release', 'Releases'], ['snapshot', 'Snapshots']].map(([k, n]) => `<button class="chip ${k === show ? 'on' : ''}" data-show="${k}">${n}</button>`).join('')}</div>
-      <p class="muted small">The versions Vesper for Android can run: 1.18 up to 26.3-snapshot-3. Newer ones open their window in a way this build can't run yet; Horizon (Rust) plays 26.3. Downloaded ones start straight away.</p>
-      <div class="list jv-list">${rows.map((x) => `<button class="btn wide${x.id === list.selected ? ' primary' : ''}" data-ver="${esc(x.id)}">${x.id === list.selected ? '✓ ' : ''}${esc(x.id)}<small>${x.installed ? 'Downloaded' : new Date(x.releaseTime).toLocaleDateString()}</small></button>`).join('') || '<p class="muted small">None.</p>'}</div>`);
+      <div class="chips" id="jv-show">${[['release', 'Releases'], ['snapshot', 'Snapshots'], ['installed', 'Downloaded']].map(([k, n]) => `<button class="chip ${k === show ? 'on' : ''}" data-show="${k}">${n}</button>`).join('')}</div>
+      <p class="muted small">${show === 'installed'
+        ? 'Deleting a version frees the files no other downloaded version uses. Worlds and options belong to the profile and stay.'
+        : 'Every version Vesper for Android can run: from 1.18 to the newest. Downloaded ones start straight away.'}</p>
+      <div class="list jv-list">${rows.map((x) => show !== 'installed' ? row(x)
+        : `<div class="jv-row">${row(x)}<button class="btn sm danger" data-del="${esc(x.id)}">${deleting === x.id ? 'Delete for good?' : 'Delete'}</button></div>`).join('')
+        || `<p class="muted small">${show === 'installed' ? 'Nothing downloaded yet.' : 'None.'}</p>`}</div>`);
     $('#sheet-body').onclick = async (e) => {
       const c = e.target.closest('[data-show]');
-      if (c) { show = c.dataset.show; FX.haptic('select'); return draw(); }
+      if (c) { show = c.dataset.show; deleting = null; FX.haptic('select'); return draw(); }
+      const d = e.target.closest('[data-del]');
+      if (d) {
+        if (deleting !== d.dataset.del) { deleting = d.dataset.del; FX.haptic('warning'); return draw(); }
+        d.disabled = true;
+        try {
+          list = await invoke('java_delete', { id: deleting });
+          toast(`Deleted Minecraft ${deleting}.`, false, 'ok');
+          if (horizon.java.version === deleting) { horizon.java.version = null; horizon.java.installed = false; renderHorizon(); }
+          deleting = null;
+          draw();
+        } catch (err) { d.disabled = false; fail(err); }
+        return;
+      }
       const b = e.target.closest('[data-ver]');
       if (!b) return;
       try {
-        const r = await invoke('java_select', { id: b.dataset.ver });
-        horizon.java.version = b.dataset.ver;
-        horizon.java.installed = r.installed;
+        horizon.java = await invoke('java_select', { id: b.dataset.ver });
         FX.haptic('select');
         closeSheet();
         renderHorizon();
@@ -734,6 +758,12 @@ function rustHTML() {
 }
 function renderHorizon() {
   $$('.java-soon').forEach((el) => (el.innerHTML = horizonHTML()));
+  // The Java engine has its own mod library (Modrinth, CurseForge); Horizon's is for the Rust engine.
+  document.documentElement.classList.toggle('eng-java', jEngine());
+  if (jEngine() && isJava() && jm.shownFor !== jmFor()) {
+    jmSearch(true);
+    if (!$('#jm-installed').closest('.page').hidden) jmLoadInstalled();
+  }
 }
 async function refreshHorizon() {
   if (!window.__VESPER_APP__) return renderHorizon();
@@ -1033,6 +1063,195 @@ document.addEventListener('click', async (e) => {
 });
 hzRenderControls();
 
+// ---------- the Java engine's mod library: Modrinth and CurseForge, into the profile (JavaMods.java) ----------
+const JM_KINDS = [['mod', 'Mods'], ['resourcepack', 'Resource packs'], ['shader', 'Shaders']];
+const JM_SORTS = [['relevance', 'Most relevant'], ['downloads', 'Most downloaded'], ['updated', 'Recently updated'], ['newest', 'Newest']];
+const JM_KIND = { mod: 'Mod', resourcepack: 'Resource pack', shader: 'Shader pack' };
+const LOADER_NAME = { vanilla: 'no mod loader', fabric: 'Fabric', quilt: 'Quilt' };
+const jm = { source: store.get('jm.source', 'modrinth'), kind: 'mod', sort: 'relevance', query: '', compat: true, offset: 0, total: 0, hits: [], seq: 0, installed: [], shownFor: '' };
+const jEngine = () => !!(horizon && horizon.java && horizon.java.available && horizon.java.engine === 'java');
+const jmFor = () => (horizon && horizon.java ? `${horizon.java.version || ''} ${horizon.java.loader || 'vanilla'}` : '');
+
+function jmRenderControls() {
+  const j = (horizon && horizon.java) || {};
+  $('#jm-src').innerHTML = [['modrinth', 'Modrinth'], ['curseforge', 'CurseForge']].map(([k, n]) => `<button class="chip ${k === jm.source ? 'on' : ''}" data-src="${k}">${n}</button>`).join('');
+  $('#jm-kinds').innerHTML = JM_KINDS.map(([k, n]) => `<button class="chip ${k === jm.kind ? 'on' : ''}" data-k="${k}">${n}</button>`).join('')
+    + `<button class="chip ${jm.compat ? 'on' : ''}" data-compat="1">${jm.compat ? '✓ ' : ''}Only for ${esc(j.version || 'this version')}</button>`;
+  $('#jm-sort span').textContent = JM_SORTS.find(([v]) => v === jm.sort)[1];
+  $('#jm-q').placeholder = `Search ${JM_KINDS.find(([k]) => k === jm.kind)[1].toLowerCase()}`;
+  $('#jm-for').innerHTML = j.version
+    ? `For Minecraft <b>${esc(j.version)}</b> with <b>${esc(LOADER_NAME[j.loader] || j.loader)}</b>, into the profile <b>${esc(profileName())}</b>. Required mods come along.`
+    : 'Pick a Minecraft version above first.';
+  $('#jm-need-loader').hidden = !(jm.kind === 'mod' && (j.loader || 'vanilla') === 'vanilla');
+}
+function jmItemHTML(p, i, where) {
+  const tags = [`<span class="tag">${esc(JM_KIND[p.kind || jm.kind] || p.kind)}</span>`];
+  if (where === 'disc' && p.installed) tags.push('<span class="tag ok">Installed</span>');
+  if (where === 'lib') tags.push(`<span class="tag">${p.source === 'curseforge' ? 'CurseForge' : p.source === 'modrinth' ? 'Modrinth' : 'Added by hand'}</span>`);
+  if (where === 'disc') (p.categories || []).slice(0, 2).forEach((c) => tags.push(`<span class="tag">${esc(c)}</span>`));
+  const sub = where === 'lib'
+    ? esc(p.versionName ? `Version ${p.versionName}` : p.filename)
+    : `${p.author ? 'by ' + esc(p.author) : ''}${p.downloads ? ` · ${num(p.downloads)} downloads` : ''}`;
+  const actions = where === 'lib'
+    ? `<button class="btn sm grow" data-jm-act="toggle" data-i="${i}" aria-pressed="${p.enabled}"><span class="hz-sw${p.enabled ? ' on' : ''}"></span>${p.enabled ? 'On' : 'Off'}</button><button class="btn sm danger" data-jm-act="remove" data-i="${i}">Remove</button>`
+    : `<button class="btn primary sm grow" data-jm-act="install" data-i="${i}">${ICON.get}${p.installed ? 'Reinstall' : 'Get'}</button><button class="btn sm" data-jm-act="info" data-i="${i}" aria-label="Details">${ICON.more}</button>`;
+  return `<article class="item" data-i="${i}" data-w="${where}">
+    ${p.icon ? `<img class="ic" src="${esc(p.icon)}" alt="" loading="lazy">` : `<div class="ic">${ICON.pack}</div>`}
+    <div class="meta">
+      <div class="name">${esc(p.title)}</div>
+      <div class="sub">${sub}</div>
+      ${p.summary ? `<div class="desc">${esc(p.summary)}</div>` : ''}
+      <div class="tags">${tags.join('')}</div>
+    </div>
+    <div class="actions">${actions}</div>
+  </article>`;
+}
+async function jmSearch(reset) {
+  if (!isJava() || !jEngine()) return;
+  const seq = ++jm.seq;
+  jm.shownFor = jmFor();
+  jmRenderControls();
+  if (reset) {
+    jm.offset = 0;
+    jm.hits = [];
+    $('#jm-results').innerHTML = '<div class="skel"></div>'.repeat(4);
+    $('#jm-more').hidden = true;
+  }
+  $('#jm-more').disabled = true;
+  try {
+    const r = await invoke('jmods_search', { source: jm.source, kind: jm.kind, query: jm.query, sort: jm.sort, offset: jm.offset, compatible: jm.compat });
+    if (seq !== jm.seq) return;
+    const from = jm.hits.length;
+    jm.hits.push(...r.hits);
+    jm.total = r.total || 0;
+    jm.offset += r.hits.length;
+    FX.digits($('#jm-count'), jm.total ? `${num(jm.total)} on ${jm.source === 'curseforge' ? 'CurseForge' : 'Modrinth'}` : '');
+    const list = $('#jm-results');
+    if (!jm.hits.length) {
+      list.innerHTML = `<div class="empty">${ICON.empty}<b>Nothing found</b><span class="small">Try other words${jm.compat ? ', or turn off "Only for this version"' : ''}.</span></div>`;
+    } else if (from === 0) {
+      list.innerHTML = jm.hits.map((p, i) => jmItemHTML(p, i, 'disc')).join('');
+      FX.reveal(list);
+    } else {
+      list.insertAdjacentHTML('beforeend', jm.hits.slice(from).map((p, i) => jmItemHTML(p, from + i, 'disc')).join(''));
+      FX.reveal(list, from);
+    }
+    $('#jm-more').hidden = jm.hits.length >= jm.total;
+  } catch (e) {
+    if (seq !== jm.seq) return;
+    $('#jm-results').innerHTML = `<div class="empty">${ICON.empty}<b>Couldn't reach ${jm.source === 'curseforge' ? 'CurseForge' : 'Modrinth'}</b><span class="small">${esc(e)}</span><button class="btn sm" id="jm-retry">Try again</button></div>`;
+    $('#jm-retry').onclick = () => jmSearch(true);
+  } finally {
+    $('#jm-more').disabled = false;
+  }
+}
+async function jmLoadInstalled() {
+  if (!isJava() || !jEngine()) return;
+  const line = $('#jm-prof-line');
+  line.innerHTML = `In the profile <b>${esc(profileName())}</b>${profiles && profiles.profiles.length > 1 ? ' (<a href="#" data-hz="profiles">change</a>)' : ''}. Switch one off to keep it without loading it; changes apply the next time the game starts.`;
+  try { jm.installed = await invoke('jmods_installed'); } catch (e) { return fail(e); }
+  const el = $('#jm-installed');
+  el.innerHTML = jm.installed.length
+    ? jm.installed.map((p, i) => jmItemHTML(p, i, 'lib')).join('')
+    : `<div class="empty">${ICON.empty}<b>Nothing installed yet</b><span class="small">Get mods, resource packs and shaders from the mod library in Discover.</span><button class="btn primary sm" id="jm-go">Browse mods</button></div>`;
+  FX.reveal(el);
+  $('#jm-update-all').hidden = !jm.installed.some((p) => p.source !== 'file');
+  const go = $('#jm-go');
+  if (go) go.onclick = () => show('discover');
+}
+async function jmInstall(p, btn, file) {
+  const was = btn ? btn.innerHTML : '';
+  if (btn) { btn.disabled = true; btn.innerHTML = 'Installing…'; }
+  try {
+    const names = await invoke('jmods_install', { source: jm.source, kind: jm.kind, id: p.id, file: file || null, title: p.title, icon: p.icon || '' });
+    FX.haptic('success');
+    toast(names.length > 1 ? `Installed ${names[names.length - 1]} and ${names.length - 1} required mod${names.length > 2 ? 's' : ''}.` : `Installed ${names[0] || p.title}.`, false, 'ok');
+    jm.hits.forEach((h) => { if (h.id === p.id) h.installed = true; });
+    if (btn) { btn.disabled = false; btn.innerHTML = `${ICON.get}Reinstall`; }
+  } catch (e) {
+    if (btn) { btn.disabled = false; btn.innerHTML = was; FX.shake(btn); }
+    fail(e);
+  }
+}
+async function jmInfo(p) {
+  openSheet(`<h2>${esc(p.title)}</h2><div class="skel"></div>`);
+  let d;
+  try { d = await invoke('jmods_project', { source: jm.source, id: p.id }); } catch (e) { closeSheet(); return fail(e); }
+  const facts = [JM_KIND[jm.kind], d.downloads && `${num(d.downloads)} downloads`, d.license, jm.source === 'curseforge' ? 'CurseForge' : 'Modrinth'].filter(Boolean);
+  openSheet(`<div class="head">${d.icon ? `<img src="${esc(d.icon)}" alt="">` : `<div class="ic">${ICON.pack}</div>`}<div><h2>${esc(d.title)}</h2><div class="muted small">${esc(d.author || p.author || '')}</div></div></div>
+    <div class="tags">${facts.map((f) => `<span class="tag">${esc(f)}</span>`).join('')}</div>
+    ${(d.gallery || []).length ? `<div class="jm-gallery">${d.gallery.map((u) => `<img src="${esc(u)}" alt="" loading="lazy">`).join('')}</div>` : ''}
+    <div class="hz-desc">${esc(d.description || d.summary || '')}</div>
+    <div class="actions"><button class="btn primary wide" id="jm-sheet-get">${ICON.get}Get for ${esc((horizon.java && horizon.java.version) || 'this version')}</button>
+      ${d.url ? `<div class="row gap wrap"><button class="btn sm" id="jm-sheet-page">${jm.source === 'curseforge' ? 'CurseForge' : 'Modrinth'} page${FX.icons.arrow}</button></div>` : ''}</div>`);
+  $('#jm-sheet-get').onclick = async (e) => { await jmInstall(p, e.currentTarget); };
+  const page = $('#jm-sheet-page');
+  if (page) page.onclick = () => openUrl(d.url);
+}
+$('#jm-src').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-src]');
+  if (!b || b.dataset.src === jm.source) return;
+  jm.source = b.dataset.src;
+  store.set('jm.source', jm.source);
+  FX.haptic('select');
+  jmSearch(true);
+});
+$('#jm-kinds').addEventListener('click', (e) => {
+  const b = e.target.closest('.chip');
+  if (!b) return;
+  if (b.dataset.compat) jm.compat = !jm.compat;
+  else if (b.dataset.k !== jm.kind) jm.kind = b.dataset.k;
+  else return;
+  FX.haptic('select');
+  jmSearch(true);
+});
+let jmTimer;
+$('#jm-q').addEventListener('input', (e) => {
+  clearTimeout(jmTimer);
+  jmTimer = setTimeout(() => { jm.query = e.target.value; jmSearch(true); }, 300);
+});
+$('#jm-q').addEventListener('keydown', (e) => { if (e.key === 'Enter') e.target.blur(); });
+$('#jm-sort').addEventListener('click', async (e) => {
+  const v = await FX.menu(e.currentTarget, JM_SORTS, jm.sort);
+  if (v && v !== jm.sort) { jm.sort = v; jmSearch(true); }
+});
+$('#jm-more').addEventListener('click', () => jmSearch(false));
+$('#jm-update-all').addEventListener('click', async (e) => {
+  const b = e.currentTarget;
+  b.disabled = true;
+  b.textContent = 'Checking…';
+  try {
+    const r = await invoke('jmods_update_all');
+    toast(r.error ? `Updated ${r.updated}. ${r.error}` : r.updated ? `Updated ${r.updated}.` : 'Everything is up to date.', !!r.error, r.error ? '' : 'ok');
+  } catch (err) { fail(err); }
+  b.disabled = false;
+  b.textContent = 'Update all';
+  jmLoadInstalled();
+});
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-jm-act]');
+  if (!b) return;
+  const lib = b.closest('[data-w]')?.dataset.w === 'lib';
+  const p = lib ? jm.installed[+b.dataset.i] : jm.hits[+b.dataset.i];
+  if (!p) return;
+  const act = b.dataset.jmAct;
+  if (act === 'info') return jmInfo(p);
+  if (act === 'install') return jmInstall(p, b);
+  try {
+    if (act === 'toggle') {
+      const r = await invoke('jmods_toggle', { kind: p.kind, filename: p.filename });
+      p.enabled = r.enabled;
+      FX.haptic('select');
+      b.setAttribute('aria-pressed', r.enabled);
+      b.innerHTML = `<span class="hz-sw${r.enabled ? ' on' : ''}"></span>${r.enabled ? 'On' : 'Off'}`;
+    } else if (act === 'remove') {
+      await invoke('jmods_remove', { kind: p.kind, filename: p.filename });
+      toast(`Removed ${p.title}.`);
+      jmLoadInstalled();
+    }
+  } catch (err) { fail(err); }
+});
+
 // ---------- Horizon's log, for a bug report ----------
 function logSheet(title, text) {
   openSheet(`<h2>${esc(title)}</h2>
@@ -1177,6 +1396,16 @@ document.addEventListener('click', async (e) => {
     if (eb.classList.contains('on')) return;
     try {
       horizon.java = await invoke('java_engine', { engine: eb.dataset.eng });
+      FX.haptic('select');
+      renderHorizon();
+    } catch (err) { fail(err); }
+    return;
+  }
+  const lb = e.target.closest('[data-loader]');
+  if (lb) {
+    if (lb.classList.contains('on')) return;
+    try {
+      horizon.java = await invoke('java_loader', { loader: lb.dataset.loader });
       FX.haptic('select');
       renderHorizon();
     } catch (err) { fail(err); }

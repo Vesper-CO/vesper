@@ -51,5 +51,6 @@ LOCAL_SRC_FILES := \
     native_hooks/exit_hook.c \
     native_hooks/chmod_hook.c \
     native_hooks/sdl_hook.c \
-    native_hooks/dlopen_hook.c
+    native_hooks/dlopen_hook.c \
+    vesper_sdl.c
 include $(BUILD_SHARED_LIBRARY)

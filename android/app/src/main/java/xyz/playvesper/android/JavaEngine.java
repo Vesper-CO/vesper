@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
+import android.net.Uri;
 import android.os.Build;
 import android.system.Os;
 import android.util.DisplayMetrics;
@@ -52,19 +53,34 @@ final class JavaEngine {
 
     /**
      * The versions this build runs: the one rule the picker and installs use, in one place so it can widen. Java 25
-     * is the only Java bundled and the game's window goes through Amethyst's GLFW for Android, so: from 1.18's
-     * snapshots (21w37a, the first to need Java 17) up to 26.3-snapshot-3. Older versions need Java 8 and LWJGL 2;
-     * 26.3-snapshot-4 and later open their window with SDL3 (lwjgl-sdl), which this build doesn't bridge yet.
+     * is the only Java bundled, so: from 1.18's snapshots (21w37a, the first to need Java 17) to the newest. Older
+     * versions need Java 8 and LWJGL 2. Up to 26.3-snapshot-3 the game's window is GLFW's (Amethyst's GLFW for
+     * Android); from 26.3-snapshot-4 it is SDL3's ({@link #usesSdl}, SDL3's own Android side).
      */
     static boolean supported(String type, String releaseTime) {
         if (!"release".equals(type) && !"snapshot".equals(type)) return false;
-        return releaseTime != null && releaseTime.compareTo(OLDEST) >= 0 && releaseTime.compareTo(FIRST_SDL) < 0;
+        return releaseTime != null && releaseTime.compareTo(OLDEST) >= 0;
     }
 
     // 21w37a, 1.18's first snapshot.
     private static final String OLDEST = "2021-09-15";
-    // 26.3-snapshot-4, the first with an SDL3 window (Mojang's release times are UTC, in this form).
-    private static final String FIRST_SDL = "2026-07-16T13:59:30+00:00";
+
+    /** Whether a version opens its window with SDL3 (lwjgl-sdl, from 26.3-snapshot-4) rather than GLFW. */
+    static boolean usesSdl(JSONObject v) throws JSONException {
+        JSONArray libraries = v.optJSONArray("libraries");
+        for (int i = 0; libraries != null && i < libraries.length(); i++) {
+            if (libraries.getJSONObject(i).optString("name").startsWith("org.lwjgl:lwjgl-sdl:")) return true;
+        }
+        return false;
+    }
+
+    static boolean usesSdl(Context c, String id) {
+        try {
+            return usesSdl(new JSONObject(Game.read(versionJson(c, id))));
+        } catch (JSONException e) {
+            return false;
+        }
+    }
 
     // ---------- settings ----------
 
@@ -89,6 +105,22 @@ final class JavaEngine {
 
     static void setVersion(Context c, String id) {
         prefs(c).edit().putString("version", id).apply();
+    }
+
+    /** The mod loader: "vanilla" (none), "fabric" or "quilt". */
+    static String loader(Context c) {
+        return prefs(c).getString("loader", "vanilla");
+    }
+
+    static void setLoader(Context c, String loader) {
+        if (!"vanilla".equals(loader) && !"fabric".equals(loader) && !"quilt".equals(loader)) throw new Game.Fail("No mod loader called " + loader + ".");
+        prefs(c).edit().putString("loader", loader).apply();
+    }
+
+    /** Whether Play can start the version picked with the loader picked (both downloaded). */
+    static boolean ready(Context c) {
+        String v = version(c);
+        return installed(c, v) && ("vanilla".equals(loader(c)) || loaderProfile(c, v, loader(c)) != null);
     }
 
     // ---------- folders ----------
@@ -217,7 +249,176 @@ final class JavaEngine {
         unpackRuntime(c);
         if (!Game.write(new File(vjson.getParentFile(), ".complete"), id)) throw new Game.Fail("Couldn't save Minecraft " + id + ".");
         setVersion(c, id);
+        String loader = loader(c);
+        if (!"vanilla".equals(loader) && loaderProfile(c, id, loader) == null) installLoader(c, id, loader);
         return vjson.getParentFile();
+    }
+
+    // ---------- mod loaders (Fabric, Quilt) ----------
+
+    /** A downloaded loader profile for a version (its id, e.g. fabric-loader-0.16.9-1.21.4), or null. */
+    static String loaderProfile(Context c, String version, String loader) {
+        if (version == null) return null;
+        File[] dirs = new File(minecraft(c), "versions").listFiles();
+        for (File d : dirs == null ? new File[0] : dirs) {
+            if (!d.getName().startsWith(loader + "-loader-") || !new File(d, ".complete").isFile()) continue;
+            try {
+                JSONObject v = new JSONObject(Game.read(new File(d, d.getName() + ".json")));
+                if (version.equals(v.optString("inheritsFrom"))) return d.getName();
+            } catch (JSONException ignored) {
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Downloads the newest stable Fabric or Quilt loader for a version: its launcher profile from the loader's own
+     * server, saved as a version that inherits from Mojang's, with its libraries (from their Maven repositories) in
+     * Mojang's library layout.
+     */
+    static String installLoader(Context c, String version, String loader) throws Exception {
+        String meta = "quilt".equals(loader) ? "https://meta.quiltmc.org/v3/versions/loader/" : "https://meta.fabricmc.net/v2/versions/loader/";
+        Prepare.set("Getting " + JavaMods.name(loader) + " for " + version, 0, "From " + Uri.parse(meta).getHost());
+        Object list;
+        try {
+            list = JavaMods.json(meta + Uri.encode(version));
+        } catch (Game.Fail e) {
+            throw new Game.Fail(JavaMods.name(loader) + " doesn't run Minecraft " + version + " yet.");
+        }
+        String lv = null;
+        JSONArray all = list instanceof JSONArray ? (JSONArray) list : new JSONArray();
+        for (int i = 0; i < all.length() && lv == null; i++) {
+            JSONObject l = all.getJSONObject(i).optJSONObject("loader");
+            if (l == null) continue;
+            String v = l.optString("version");
+            boolean stable = l.has("stable") ? l.optBoolean("stable") : !v.contains("beta") && !v.contains("pre");
+            if (stable) lv = v;
+        }
+        if (lv == null && all.length() > 0 && all.getJSONObject(0).optJSONObject("loader") != null) lv = all.getJSONObject(0).getJSONObject("loader").optString("version");
+        if (lv == null) throw new Game.Fail(JavaMods.name(loader) + " doesn't run Minecraft " + version + " yet.");
+        JSONObject profile = (JSONObject) JavaMods.json(meta + Uri.encode(version) + "/" + Uri.encode(lv) + "/profile/json");
+        String id = profile.getString("id");
+        if (id.contains("/") || id.contains("..")) throw new Game.Fail("That loader has an odd name.");
+        // Its libraries in Mojang's form (downloads.artifact), so the launch and deleting treat them as the game's.
+        JSONArray libs = profile.optJSONArray("libraries"), out = new JSONArray();
+        List<Prepare.Job> jobs = new ArrayList<>();
+        File root = new File(minecraft(c), "libraries");
+        for (int i = 0; libs != null && i < libs.length(); i++) {
+            JSONObject lib = libs.getJSONObject(i);
+            String path = mavenPath(lib.getString("name"));
+            String repo = lib.optString("url", "https://maven.fabricmc.net/");
+            if (!repo.endsWith("/")) repo += "/";
+            String sha1 = lib.optString("sha1", "");
+            JSONObject art = new JSONObject().put("path", path).put("url", repo + path).put("size", lib.optLong("size", -1));
+            if (!sha1.isEmpty()) art.put("sha1", sha1);
+            out.put(new JSONObject().put("name", lib.getString("name")).put("downloads", new JSONObject().put("artifact", art)));
+            jobs.add(new Prepare.Job(repo + path, new File(root, path), sha1.isEmpty() ? null : sha1, lib.optLong("size", -1)));
+        }
+        ExecutorService pool = Executors.newFixedThreadPool(4);
+        try {
+            new Prepare.Batch(pool, jobs).await("Getting " + JavaMods.name(loader));
+        } finally {
+            pool.shutdownNow();
+        }
+        profile.put("libraries", out);
+        File dir = new File(new File(minecraft(c), "versions"), id);
+        if (!Game.write(new File(dir, id + ".json"), profile.toString()) || !Game.write(new File(dir, ".complete"), id)) {
+            throw new Game.Fail("Couldn't save " + JavaMods.name(loader) + ".");
+        }
+        return id;
+    }
+
+    /** group:artifact:version[:classifier] as a Maven path. */
+    static String mavenPath(String name) {
+        String[] p = name.split(":");
+        if (p.length < 3) throw new Game.Fail("A library has an odd name: " + name);
+        String file = p[1] + "-" + p[2] + (p.length > 3 ? "-" + p[3] : "") + ".jar";
+        return p[0].replace('.', '/') + "/" + p[1] + "/" + p[2] + "/" + file;
+    }
+
+    // ---------- deleting a version ----------
+
+    /**
+     * Deletes a downloaded version, then the libraries and assets no other downloaded version uses (they are shared,
+     * so most of a version's few hundred MB goes only with the last version that needs it). Worlds and options are the
+     * profile's and stay.
+     */
+    static void delete(Context c, String id) throws Exception {
+        if (id == null || id.isEmpty() || id.contains("/") || id.contains("..")) throw new Game.Fail("No version called " + id + ".");
+        File dir = new File(new File(minecraft(c), "versions"), id);
+        if (!dir.isDirectory()) throw new Game.Fail("Minecraft " + id + " isn't downloaded.");
+        Game.deleteTree(dir);
+        // Its mod loaders go with it.
+        File[] dirs = new File(minecraft(c), "versions").listFiles();
+        for (File d : dirs == null ? new File[0] : dirs) {
+            try {
+                if (id.equals(new JSONObject(Game.read(new File(d, d.getName() + ".json"))).optString("inheritsFrom"))) Game.deleteTree(d);
+            } catch (JSONException ignored) {
+            }
+        }
+        if (id.equals(version(c))) prefs(c).edit().remove("version").apply();
+        prune(c);
+    }
+
+    /** Deletes what no downloaded version needs: libraries, asset indexes and asset objects. */
+    static void prune(Context c) throws Exception {
+        File mc = minecraft(c);
+        java.util.Set<String> libs = new java.util.HashSet<>(), objects = new java.util.HashSet<>(), indexes = new java.util.HashSet<>();
+        File[] versions = new File(mc, "versions").listFiles();
+        for (File d : versions == null ? new File[0] : versions) {
+            File json = new File(d, d.getName() + ".json");
+            if (!json.isFile()) continue;
+            JSONObject v;
+            try {
+                v = new JSONObject(Game.read(json));
+            } catch (JSONException e) {
+                continue;
+            }
+            for (String path : libraryPaths(v)) libs.add(path);
+            JSONObject ai = v.optJSONObject("assetIndex");
+            if (ai == null) continue;
+            String index = ai.optString("id");
+            indexes.add(index + ".json");
+            File f = new File(new File(new File(mc, "assets"), "indexes"), index + ".json");
+            try {
+                JSONObject o = new JSONObject(Game.read(f)).getJSONObject("objects");
+                for (Iterator<String> it = o.keys(); it.hasNext(); ) objects.add(o.getJSONObject(it.next()).optString("hash"));
+            } catch (JSONException e) {
+                // An index that doesn't read: keep every object rather than guess.
+                return;
+            }
+        }
+        File libraries = new File(mc, "libraries");
+        pruneTree(libraries, libraries, libs);
+        File[] idx = new File(new File(mc, "assets"), "indexes").listFiles();
+        for (File f : idx == null ? new File[0] : idx) if (!indexes.contains(f.getName())) Game.deleteTree(f);
+        File[] buckets = new File(new File(mc, "assets"), "objects").listFiles();
+        for (File b : buckets == null ? new File[0] : buckets) {
+            File[] files = b.listFiles();
+            for (File f : files == null ? new File[0] : files) if (!objects.contains(f.getName())) Game.deleteTree(f);
+            String[] left = b.list();
+            if (left == null || left.length == 0) Game.deleteTree(b);
+        }
+    }
+
+    private static void pruneTree(File root, File dir, java.util.Set<String> keep) {
+        File[] files = dir.listFiles();
+        for (File f : files == null ? new File[0] : files) {
+            if (f.isDirectory()) {
+                pruneTree(root, f, keep);
+                String[] left = f.list();
+                if (left == null || left.length == 0) Game.deleteTree(f);
+            } else if (!keep.contains(root.toURI().relativize(f.toURI()).getPath())) {
+                Game.deleteTree(f);
+            }
+        }
+    }
+
+    /** The paths under libraries/ that a version's JSON names. */
+    static List<String> libraryPaths(JSONObject v) throws JSONException {
+        List<String> out = new ArrayList<>();
+        for (JSONObject art : libraries(v)) out.add(art.getString("path"));
+        return out;
     }
 
     /**
@@ -338,6 +539,14 @@ final class JavaEngine {
         File jre = new File(rt, "jre"), natives = new File(rt, "natives");
         File mc = minecraft(c);
         JSONObject v = new JSONObject(Game.read(versionJson(c, l.version)));
+        // A mod loader: its profile on top of the game's (its libraries first, its main class, its arguments).
+        JSONObject mod = null;
+        String loader = loader(c);
+        if (!"vanilla".equals(loader)) {
+            String pid = loaderProfile(c, l.version, loader);
+            if (pid == null) throw new Game.Fail(JavaMods.name(loader) + " isn't downloaded for Minecraft " + l.version + ". Download it first.");
+            mod = new JSONObject(Game.read(versionJson(c, pid)));
+        }
         String lwjgl = lwjgl(v);
         File lwjglNatives = new File(natives, "lwjgl-" + lwjgl);
         File gameDir = new File(l.gameDir);
@@ -370,6 +579,14 @@ final class JavaEngine {
         env.put("LIBGL_NORMALIZE", "1");
         env.put("AWTSTUB_WIDTH", String.valueOf(l.width));
         env.put("AWTSTUB_HEIGHT", String.valueOf(l.height));
+        // SDL3's window (26.3-snapshot-4 and later): OpenGL and EGL from MobileGlues too, without an sRGB framebuffer
+        // (MobileGlues doesn't pass that on to EGL; Amethyst's SDL hook sets the same).
+        File mobileGlues = new File(natives, "libmobileglues.so");
+        env.put("SDL_OPENGL_LIBRARY", mobileGlues.getPath());
+        env.put("SDL_EGL_LIBRARY", mobileGlues.getPath());
+        env.put("SDL_OPENGL_FORCE_SRGB_FRAMEBUFFER", "0");
+        // SDL sets the screen's orientation from the window's size, and the first window is a small hidden one.
+        env.put("SDL_ORIENTATIONS", "LandscapeLeft LandscapeRight");
         for (Map.Entry<String, String> e : env.entrySet()) Os.setenv(e.getKey(), e.getValue(), true);
         JREUtils.setLdLibraryPath(jvmDir + ":" + ld);
 
@@ -391,7 +608,7 @@ final class JavaEngine {
         File[] rest = new File(jre, "lib").listFiles();
         if (rest != null) for (File f : rest) if (f.getName().endsWith(".so") && !f.getName().equals("libjsig.so")) JREUtils.dlopen(f.getPath());
         JREUtils.dlopen(new File(natives, "libopenal.so").getPath());
-        String renderer = new File(natives, "libmobileglues.so").getPath();
+        String renderer = mobileGlues.getPath();
         if (!JREUtils.dlopen(renderer)) throw new Game.Fail("Couldn't load the renderer (MobileGlues).");
 
         List<String> args = new ArrayList<>();
@@ -422,11 +639,13 @@ final class JavaEngine {
         args.add("-XX:ActiveProcessorCount=" + Runtime.getRuntime().availableProcessors());
         args.add("-Dminecraft.launcher.brand=Vesper");
         args.add("-Dminecraft.launcher.version=" + BuildConfig.VERSION_NAME);
+        if (mod != null) args.addAll(loaderJvmArgs(mod));
         // The game's own log4j setup: plain text (Mojang's launcher config writes XML, for launchers to read).
         args.add("-cp");
-        args.add(classpath(c, v, lwjgl, rt));
-        args.add(v.getString("mainClass"));
+        args.add(classpath(c, v, mod, lwjgl, rt));
+        args.add(mod != null ? mod.getString("mainClass") : v.getString("mainClass"));
         args.addAll(gameArgs(c, v, l));
+        if (mod != null) args.addAll(loaderGameArgs(mod));
 
         File launchLog = new File(logs, "java-launch.log");
         Game.write(launchLog, String.join("\n", args).replace(l.token == null ? "\u0000" : l.token, "<token>") + "\n");
@@ -445,7 +664,7 @@ final class JavaEngine {
     }
 
     /** Amethyst's order: LWJGL's core, its merged modules (GLFW for Android), the other modules, the game's libraries, the client. */
-    private static String classpath(Context c, JSONObject v, String lwjgl, File rt) throws JSONException {
+    private static String classpath(Context c, JSONObject v, JSONObject mod, String lwjgl, File rt) throws JSONException {
         List<String> cp = new ArrayList<>();
         File dir = new File(new File(rt, "lwjgl3"), lwjgl);
         cp.add(new File(dir, "lwjgl.jar").getPath());
@@ -459,7 +678,29 @@ final class JavaEngine {
             }
         }
         File libs = new File(minecraft(c), "libraries");
-        for (JSONObject art : libraries(v)) cp.add(new File(libs, art.getString("path")).getPath());
+        // A loader's libraries first; where it has its own of one the game has (ASM, say), only the loader's.
+        java.util.Set<String> taken = new java.util.HashSet<>();
+        if (mod != null) {
+            JSONArray ml = mod.optJSONArray("libraries");
+            for (int i = 0; ml != null && i < ml.length(); i++) {
+                String[] n = ml.getJSONObject(i).optString("name").split(":");
+                if (n.length >= 2) taken.add(n[0] + ":" + n[1]);
+            }
+            for (JSONObject art : libraries(mod)) cp.add(new File(libs, art.getString("path")).getPath());
+        }
+        JSONArray gl = v.optJSONArray("libraries");
+        java.util.Map<String, String> owner = new java.util.HashMap<>();
+        for (int i = 0; gl != null && i < gl.length(); i++) {
+            JSONObject a = gl.getJSONObject(i).optJSONObject("downloads");
+            JSONObject art = a == null ? null : a.optJSONObject("artifact");
+            String[] n = gl.getJSONObject(i).optString("name").split(":");
+            if (art != null && n.length >= 2) owner.put(art.optString("path"), n[0] + ":" + n[1]);
+        }
+        for (JSONObject art : libraries(v)) {
+            String ga = owner.get(art.getString("path"));
+            if (ga != null && taken.contains(ga)) continue;
+            cp.add(new File(libs, art.getString("path")).getPath());
+        }
         String id = v.getString("id");
         cp.add(new File(new File(new File(minecraft(c), "versions"), id), id + ".jar").getPath());
         return String.join(":", cp);
@@ -497,6 +738,29 @@ final class JavaEngine {
         out.add(String.valueOf(l.width));
         out.add("--height");
         out.add(String.valueOf(l.height));
+        return out;
+    }
+
+    /** A loader profile's JVM arguments that are plain -D settings (Fabric's -DFabricMcEmu, say). */
+    private static List<String> loaderJvmArgs(JSONObject mod) throws JSONException {
+        List<String> out = new ArrayList<>();
+        JSONObject a = mod.optJSONObject("arguments");
+        JSONArray jvm = a == null ? null : a.optJSONArray("jvm");
+        for (int i = 0; jvm != null && i < jvm.length(); i++) {
+            Object o = jvm.get(i);
+            if (o instanceof String && ((String) o).startsWith("-D") && !((String) o).contains("${")) out.add((String) o);
+        }
+        return out;
+    }
+
+    private static List<String> loaderGameArgs(JSONObject mod) throws JSONException {
+        List<String> out = new ArrayList<>();
+        JSONObject a = mod.optJSONObject("arguments");
+        JSONArray game = a == null ? null : a.optJSONArray("game");
+        for (int i = 0; game != null && i < game.length(); i++) {
+            Object o = game.get(i);
+            if (o instanceof String && !((String) o).contains("${")) out.add((String) o);
+        }
         return out;
     }
 

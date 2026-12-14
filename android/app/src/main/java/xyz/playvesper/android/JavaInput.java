@@ -2,7 +2,10 @@ package xyz.playvesper.android;
 
 import org.lwjgl.glfw.CallbackBridge;
 
-/** The touch controls driving the Java engine: GLFW keys and the mouse through libpojavexec (CallbackBridge). */
+/**
+ * The touch controls driving the Java engine: keys and the mouse through CallbackBridge, to the game's GLFW
+ * (libpojavexec) or, from 26.3-snapshot-4, its SDL3 window.
+ */
 final class JavaInput implements GameInput {
     // GLFW's key codes for GameInput's keys, in its order.
     private static final int[] GLFW = {87, 65, 83, 68, 32, 340, 341, 69, 81, 256, 49, 50, 51, 52, 53, 54, 55, 56, 57,
@@ -23,6 +26,7 @@ final class JavaInput implements GameInput {
         int bit = key == K_SHIFT ? MOD_SHIFT : key == K_CTRL ? MOD_CONTROL : 0;
         if (bit != 0) mods = pressed ? mods | bit : mods & ~bit;
         CallbackBridge.sendKey(code, mods, pressed);
+        if (CallbackBridge.sdlEnabled) return;
         if (pressed && (key == K_T || key == K_SLASH) && CallbackBridge.isGrabbing()) wantKeyboard(true);
         if (pressed && key == K_SLASH) CallbackBridge.sendChar('/', mods);
         if (pressed && (key == K_ESCAPE || key == K_ENTER)) typing = false;
@@ -78,6 +82,8 @@ final class JavaInput implements GameInput {
 
     @Override
     public boolean textFocused() {
+        // SDL says when a text field has the focus (and when it's done).
+        if (CallbackBridge.sdlEnabled) return CallbackBridge.sdlTextInput() && !CallbackBridge.isGrabbing();
         // Back in the game (a moment after chat opened, which the game takes a frame or two to show): done typing.
         if (CallbackBridge.isGrabbing()) {
             if (System.currentTimeMillis() - typingSince > 1000) typing = false;
@@ -89,6 +95,11 @@ final class JavaInput implements GameInput {
     @Override
     public boolean textArea(double[] out) {
         return false;
+    }
+
+    /** Whether the controls need a keyboard button: GLFW doesn't say when a text field has the focus, SDL does. */
+    boolean keyboardButton() {
+        return !CallbackBridge.sdlEnabled;
     }
 
     /** The keyboard for a text field in a menu (the game doesn't say when one has the focus). */

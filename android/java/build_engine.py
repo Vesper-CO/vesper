@@ -91,6 +91,29 @@ def main():
     for name in ['LICENSE']:
         copy(os.path.join(amethyst, name), os.path.join(jni, 'amethyst', name))
     copy(os.path.join(nsbypass, 'LICENSE'), os.path.join(jni, 'androidnsbypass', 'LICENSE'))
+    # Amethyst's hook tells SDL3's JNI_OnLoad for Android's VM from the game's by SDL3's handle, which it finds by
+    # name in the APK's own library folder; Vesper's engine libraries are in files/java/natives (POJAV_NATIVEDIR).
+    hook = os.path.join(jni, 'amethyst', 'native_hooks', 'dlopen_hook.c')
+    edit(hook, '__attribute__((constructor)) static void init() {',
+         'static void *open_native(const char *name) {\n'
+         '    const char *dir = getenv("POJAV_NATIVEDIR");\n'
+         '    char path[1024];\n'
+         '    if (dir != NULL && snprintf(path, sizeof(path), "%s/%s", dir, name) < (int) sizeof(path)) {\n'
+         '        void *h = dlopen(path, RTLD_LOCAL | RTLD_LAZY);\n'
+         '        if (h != NULL) return h;\n'
+         '    }\n'
+         '    return dlopen(name, RTLD_LOCAL | RTLD_LAZY);\n'
+         '}\n\n'
+         '__attribute__((constructor)) static void init() {')
+    edit(hook, 'libRedirectInfo[0].handle = dlopen("libSDL3.so", RTLD_LOCAL | RTLD_LAZY);',
+         'libRedirectInfo[0].handle = open_native("libSDL3.so");')
+    edit(hook, '#include <string.h>', '#include <string.h>\n#include <stdio.h>')
+    # Vesper's stand-ins for SDL3's window functions (vesper_sdl.c), handed out by the same dlsym hook.
+    copy(os.path.join(HERE, 'vesper_sdl.c'), os.path.join(jni, 'amethyst', 'vesper_sdl.c'))
+    edit(hook, '    LibraryRedirect *redirect = get_redirect_by_handle(handle);\n',
+         '    LibraryRedirect *redirect = get_redirect_by_handle(handle);\n'
+         '    if (redirect == &libRedirectInfo[0]) result = vesper_sdl_symbol(handle, symbol, result);\n')
+    edit(hook, 'typedef void *(*dlopen_func_t)', 'void *vesper_sdl_symbol(void *handle, const char *symbol, void *real);\n\ntypedef void *(*dlopen_func_t)')
 
     assets = os.path.join(out, 'assets', 'java')
     libs = os.path.join(app, 'libs')

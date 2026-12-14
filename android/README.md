@@ -8,9 +8,13 @@ Minecraft on Android phones and tablets, from the [Vesper](https://github.com/Ve
   and uses resources prepared from your own Minecraft: Java Edition, on the phone or on a computer. Sign in with Microsoft to play online
   as yourself (the same device-code sign-in as desktop and iOS Vesper), or play offline.
   Java › **Engine** switches to **Java**: Mojang's own game in a JVM on the phone, in the version you pick
-  (releases or snapshots, like desktop Vesper's picker). It lists only the versions it can run: 1.18 up to
-  26.3-snapshot-3 (later ones open an SDL3 window, which isn't bridged yet). Each version downloads from Mojang
-  on the phone, into `files/minecraft`.
+  (releases or snapshots, like desktop Vesper's picker). It lists only the versions it can run: 1.18 and later,
+  26.3 and 26.4 included (from 26.3-snapshot-4 the game opens its window with SDL3, which Vesper bridges too).
+  Each version downloads from Mojang on the phone, into `files/minecraft`; the picker's Downloaded tab deletes
+  one again, with the libraries and assets no other version uses. Under the version, **Mod loader** picks
+  **Fabric** or **Quilt** (from their own servers), and Discover's **Mod library** finds mods, resource packs
+  and shaders on **Modrinth** and **CurseForge** for that version and loader, with their required mods, into the
+  current profile. Library lists them, to switch off, update or remove.
 - **Bedrock**: find add-ons, texture packs, maps and skins on CurseForge and hand them to Minecraft.
 
 ## Install
@@ -40,6 +44,8 @@ USB:
 
 The Java engine shares those profile folders (worlds, options) and keeps Mojang's files beside them in
 `Android/data/xyz.playvesper.android/files/minecraft` (versions, libraries, assets), one download per version.
+Mods go in the profile's `mods`, `resourcepacks` and `shaderpacks`; `vesper-mods.json` beside them says where
+each came from.
 
 ## Layout
 
@@ -48,11 +54,13 @@ The Java engine shares those profile folders (worlds, options) and keeps Mojang'
   NativeActivity in a process of its own (`:game`) that runs Horizon; `Controls` draws the touch controls in a
   window over it and sends their keys and mouse through `Horizon` (JNI). `ShareClient` is Get from computer;
   `Prepare` (run by the foreground service `PrepareService`) is Set up on this phone. The Java engine:
-  `JavaEngine` (versions, downloads, the JVM's launch) and `JavaGameActivity` (in `:game` too), with
-  `JavaInput` turning the controls into GLFW input; the classes under `net/kdt`, `org/lwjgl/glfw` and
-  `com/oracle/dalvik` are the Java side libpojavexec's JNI expects.
+  `JavaEngine` (versions, downloads, deleting, Fabric and Quilt, the JVM's launch), `JavaMods` (the Modrinth and
+  CurseForge mod library) and `JavaGameActivity` (in `:game` too), with `JavaInput` turning the controls into
+  GLFW input, or SDL3's for 26.3 and later; the classes under `net/kdt`, `org/lwjgl/glfw` and
+  `com/oracle/dalvik` are the Java side libpojavexec's JNI expects, and `org/libsdl/app` is SDL3's own.
 - `java/`: the Java engine's native side. `build_engine.py` stages Amethyst-Android's launch core
-  (libpojavexec, libexithook) and androidnsbypass, built by Gradle's ndk-build with `Android.mk`, and its
+  (libpojavexec, libexithook) and androidnsbypass, built by Gradle's ndk-build with `Android.mk`, with
+  `vesper_sdl.c` in libexithook (Android's SDL has one window; the game's hidden ones share it), and its
   prebuilt LWJGL, MobileGlues, OpenAL, SDL3 and SPIRV-Cross for Android, into `build/java-engine`.
 - `horizon/`: Horizon for Android. `build.sh` fetches Horizon at the commit `../ios/horizon/build.sh` pins,
   rebrands it (`../ios/horizon/rebrand`), runs `prepare.py` and builds `vesper-horizon-android`

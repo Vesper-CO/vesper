@@ -5,26 +5,31 @@ import android.content.Intent;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Process;
+import android.system.Os;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
+import android.widget.FrameLayout;
 
 import net.kdt.pojavlaunch.ExitActivity;
 import net.kdt.pojavlaunch.Logger;
 import net.kdt.pojavlaunch.utils.JREUtils;
 
 import org.json.JSONObject;
+import org.libsdl.app.SDL;
+import org.libsdl.app.SDLActivity;
+import org.libsdl.app.SDLSurface;
 import org.lwjgl.glfw.CallbackBridge;
 
 import java.io.File;
 
 /**
  * The Java engine's game (JavaEngine): Mojang's Minecraft in a JVM in this process (":game", like Horizon's
- * GameActivity), drawing on a SurfaceView through libpojavexec, with Vesper's touch controls above it. The game
- * ending ends the process; the launcher's Play starts a fresh one.
+ * GameActivity), drawing on a SurfaceView through libpojavexec (GLFW versions) or SDL3 (26.3-snapshot-4 and later),
+ * with Vesper's touch controls above it. The game ending ends the process; the launcher's Play starts a fresh one.
  */
 public class JavaGameActivity extends Activity implements SurfaceHolder.Callback {
     static final String EXTRA_VERSION = "version", EXTRA_GAME_DIR = "gameDir", EXTRA_SESSION = "session",
@@ -35,6 +40,9 @@ public class JavaGameActivity extends Activity implements SurfaceHolder.Callback
     private Controls controls;
     private final JavaInput input = new JavaInput();
     private SurfaceView view;
+    private FrameLayout layout;
+    // The game's window is SDL3's (JavaEngine.usesSdl).
+    private static boolean sdl;
     private Thread game;
     private final Object surfaceLock = new Object();
     private SurfaceHolder holder;
@@ -57,9 +65,16 @@ public class JavaGameActivity extends Activity implements SurfaceHolder.Callback
             lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
             getWindow().setAttributes(lp);
         }
+        CallbackBridge.context = getApplicationContext();
+        if (!started) sdl = JavaEngine.usesSdl(this, version);
+        // SDL's classes make their handler when first used: on this thread, which has a looper.
+        if (sdl) SDLActivity.getSDLSurface();
         view = new SurfaceView(this);
         view.getHolder().addCallback(this);
-        setContentView(view);
+        // A layout, not just the surface: SDL adds its views to it.
+        layout = new FrameLayout(this);
+        layout.addView(view, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        setContentView(layout);
         hideBars();
         double size = intent.getDoubleExtra(EXTRA_CONTROLS, 1.0);
         String gameDir = intent.getStringExtra(EXTRA_GAME_DIR);
@@ -100,6 +115,8 @@ public class JavaGameActivity extends Activity implements SurfaceHolder.Callback
         File exit = Game.exitFile(this);
         try {
             File natives = new File(JavaEngine.unpackRuntime(getApplicationContext()), "natives");
+            // libexithook finds SDL3 there when it loads (JavaEngine.run sets the rest of the game's environment).
+            Os.setenv("POJAV_NATIVEDIR", natives.getPath(), true);
             // In dependency order, from the one folder the game's JVM loads them from too (so each loads once).
             // libshadowhook: bytehook 1.1's (arm64 builds); emulator builds have bytehook 1.0 without it.
             for (String lib : new String[]{"libc++_shared.so", "libandroidnsbypass.so", "libshadowhook.so", "libbytehook.so",
@@ -107,7 +124,8 @@ public class JavaGameActivity extends Activity implements SurfaceHolder.Callback
                 File f = new File(natives, lib);
                 if (f.isFile() || !lib.equals("libshadowhook.so")) System.load(f.getPath());
             }
-            CallbackBridge.context = getApplicationContext();
+            // SDL3 on Android's side first, so its JNI_OnLoad is Android's (the game loads it next).
+            if (sdl) CallbackBridge.enableSdl();
             // How the game ends: 0 unless libpojavexec reports another code (a crash, or the game's own).
             exitCode = 0;
             ExitActivity.listener = (code, signal) -> exitCode = code;
@@ -126,6 +144,7 @@ public class JavaGameActivity extends Activity implements SurfaceHolder.Callback
             CallbackBridge.windowWidth = CallbackBridge.physicalWidth = l.width;
             CallbackBridge.windowHeight = CallbackBridge.physicalHeight = l.height;
             JREUtils.setupBridgeWindow(h.getSurface());
+            CallbackBridge.sdlResize();
             int code = JavaEngine.run(this, l);
             exitCode = code;
         } catch (Throwable e) {
@@ -150,6 +169,18 @@ public class JavaGameActivity extends Activity implements SurfaceHolder.Callback
 
     @Override
     public void surfaceCreated(SurfaceHolder h) {
+        if (sdl) {
+            if (SDLActivity.getSDLSurface() == null) {
+                // SDL's Java side, as Amethyst sets it up: on this thread (its handler needs a looper), with the
+                // game's surface as SDL's window.
+                SDLSurface s = new SDLSurface(this);
+                SDL.initialize();
+                SDL.setContext(this);
+                SDLActivity.externalInitialize(s, layout, h.getSurface());
+            } else {
+                SDLSurface.setNativeSurface(h.getSurface());
+            }
+        }
         synchronized (surfaceLock) {
             holder = h;
             surfaceLock.notifyAll();
@@ -159,6 +190,12 @@ public class JavaGameActivity extends Activity implements SurfaceHolder.Callback
     @Override
     public void surfaceChanged(SurfaceHolder h, int format, int width, int height) {
         if (CallbackBridge.windowWidth == 0) return;
+        SDLSurface s = sdl ? SDLActivity.getSDLSurface() : null;
+        if (s != null && CallbackBridge.sdlEnabled) {
+            s.surfaceChanged(h, format, CallbackBridge.windowWidth, CallbackBridge.windowHeight);
+            CallbackBridge.sdlResize();
+            return;
+        }
         try {
             CallbackBridge.sendUpdateWindowSize(CallbackBridge.windowWidth, CallbackBridge.windowHeight);
         } catch (UnsatisfiedLinkError ignored) {
@@ -167,6 +204,8 @@ public class JavaGameActivity extends Activity implements SurfaceHolder.Callback
 
     @Override
     public void surfaceDestroyed(SurfaceHolder h) {
+        SDLSurface s = sdl ? SDLActivity.getSDLSurface() : null;
+        if (s != null) s.surfaceDestroyed(h);
     }
 
     @Override

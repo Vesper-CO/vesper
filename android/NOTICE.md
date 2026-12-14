@@ -34,9 +34,12 @@ The Java engine (Java › Engine › Java), staged by `java/build_engine.py` fro
 - [Amethyst-Android](https://github.com/AngelAuraMC/Amethyst-Android) (a PojavLauncher fork,
   [LGPL-3.0](https://github.com/AngelAuraMC/Amethyst-Android/blob/v3_openjdk/LICENSE)): its launch core in
   `app_pojavlauncher/src/main/jni` (the JVM launcher, the EGL context bridges, the GLFW input bridge, its hooks),
-  built unchanged into `libpojavexec.so` and `libexithook.so`; Vesper's Java classes under `net/kdt`,
-  `org/lwjgl/glfw` and `com/oracle/dalvik` are written to the same JNI interface. Built from source here, so it
-  can be rebuilt and relinked.
+  built into `libpojavexec.so` and `libexithook.so` (with one change, made by `build_engine.py`: its dlsym hook
+  finds SDL3 in the app's folder and hands SDL_CreateWindow and SDL_DestroyWindow to Vesper's `vesper_sdl.c`);
+  Vesper's Java classes under `net/kdt`, `org/lwjgl/glfw` and `com/oracle/dalvik` are written to the same JNI
+  interface. Built from source here, so it can be rebuilt and relinked.
+- SDL3's Android Java classes (`org/libsdl/app`, [zlib](https://www.libsdl.org/license.php)), as Amethyst-Android
+  carries them, with Amethyst's launcher calls pointed at Vesper's `CallbackBridge`.
 - [androidnsbypass](https://github.com/alexytomi/androidnsbypass) (MIT and BSD-2-Clause), built into
   `libandroidnsbypass.so`.
 - [bytehook](https://github.com/bytedance/bhook) and shadowhook (ByteDance, MIT), from Maven Central.
@@ -49,7 +52,8 @@ The Java engine (Java › Engine › Java), staged by `java/build_engine.py` fro
 No Minecraft code or assets are in this app. Java Edition's resources are prepared from the player's own copy of
 Minecraft: Java Edition: on the phone (Set up on this phone downloads it from Mojang for the signed-in account
 that owns it), or by Vesper on their computer. The Java engine downloads each version's game, libraries and assets
-from Mojang on the phone.
+from Mojang on the phone. Fabric and Quilt come from their own servers, and mods, resource packs and shaders
+from Modrinth and CurseForge, each under its author's license, when the player installs them.
 
 ## Vesper assets
 
