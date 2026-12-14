@@ -2,6 +2,18 @@
 // release was published on GitHub. Add an entry with every release (one newer than the running app shows as "Coming next").
 export const CHANGELOG = [
   {
+    version: '1.0.7', date: '2026-12-14',
+    title: 'Mojang\'s Java Edition on Android, and building on the iPhone',
+    items: [
+      'Vesper for Android can run Mojang\'s own Minecraft: Java Edition too (Java › Engine › Java), in the version you pick, releases or snapshots, from 1.18 up to 26.4. Each version downloads from Mojang on the phone.',
+      'On Android, pick Fabric or Quilt and get mods, resource packs and shaders from Modrinth and CurseForge in Discover, with the mods they need. Library lists them, to switch off, update or remove.',
+      'Desktop: Settings › Storage lists every downloaded game version with its size and the instances that use it. Delete the ones no instance uses (Play downloads them again if needed) and earlier Rust builds.',
+      'Delete game versions on your phone too: in the version picker on Android, and in Java › Versions on iPhone, where the Default profile can also be reset.',
+      'No computer needed: after signing in with Microsoft, Set up on this phone (Android) and Build on this iPhone make the Rust game files from your own Minecraft on the phone. Get from computer is still there.',
+      'The iPhone app\'s Java files are packed so Sideloadly and AltStore can sign it, and Mojang downloads retry when the connection drops.',
+    ],
+  },
+  {
     version: '1.0.6', date: '2026-12-13',
     title: 'Vesper on Android',
     items: [
