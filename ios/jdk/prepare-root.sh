@@ -18,7 +18,8 @@ PREP="$SRC/target/fast/horizon-prepare"
 MCV=$("$PREP" --launch-api --root "$SRC" | python3 -c 'import json, sys; print(json.load(sys.stdin)["minecraft"])')
 echo "Compiling the exporters for Minecraft $MCV"
 PIN=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["minecraft"]["manifest_sha1"])' "$SRC/research-lock.json")
-python3 "$HERE/bench/mojang.py" "$MCV" "$TMP/mc" "$TMP/server.jar" "$PIN"
+# The libraries this machine's preparer asks for
+MOJANG_OS=$([ "$(uname)" = Darwin ] && echo osx || echo linux) python3 "$HERE/bench/mojang.py" "$MCV" "$TMP/mc" "$TMP/server.jar" "$PIN"
 rm -rf "$SRC/.local"
 "$PREP" --prepare --root "$SRC" --server-jar "$TMP/server.jar" --minecraft-dir "$TMP/mc" --output "$TMP/prepared" \
     --java-home "$JAVA_HOME" > "$TMP/prepare.log" 2>&1 || { tail -30 "$TMP/prepare.log"; exit 1; }

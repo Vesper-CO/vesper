@@ -3,7 +3,8 @@ server jar, for the CI timing runs (ios-jdk.yml). Nothing it downloads is kept o
 
     python3 mojang.py <version> <minecraft dir> <server jar path> [the version file's sha1]
 
-With a sha1 (research-lock.json's manifest_sha1) it takes that version file, which Mojang keeps by its sha1, instead of
+Libraries come as the version's rules give them for MOJANG_OS (linux by default, as Horizon's preparer reads them on
+Linux and iOS; osx for a preparer running on macOS). With a sha1 (research-lock.json's manifest_sha1) it takes that version file, which Mojang keeps by its sha1, instead of
 the one Mojang lists now: Mojang republishes version files, and a preparer knows the ones from before it.
 """
 import concurrent.futures
@@ -14,6 +15,7 @@ import sys
 import urllib.request
 
 MANIFEST = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"
+SYSTEM = os.environ.get("MOJANG_OS", "linux")
 
 
 def get(url):
@@ -39,7 +41,7 @@ def allowed(rules):
     ok = False
     for rule in rules:
         os_name = rule.get("os", {}).get("name")
-        if os_name is None or os_name == "linux":
+        if os_name is None or os_name == SYSTEM:
             ok = rule["action"] == "allow"
     return ok
 
