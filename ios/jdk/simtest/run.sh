@@ -78,8 +78,8 @@ done
 # Sharing must not change what's made: each variant's resources against the unshared ones
 if [ -d "$OUT/prepared-unshared" ]; then
     for dir in "$OUT"/prepared-*; do
-        [ "$dir" = "$OUT/prepared-unshared" ] && continue
-        differ=$(diff -rq "$OUT/prepared-unshared" "$dir" 2> /dev/null | sed "s#$OUT/##g")
+        if [ "$dir" = "$OUT/prepared-unshared" ]; then continue; fi
+        differ=$(diff -rq "$OUT/prepared-unshared" "$dir" 2> /dev/null | sed "s#$OUT/##g" || true)
         echo "== ${dir##*/} against unshared: $(printf '%s' "$differ" | grep -c . || true) differences"
         printf '%s\n' "$differ" | head -40
         echo "- ${dir##*/} against unshared: $(printf '%s' "$differ" | grep -c . || true) files differ" >> "$GITHUB_STEP_SUMMARY"

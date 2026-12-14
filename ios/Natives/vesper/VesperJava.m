@@ -55,6 +55,10 @@ static BOOL Start(void) {
         @"-XX:+UseSerialGC",
         @"-XX:-UsePerfData",
         @"-Xshare:off",
+        // Minecraft's classes come from jars checked against Mojang's sha1s: verifying their bytecode again costs a
+        // sixth of the build without a JIT (the simulator check: 723 s with it, 610 s without)
+        @"-XX:+UnlockDiagnosticVMOptions",
+        @"-XX:-BytecodeVerificationRemote",
         @"-Xrs",
         [@"-XX:ErrorFile=" stringByAppendingString:[work stringByAppendingPathComponent:@"hs_err.log"]],
         [@"-Djava.io.tmpdir=" stringByAppendingString:NSTemporaryDirectory()],

@@ -122,6 +122,6 @@ jobs:
           sysctl -n hw.ncpu hw.memsize machdep.cpu.brand_string
       - name: Build on this iPhone (simulator)
         env:
-          # The app as it ships; without the shared bootstrap; without verifying Minecraft's classes
-          SIM_VARIANTS: 'app: unshared:VESPER_JAVA_SHARE=0 noverify:VESPER_JAVA_OPTIONS=-XX:+UnlockDiagnosticVMOptions|-XX:-BytecodeVerificationRemote'
+          # The app as it ships, and without the shared bootstrap (its resources must come out the same)
+          SIM_VARIANTS: 'app: unshared:VESPER_JAVA_SHARE=0'
         run: bash ios/jdk/simtest/run.sh "$RUNNER_TEMP/hz" "$RUNNER_TEMP/jdk-sim" "$PWD/ios/build/horizon/prepare-root" "$RUNNER_TEMP/server.jar" "$RUNNER_TEMP/mc"
