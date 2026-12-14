@@ -2,7 +2,8 @@
 
     python3 pack_tools.py HORIZON_SRC ABI HORIZON_PREPARE LIBCXX_SHARED OUT_DIR
 
--> OUT_DIR/prepare/ABI/tools.tar.xz, one archive the app unpacks once (Prepare.java):
+-> OUT_DIR/prepare/ABI/tools.tar.xz, one archive the app unpacks once (Prepare.java), and
+OUT_DIR/prepare/research-lock.json, read before unpacking so the download starts at once. The archive holds:
    horizon-prepare  the preparer built for Android (prepare_tool.py's changes)
    jre/             Java 25 for Android: AngelAuraMC's OpenJDK build (GPL-2.0 with the Classpath Exception; its
                     legal/ folder is kept), pinned below by SHA-256, plus the NDK's libc++_shared.so it needs
@@ -14,6 +15,7 @@ import hashlib
 import io
 import lzma
 import os
+import shutil
 import sys
 import tarfile
 import urllib.request
@@ -63,6 +65,7 @@ def main():
     dest = os.path.join(out_dir, 'prepare', abi)
     os.makedirs(dest, exist_ok=True)
     target = os.path.join(dest, 'tools.tar.xz')
+    shutil.copyfile(os.path.join(src, 'research-lock.json'), os.path.join(out_dir, 'prepare', 'research-lock.json'))
     # USTAR: the app's reader (Prepare.java) takes plain files and folders, no links or long-name records.
     with tarfile.open(target + '.part', 'w:xz', format=tarfile.USTAR_FORMAT, preset=9) as out:
         with open(exe, 'rb') as f:

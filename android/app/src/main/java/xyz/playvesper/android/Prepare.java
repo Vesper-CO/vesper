@@ -45,6 +45,8 @@ final class Prepare {
     private static final String PACKAGES = "https://piston-meta.mojang.com/v1/packages/";
     private static final String OBJECTS = "https://resources.download.minecraft.net/";
     private static final String LINKER = "/system/bin/linker64";
+    // Mojang's asset server answers many small requests at once; the time goes to round trips, not bandwidth.
+    private static final int DOWNLOADS = 16;
 
     interface Listener {
         void changed(JSONObject state);
@@ -180,40 +182,100 @@ final class Prepare {
         } else if (!BuildConfig.DEBUG) {
             throw new Game.Fail("Sign in with Microsoft first: Vesper downloads Minecraft from Mojang for the account that owns it.");
         }
-        checkCancelled();
-
-        File tools = unpackTools(c, abi);
-        File exe = new File(tools, "horizon-prepare"), jre = new File(tools, "jre"), root = new File(tools, "root");
-        JSONObject lock = new JSONObject(Game.read(new File(root, "research-lock.json"))).getJSONObject("minecraft");
-        checkCancelled();
-
         long free = new File(c.getFilesDir().getPath()).getUsableSpace();
         if (free < 2L * 1024 * 1024 * 1024) {
             throw new Game.Fail("Setting up needs about 2 GB free on this phone (" + (free >> 20) + " MB free now).");
         }
-
-        File mc = minecraft(c);
-        File server = download(c, lock, mc);
         checkCancelled();
 
+        // Java and horizon-prepare unpack while the game downloads.
+        JSONObject lock;
+        try (InputStream in = c.getAssets().open("prepare/research-lock.json")) {
+            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+            copy(in, out, null);
+            lock = new JSONObject(out.toString("UTF-8")).getJSONObject("minecraft");
+        }
+        ExecutorService side = Executors.newSingleThreadExecutor();
+        Future<File> unpacking = side.submit(() -> unpackTools(c, abi));
+        side.shutdown();
+
+        File mc = minecraft(c);
         File horizon = Game.horizonDir(c);
         File incoming = new File(horizon, "resources.incoming");
-        Game.deleteTree(incoming);
         File logs = new File(horizon, "logs");
         logs.mkdirs();
-        File tmp = new File(base(c), "tmp");
-        Game.deleteTree(tmp);
-        tmp.mkdirs();
+        ExecutorService pool = Executors.newFixedThreadPool(DOWNLOADS);
+        try {
+            Plan plan = plan(c, lock, mc);
+            // What preparing reads first. The sounds (about 380 MB) download while it runs: it doesn't need them.
+            new Batch(pool, plan.core).await("Downloading Minecraft from Mojang");
+            Batch sounds = new Batch(pool, plan.sounds);
+            File tools = result(unpacking, "Couldn't unpack Java");
+            checkCancelled();
 
-        set("Preparing Java Edition", 0, "The first time takes a while. Vesper can stay in the background.");
-        List<String> cmd = new ArrayList<>(Arrays.asList(LINKER, exe.getPath(),
-                "--prepare", "--root", root.getPath(),
-                "--server-jar", server.getPath(),
-                "--minecraft-dir", mc.getPath(),
-                "--java-home", jre.getPath(),
-                "--output", incoming.getPath(),
-                "--complete", "--progress", "json"));
-        ProcessBuilder pb = new ProcessBuilder(cmd).directory(root).redirectErrorStream(false);
+            Game.deleteTree(incoming);
+            File tmp = new File(base(c), "tmp");
+            Game.deleteTree(tmp);
+            tmp.mkdirs();
+            String root = new File(tools, "root").getPath();
+            Game.write(new File(logs, "prepare.log"), "");
+            set("Preparing Java Edition", 0, "The first time takes a while. Vesper can stay in the background.");
+            run(c, tools, "Preparing Java Edition", "Preparing failed", "--prepare", "--root", root,
+                    "--server-jar", plan.server.getPath(), "--minecraft-dir", mc.getPath(),
+                    "--java-home", new File(tools, "jre").getPath(), "--output", incoming.getPath(), "--progress", "json");
+            sounds.await("Downloading sounds from Mojang");
+            // What --complete does: the sounds, then nothing may be missing.
+            run(c, tools, "Copying sounds", "Copying the sounds failed", "sounds", "--root", root,
+                    "--minecraft-dir", mc.getPath(), "--output", incoming.getPath(), "--progress", "json");
+            run(c, tools, "Checking", "The resources aren't complete", "--check", "--root", root, "--output", incoming.getPath());
+        } catch (Exception e) {
+            Game.deleteTree(incoming);
+            // A retry unpacks into the same folder: let this one finish first.
+            try {
+                unpacking.get();
+            } catch (Exception ignored) {
+            }
+            throw e;
+        } finally {
+            pool.shutdownNow();
+        }
+        if (!new File(incoming, "horizon-resources.json").isFile()) throw new Game.Fail("Preparing finished without Horizon's resources.");
+
+        // Swap only now, so a failed preparation leaves the old resources (if any) as they were.
+        File dest = new File(horizon, "resources"), old = new File(horizon, "resources.old");
+        Game.deleteTree(old);
+        if (dest.exists() && !dest.renameTo(old)) throw new Game.Fail("Couldn't replace the old resources.");
+        if (!incoming.renameTo(dest)) {
+            old.renameTo(dest);
+            throw new Game.Fail("Couldn't save the resources.");
+        }
+        Game.deleteTree(old);
+        // The game has its own copies now (sounds included). The downloads, Java and the exporters' scratch files
+        // (about 1 GB) only take room: a later preparation downloads and unpacks them again.
+        Game.deleteTree(base(c));
+        return dest;
+    }
+
+    private static <T> T result(Future<T> f, String what) throws Exception {
+        try {
+            return f.get();
+        } catch (java.util.concurrent.ExecutionException e) {
+            Throwable t = e.getCause();
+            if (t instanceof Game.Fail) throw (Game.Fail) t;
+            throw new Game.Fail(what + ": " + (t.getMessage() != null ? t.getMessage() : t));
+        }
+    }
+
+    /**
+     * Runs horizon-prepare through Android's loader with the bundled Java, showing its --progress json under `label`,
+     * its output appended to Horizon/logs/prepare.log. Throws `failed: <its error>` unless it exits 0.
+     */
+    private static void run(Context c, File tools, String label, String failed, String... args) throws Exception {
+        File jre = new File(tools, "jre"), root = new File(tools, "root"), tmp = new File(base(c), "tmp");
+        File logs = new File(Game.horizonDir(c), "logs");
+        List<String> cmd = new ArrayList<>(Arrays.asList(LINKER, new File(tools, "horizon-prepare").getPath()));
+        cmd.addAll(Arrays.asList(args));
+        ProcessBuilder pb = new ProcessBuilder(cmd).directory(root);
         Map<String, String> env = pb.environment();
         env.put("JAVA_HOME", jre.getPath());
         env.put("LD_LIBRARY_PATH", new File(jre, "lib").getPath());
@@ -221,7 +283,6 @@ final class Prepare {
         env.put("TMPDIR", tmp.getPath());
         // Android has no /tmp, and Java's home would be /. Phones are short on memory: no JVM takes more than 1 GB.
         env.put("VESPER_JAVA_OPTIONS", "-Djava.io.tmpdir=" + tmp.getPath() + " -Duser.home=" + base(c).getPath() + " -Xmx1g");
-        File logFile = new File(logs, "prepare.log");
         long started = System.currentTimeMillis();
         Process p = pb.start();
         child = p;
@@ -241,8 +302,9 @@ final class Prepare {
         });
         errors.start();
         String error = null;
+        StringBuilder plain = new StringBuilder();
         try (BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8));
-             OutputStream log = new FileOutputStream(logFile)) {
+             OutputStream log = new FileOutputStream(new File(logs, "prepare.log"), true)) {
             String line;
             double fraction = 0;
             String message = null;
@@ -252,12 +314,13 @@ final class Prepare {
                 try {
                     j = new JSONObject(line);
                 } catch (JSONException e) {
+                    if (plain.length() < 4000) plain.append(line).append("; ");
                     continue;
                 }
                 if (j.has("message")) message = j.optString("message");
                 if (j.has("fraction")) fraction = Math.max(0, Math.min(1, j.optDouble("fraction")));
                 if (j.has("error")) error = j.optString("error");
-                set("Preparing Java Edition", fraction, message);
+                set(label, fraction, message);
             }
         }
         int code = p.waitFor();
@@ -268,31 +331,19 @@ final class Prepare {
         synchronized (err) {
             tail = err.toString();
         }
-        Game.write(new File(logs, "prepare-errors.log"), tail);
-        log(c, "horizon-prepare exited " + code + " after " + (System.currentTimeMillis() - started) / 1000 + " s");
-        if (code != 0) {
-            Game.deleteTree(incoming);
-            if (error == null) {
-                String[] lines = tail.trim().split("\n");
-                error = lines.length == 0 ? "exit code " + code : lines[lines.length - 1];
+        if (!tail.isEmpty()) {
+            try (OutputStream out = new FileOutputStream(new File(logs, "prepare-errors.log"), true)) {
+                out.write(tail.getBytes(StandardCharsets.UTF_8));
             }
-            throw new Game.Fail("Preparing failed: " + error);
         }
-        if (!new File(incoming, "horizon-resources.json").isFile()) throw new Game.Fail("Preparing finished without Horizon's resources.");
-
-        // Swap only now, so a failed preparation leaves the old resources (if any) as they were.
-        File dest = new File(horizon, "resources"), old = new File(horizon, "resources.old");
-        Game.deleteTree(old);
-        if (dest.exists() && !dest.renameTo(old)) throw new Game.Fail("Couldn't replace the old resources.");
-        if (!incoming.renameTo(dest)) {
-            old.renameTo(dest);
-            throw new Game.Fail("Couldn't save the resources.");
+        log(c, "horizon-prepare " + args[0] + " exited " + code + " after " + (System.currentTimeMillis() - started) / 1000 + " s");
+        if (code == 0) return;
+        if (error == null && plain.length() > 0) error = plain.toString().replaceAll("; $", "");
+        if (error == null) {
+            String[] lines = tail.trim().split("\n");
+            error = lines.length == 0 || lines[lines.length - 1].isEmpty() ? "exit code " + code : lines[lines.length - 1];
         }
-        Game.deleteTree(old);
-        // The game has its own copies now (sounds included). The downloads, Java and the exporters' scratch files
-        // (about 1 GB) only take room: a later preparation downloads and unpacks them again.
-        Game.deleteTree(base(c));
-        return dest;
+        throw new Game.Fail(failed + ": " + error);
     }
 
     /**
@@ -305,23 +356,13 @@ final class Prepare {
         String stamp = abi + " " + info.lastUpdateTime;
         File stampFile = new File(dir, ".unpacked");
         if (stamp.equals(Game.read(stampFile).trim())) return dir;
-        set("Unpacking Java", 0, null);
         Game.deleteTree(dir);
         dir.mkdirs();
         String asset = "prepare/" + abi + "/tools.tar.xz";
-        long total;
-        try (android.content.res.AssetFileDescriptor fd = c.getAssets().openFd(asset)) {
-            total = fd.getLength();
-        } catch (IOException compressed) {
-            total = -1;
-        }
         String canonical = dir.getCanonicalPath() + File.separator;
-        try (InputStream raw = c.getAssets().open(asset);
-             CountingStream counted = new CountingStream(raw);
-             InputStream in = new XZInputStream(new java.io.BufferedInputStream(counted, 1 << 16))) {
+        try (InputStream in = new XZInputStream(new java.io.BufferedInputStream(c.getAssets().open(asset), 1 << 16))) {
             byte[] header = new byte[512];
             byte[] b = new byte[1 << 16];
-            long shown = 0;
             while (readFully(in, header) && header[0] != 0) {
                 String name = field(header, 0, 100);
                 String prefix = field(header, 345, 155);
@@ -348,10 +389,6 @@ final class Prepare {
                 }
                 int pad = (int) ((512 - size % 512) % 512);
                 if (pad > 0 && !readFully(in, new byte[pad])) throw new IOException(asset + " ends early");
-                if (total > 0 && counted.count - shown > (1 << 20)) {
-                    shown = counted.count;
-                    set("Unpacking Java", Math.min(1, (double) counted.count / total), null);
-                }
             }
         }
         if (!new File(dir, "horizon-prepare").isFile() || !new File(dir, "jre/bin/java").isFile()) throw new Game.Fail("Couldn't unpack Java.");
@@ -376,28 +413,6 @@ final class Prepare {
         return new String(h, at, end - at, StandardCharsets.UTF_8);
     }
 
-    private static final class CountingStream extends java.io.FilterInputStream {
-        long count;
-
-        CountingStream(InputStream in) {
-            super(in);
-        }
-
-        @Override
-        public int read() throws IOException {
-            int b = super.read();
-            if (b >= 0) count++;
-            return b;
-        }
-
-        @Override
-        public int read(byte[] b, int off, int len) throws IOException {
-            int n = super.read(b, off, len);
-            if (n > 0) count += n;
-            return n;
-        }
-    }
-
     // ---------- Mojang ----------
 
     private static final class Job {
@@ -413,11 +428,18 @@ final class Prepare {
         }
     }
 
+    /** The downloads: what preparing reads (core) and the sounds, which it doesn't. */
+    private static final class Plan {
+        final List<Job> core = new ArrayList<>(), sounds = new ArrayList<>();
+        File server;
+    }
+
     /**
      * The pinned version from Mojang into `mc` (versions/V/V.json and V.jar, libraries, assets) and its server jar
-     * beside them. Files already there with the right SHA-1 are kept. Returns the server jar.
+     * beside them: fetches the version JSON and the asset index, and lists the rest. Files already there with the
+     * right SHA-1 are kept.
      */
-    private static File download(Context c, JSONObject lock, File mc) throws Exception {
+    private static Plan plan(Context c, JSONObject lock, File mc) throws Exception {
         String version = lock.getString("version");
         set("Downloading Minecraft from Mojang", 0, "Getting Minecraft " + version);
         // The version JSON research-lock.json pins, by its SHA-1: Mojang republishes a version's JSON now and then
@@ -428,14 +450,15 @@ final class Prepare {
         fetch(new Job(PACKAGES + pinned + "/" + version + ".json", vjson, pinned, -1), null);
         JSONObject v = new JSONObject(Game.read(vjson));
 
-        List<Job> jobs = new ArrayList<>();
+        Plan plan = new Plan();
+        List<Job> jobs = plan.core;
         JSONObject downloads = v.getJSONObject("downloads");
         JSONObject client = downloads.getJSONObject("client");
         jobs.add(new Job(client.getString("url"), new File(vdir, version + ".jar"), client.optString("sha1", null), client.optLong("size", -1)));
         JSONObject s = downloads.optJSONObject("server");
         if (s == null) throw new Game.Fail("Mojang lists no server file for " + version + ".");
-        File server = new File(new File(new File(base(c), "server"), version), "server.jar");
-        jobs.add(new Job(s.getString("url"), server, s.optString("sha1", null), s.optLong("size", -1)));
+        plan.server = new File(new File(new File(base(c), "server"), version), "server.jar");
+        jobs.add(new Job(s.getString("url"), plan.server, s.optString("sha1", null), s.optLong("size", -1)));
 
         File libs = new File(mc, "libraries");
         JSONArray libraries = v.optJSONArray("libraries");
@@ -452,53 +475,64 @@ final class Prepare {
         File index = new File(new File(assets, "indexes"), ai.getString("id") + ".json");
         fetch(new Job(ai.getString("url"), index, ai.optString("sha1", null), ai.optLong("size", -1)), null);
         JSONObject objects = new JSONObject(Game.read(index)).getJSONObject("objects");
-        Map<String, Long> unique = new LinkedHashMap<>();
+        // One download per object, even when several names share it; a sound only if every name is one
+        // (horizon-prepare's is_sound: minecraft/sounds.json and minecraft/sounds/).
+        Map<String, Long> sizes = new LinkedHashMap<>();
+        Map<String, Boolean> sound = new LinkedHashMap<>();
         for (java.util.Iterator<String> it = objects.keys(); it.hasNext(); ) {
-            JSONObject o = objects.getJSONObject(it.next());
-            unique.put(o.getString("hash"), o.optLong("size", -1));
+            String name = it.next();
+            JSONObject o = objects.getJSONObject(name);
+            String h = o.getString("hash");
+            boolean isSound = name.equals("minecraft/sounds.json") || name.startsWith("minecraft/sounds/");
+            sizes.put(h, o.optLong("size", -1));
+            sound.put(h, sound.getOrDefault(h, true) && isSound);
         }
-        for (Map.Entry<String, Long> o : unique.entrySet()) {
+        for (Map.Entry<String, Long> o : sizes.entrySet()) {
             String h = o.getKey(), pre = h.substring(0, 2);
-            jobs.add(new Job(OBJECTS + pre + "/" + h, new File(new File(new File(assets, "objects"), pre), h), h, o.getValue()));
+            Job j = new Job(OBJECTS + pre + "/" + h, new File(new File(new File(assets, "objects"), pre), h), h, o.getValue());
+            (sound.get(h) ? plan.sounds : plan.core).add(j);
         }
+        return plan;
+    }
 
-        long total = 0;
-        for (Job j : jobs) total += Math.max(0, j.size);
-        AtomicLong done = new AtomicLong();
-        final long all = total;
-        final int count = jobs.size();
-        final long[] lastShown = {0};
-        Progress progress = (n) -> {
-            long d = done.addAndGet(n);
-            long now = System.currentTimeMillis();
-            synchronized (lastShown) {
-                if (now - lastShown[0] < 250 && d < all) return;
-                lastShown[0] = now;
-            }
-            set("Downloading Minecraft from Mojang", all > 0 ? Math.min(1, (double) d / all) : 0,
-                    (d >> 20) + " of " + (all >> 20) + " MB (" + count + " files)");
-        };
-        ExecutorService pool = Executors.newFixedThreadPool(8);
-        try {
-            List<Future<?>> futures = new ArrayList<>();
+    /** Downloads started at once on the shared pool; await shows their progress under a label until they're done. */
+    private static final class Batch {
+        private final List<Future<?>> futures = new ArrayList<>();
+        private final AtomicLong done = new AtomicLong();
+        private final long total;
+        private final int count;
+        private volatile String label;
+        private long shown;
+
+        Batch(ExecutorService pool, List<Job> jobs) {
+            long t = 0;
+            for (Job j : jobs) t += Math.max(0, j.size);
+            total = t;
+            count = jobs.size();
             for (Job j : jobs) futures.add(pool.submit(() -> {
                 checkCancelled();
-                fetch(j, progress);
+                fetch(j, this::add);
                 return null;
             }));
-            for (Future<?> f : futures) {
-                try {
-                    f.get();
-                } catch (java.util.concurrent.ExecutionException e) {
-                    Throwable t = e.getCause();
-                    if (t instanceof Game.Fail) throw (Game.Fail) t;
-                    throw new Game.Fail("Couldn't download Minecraft from Mojang: " + (t.getMessage() != null ? t.getMessage() : t));
-                }
-            }
-        } finally {
-            pool.shutdownNow();
         }
-        return server;
+
+        private void add(long n) {
+            long d = done.addAndGet(n);
+            String l = label;
+            if (l == null) return;
+            long now = System.currentTimeMillis();
+            synchronized (this) {
+                if (now - shown < 250 && d < total) return;
+                shown = now;
+            }
+            set(l, total > 0 ? Math.min(1, (double) d / total) : 1, (d >> 20) + " of " + (total >> 20) + " MB (" + count + " files)");
+        }
+
+        void await(String label) throws Exception {
+            this.label = label;
+            add(0);
+            for (Future<?> f : futures) result(f, "Couldn't download Minecraft from Mojang");
+        }
     }
 
     private interface Progress {
