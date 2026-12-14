@@ -6,7 +6,7 @@ on:
   push:
     branches: [main]
     tags-ignore: ['**']
-    paths: ['ios/**', '.github/workflows/ios-ipa.yml']
+    paths: ['ios/**', '!ios/jdk/**', '.github/workflows/ios-ipa.yml']
   pull_request:
     paths: ['ios/**', '.github/workflows/ios-ipa.yml']
   workflow_dispatch:

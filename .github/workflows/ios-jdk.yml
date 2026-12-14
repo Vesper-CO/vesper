@@ -1,0 +1,84 @@
+# "Build on this iPhone": the Java runtime the iOS app runs vanilla's data generator and Horizon's exporters with
+# (OpenJDK's Zero VM as static libraries, ios/jdk/build.sh), and a timing of the whole preparation under Zero on a
+# Linux runner beside HotSpot, for comparison. Run by hand; the IPA build uses the runtime from here.
+name: Vesper iOS Java runtime
+
+on:
+  workflow_dispatch:
+    inputs:
+      bench:
+        description: 'Also time the preparation under Zero (Linux)'
+        type: boolean
+        default: true
+  push:
+    branches: [main]
+    paths: ['ios/jdk/**', '.github/workflows/ios-jdk.yml']
+
+jobs:
+  runtime:
+    name: Zero runtime (${{ matrix.target }})
+    runs-on: macos-15
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [ios-device, ios-simulator]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '27'
+      - name: Build
+        env:
+          BOOT_JDK: ${{ env.JAVA_HOME }}
+        run: |
+          brew install autoconf > /dev/null
+          xcodebuild -version
+          WORK=$RUNNER_TEMP/jdk bash ios/jdk/build.sh ${{ matrix.target }} out/jdk-${{ matrix.target }}
+          tar -czf out/jdk-${{ matrix.target }}.tar.gz -C out/jdk-${{ matrix.target }} .
+          ls -l out/*.tar.gz
+      - name: Configure log
+        if: failure()
+        run: |
+          find "$RUNNER_TEMP/jdk/jdk/build" -maxdepth 2 -name config.log -exec tail -60 {} \; || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jdk-${{ matrix.target }}
+          path: out/jdk-${{ matrix.target }}.tar.gz
+          retention-days: 30
+
+  bench:
+    name: Preparation under Zero (timing)
+    if: github.event_name == 'push' || inputs.bench
+    runs-on: ubuntu-latest
+    container: debian:sid
+    timeout-minutes: 300
+    steps:
+      - name: Tools and Java
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq curl jq python3 ca-certificates procps git > /dev/null
+          apt-cache search --names-only '^openjdk-[0-9]+-jre-zero$' | sort -V
+          V=$(apt-cache search --names-only '^openjdk-[0-9]+-jre-zero$' | sed -n 's/^openjdk-\([0-9]*\)-.*/\1/p' | sort -n | awk '$1 >= 25' | head -1)
+          apt-get install -y -qq openjdk-$V-jdk-headless openjdk-$V-jre-zero > /dev/null
+          echo "JDK=/usr/lib/jvm/java-$V-openjdk-amd64" >> "$GITHUB_ENV"
+          nproc; free -m
+      - uses: actions/checkout@v4
+      - name: Horizon and Minecraft
+        run: |
+          mkdir -p "$RUNNER_TEMP/horizon"
+          curl -sSfL https://github.com/horizon-rust/horizon/releases/download/nightly/horizon-linux-x86_64.tar.gz | tar xz -C "$RUNNER_TEMP/horizon"
+          BUILD=$(dirname "$(find "$RUNNER_TEMP/horizon" -name horizon-prepare -type f | head -1)")
+          echo "BUILD=$BUILD" >> "$GITHUB_ENV"
+          MCV=$(cd "$BUILD" && ./horizon-prepare --launch-api | jq -r .minecraft)
+          echo "Minecraft $MCV"
+          python3 ios/jdk/bench/mojang.py "$MCV" "$RUNNER_TEMP/mc" "$RUNNER_TEMP/server.jar"
+      - name: HotSpot (JIT)
+        run: bash ios/jdk/bench/prepare-timing.sh jit "$BUILD" "$JDK" "$RUNNER_TEMP/mc" "$RUNNER_TEMP/server.jar"
+      - name: HotSpot interpreter only (-Xint)
+        run: bash ios/jdk/bench/prepare-timing.sh int "$BUILD" "$JDK" "$RUNNER_TEMP/mc" "$RUNNER_TEMP/server.jar"
+      - name: Zero
+        run: bash ios/jdk/bench/prepare-timing.sh zero "$BUILD" "$JDK" "$RUNNER_TEMP/mc" "$RUNNER_TEMP/server.jar"
+      - name: Zero, two at a time
+        run: bash ios/jdk/bench/prepare-timing.sh zero "$BUILD" "$JDK" "$RUNNER_TEMP/mc" "$RUNNER_TEMP/server.jar" 2
