@@ -1,7 +1,10 @@
 """Downloads one Minecraft version from Mojang into a .minecraft-style folder (versions/, libraries/, assets/) plus its
 server jar, for the CI timing runs (ios-jdk.yml). Nothing it downloads is kept or uploaded.
 
-    python3 mojang.py <version> <minecraft dir> <server jar path>
+    python3 mojang.py <version> <minecraft dir> <server jar path> [the version file's sha1]
+
+With a sha1 (research-lock.json's manifest_sha1) it takes that version file, which Mojang keeps by its sha1, instead of
+the one Mojang lists now: Mojang republishes version files, and a preparer knows the ones from before it.
 """
 import concurrent.futures
 import hashlib
@@ -43,8 +46,13 @@ def allowed(rules):
 
 def main():
     version, root, server = sys.argv[1:4]
-    listed = next(v for v in json.loads(get(MANIFEST))["versions"] if v["id"] == version)
-    raw = get(listed["url"])
+    if len(sys.argv) > 4:
+        raw = get(f"https://piston-meta.mojang.com/v1/packages/{sys.argv[4]}/{version}.json")
+        if hashlib.sha1(raw).hexdigest() != sys.argv[4]:
+            raise SystemExit("The version file doesn't match its sha1")
+    else:
+        listed = next(v for v in json.loads(get(MANIFEST))["versions"] if v["id"] == version)
+        raw = get(listed["url"])
     meta = json.loads(raw)
     vdir = os.path.join(root, "versions", version)
     os.makedirs(vdir, exist_ok=True)

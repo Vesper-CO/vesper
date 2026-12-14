@@ -117,7 +117,8 @@ jobs:
           git -C "$RUNNER_TEMP/hz" checkout -q FETCH_HEAD
           HORIZON_DIR="$RUNNER_TEMP/hz" bash ios/jdk/prepare-root.sh
           MCV=$(python3 -c 'import json; print(json.load(open("ios/build/horizon/prepare-root/research-lock.json"))["minecraft"]["version"])')
-          python3 ios/jdk/bench/mojang.py "$MCV" "$RUNNER_TEMP/mc" "$RUNNER_TEMP/server.jar"
+          PIN=$(python3 -c 'import json; print(json.load(open("ios/build/horizon/prepare-root/research-lock.json"))["minecraft"]["manifest_sha1"])')
+          python3 ios/jdk/bench/mojang.py "$MCV" "$RUNNER_TEMP/mc" "$RUNNER_TEMP/server.jar" "$PIN"
           sysctl -n hw.ncpu hw.memsize machdep.cpu.brand_string
       - name: Build on this iPhone (simulator)
         run: bash ios/jdk/simtest/run.sh "$RUNNER_TEMP/hz" "$RUNNER_TEMP/jdk-sim" "$PWD/ios/build/horizon/prepare-root" "$RUNNER_TEMP/server.jar" "$RUNNER_TEMP/mc"

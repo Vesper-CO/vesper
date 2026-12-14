@@ -163,15 +163,26 @@ static BOOL Allowed(NSArray *rules) {
 static NSString *GetMinecraft(NSDictionary *pins, NSString *mc, NSString *serverJar) {
     NSString *version = pins[@"version"], *error;
     Report(@"download", 0, [NSString stringWithFormat:@"Asking Mojang for Minecraft %@…", version]);
-    NSData *manifestData = Get(kManifest, &error);
-    if (!manifestData) return error;
-    NSDictionary *listed;
-    for (NSDictionary *v in [NSJSONSerialization JSONObjectWithData:manifestData options:0 error:nil][@"versions"]) {
-        if ([v[@"id"] isEqualToString:version]) listed = v;
+    // The version file the preparer pins, which Mojang keeps by its sha1 (it republishes version files; the preparer
+    // knows the ones from before it), else the one Mojang lists now.
+    NSData *raw;
+    NSString *pin = pins[@"manifest_sha1"];
+    if ([pin isKindOfClass:NSString.class]) {
+        raw = Get([NSString stringWithFormat:@"https://piston-meta.mojang.com/v1/packages/%@/%@.json", pin, version], NULL);
+        NSString *path = [NSTemporaryDirectory() stringByAppendingPathComponent:@"vesper-version.json"];
+        if (raw && !([raw writeToFile:path atomically:YES] && [Sha1(path) isEqualToString:pin])) raw = nil;
     }
-    if (!listed) return [NSString stringWithFormat:@"Mojang doesn't list Minecraft %@", version];
-    NSData *raw = Get(listed[@"url"], &error);
-    if (!raw) return error;
+    if (!raw) {
+        NSData *manifestData = Get(kManifest, &error);
+        if (!manifestData) return error;
+        NSDictionary *listed;
+        for (NSDictionary *v in [NSJSONSerialization JSONObjectWithData:manifestData options:0 error:nil][@"versions"]) {
+            if ([v[@"id"] isEqualToString:version]) listed = v;
+        }
+        if (!listed) return [NSString stringWithFormat:@"Mojang doesn't list Minecraft %@", version];
+        raw = Get(listed[@"url"], &error);
+        if (!raw) return error;
+    }
     NSDictionary *meta = [NSJSONSerialization JSONObjectWithData:raw options:0 error:nil];
     NSString *vdir = [mc stringByAppendingPathComponent:[@"versions" stringByAppendingPathComponent:version]];
     [NSFileManager.defaultManager createDirectoryAtPath:vdir withIntermediateDirectories:YES attributes:nil error:nil];
