@@ -125,6 +125,10 @@
 	.guide-nav [data-back][disabled]{visibility:hidden}
 	@media (max-width:600px){.guide{padding:22px 18px}.guide-dots i{width:12px}}
 	.chips{display:flex;gap:6px;flex-wrap:wrap}
+	.badges{display:flex;gap:6px;flex-wrap:wrap;justify-content:center;padding:44px 0 0}
+	.badges a{display:block;line-height:0;border-radius:4px;transition:transform .2s}
+	.badges a:hover{transform:translateY(-2px)}
+	.badges img{height:20px}
 	.chip{padding:3px 11px;border-radius:99px;background:var(--glass2);color:var(--muted);font-size:13px;border:1px solid var(--line)}
 	.chip.accent{background:var(--accent-soft);color:var(--accent);border-color:transparent;font-weight:600}
 
@@ -384,6 +388,16 @@
           <p>Render distance, clouds and particles set for your device’s memory, from 3 GB iPads to the newest iPhones, and separate profiles for your worlds, settings and mods.</p></div>
       </div>
     </section>
+
+    <div class="badges reveal" aria-label="Vesper on GitHub">
+      <a href="https://github.com/Vesper-CO/vesper/stargazers"><img src="https://img.shields.io/github/stars/Vesper-CO/vesper?style=flat&amp;logo=github&amp;label=Stars&amp;color=0b7bc9" alt="GitHub stars"></a>
+      <a href="https://github.com/Vesper-CO/vesper/releases"><img src="https://img.shields.io/github/downloads/Vesper-CO/vesper/total?style=flat&amp;logo=github&amp;label=Downloads&amp;color=4c1" alt="Downloads"></a>
+      <a href="https://github.com/Vesper-CO/vesper/forks"><img src="https://img.shields.io/github/forks/Vesper-CO/vesper?style=flat&amp;logo=github&amp;label=Forks&amp;color=0b7bc9" alt="Forks"></a>
+      <a href="https://github.com/Vesper-CO/vesper/releases/latest"><img src="https://img.shields.io/github/v/release/Vesper-CO/vesper?style=flat&amp;logo=github&amp;label=Version&amp;color=8f7cff" alt="Latest version"></a>
+      <a href="#install"><img src="https://img.shields.io/badge/Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-desktop-0b7bc9?style=flat" alt="Windows, macOS and Linux"></a>
+      <a href="#ios"><img src="https://img.shields.io/badge/iOS%20%C2%B7%20Android-mobile-0b7bc9?style=flat" alt="iOS and Android"></a>
+      <a href="#rust"><img src="https://img.shields.io/badge/Rust-native-e05d2c?style=flat&amp;logo=rust" alt="Rust native"></a>
+    </div>
 
     <section id="install">
       <div class="reveal"><div class="kicker">Get started</div><h2>Install in a minute.</h2></div>
