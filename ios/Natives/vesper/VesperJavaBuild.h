@@ -17,4 +17,12 @@ void VesperJavaBuildStart(void (^progress)(NSDictionary *update), void (^done)(N
 /// nothing when it's all there, nobody is signed in, or it already ran in this launch.
 void VesperJavaBuildFetchLater(void);
 
+/// Whether a build or the later downloads are writing to the resources now.
+BOOL VesperJavaBuildBusy(void);
+/// What building on this iPhone keeps in Library/Java (Java's unpacked files, the preparer's copy, downloads a stopped
+/// build left): its size in bytes, 0 when there's nothing. Walks the folders: call it off the main thread.
+unsigned long long VesperJavaBuildFilesSize(void);
+/// Deletes them; the next build unpacks and downloads again. Returns an error, or nil.
+NSString *_Nullable VesperJavaBuildDeleteFiles(void);
+
 NS_ASSUME_NONNULL_END

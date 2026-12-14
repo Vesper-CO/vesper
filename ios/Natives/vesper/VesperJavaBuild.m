@@ -5,6 +5,7 @@
 #import "VesperAccount.h"
 #import "VesperJava.h"
 #import "UnzipKit.h"
+#import "VesperHorizon.h"
 
 // Horizon's preparer, linked from libvesper_horizon.a (ios/horizon/vesper-horizon/lib.rs)
 extern char *vesper_prepare(const char *root, const char *serverJar, const char *minecraft, const char *output,
@@ -48,6 +49,41 @@ static BOOL Available(void) {
 NSDictionary *VesperJavaBuildStatus(void) {
     return @{@"available": @(Available()), @"running": @(running), @"stage": stage, @"fraction": @(fraction),
              @"message": message, @"detail": detail};
+}
+
+BOOL VesperJavaBuildBusy(void) {
+    return running || fetchingLater;
+}
+
+// What a build leaves in Library/Java (jvm.log and hs_err.log stay, for a bug report)
+static NSArray<NSString *> *BuildFiles(void) {
+    NSString *work = VesperJavaWorkDirectory();
+    NSMutableArray *out = [NSMutableArray array];
+    for (NSString *name in [NSFileManager.defaultManager contentsOfDirectoryAtPath:work error:nil]) {
+        if ([name hasSuffix:@".log"]) continue;
+        [out addObject:[work stringByAppendingPathComponent:name]];
+    }
+    return out;
+}
+
+unsigned long long VesperJavaBuildFilesSize(void) {
+    unsigned long long total = 0;
+    for (NSString *path in BuildFiles()) {
+        BOOL dir = NO;
+        if (![NSFileManager.defaultManager fileExistsAtPath:path isDirectory:&dir]) continue;
+        total += dir ? VesperFolderSize(path) : [[NSFileManager.defaultManager attributesOfItemAtPath:path error:nil] fileSize];
+    }
+    return total;
+}
+
+NSString *VesperJavaBuildDeleteFiles(void) {
+    if (VesperJavaBuildBusy()) return @"A build is running. Delete these once it has finished.";
+    if (VesperJavaStarted()) return @"Java has these open. Close Vesper, open it again, then delete them.";
+    NSError *error;
+    for (NSString *path in BuildFiles()) {
+        if (![NSFileManager.defaultManager removeItemAtPath:path error:&error]) return error.localizedDescription;
+    }
+    return nil;
 }
 
 static void Log(NSString *line) {
@@ -370,7 +406,7 @@ static BOOL UnpackJava(NSString **error) {
     NSString *mine = [NSString stringWithContentsOfFile:[files stringByAppendingPathComponent:@".id"]
                                                encoding:NSUTF8StringEncoding error:nil];
     if (shipped.length && [mine isEqualToString:shipped]) return YES;
-    Report(nil, -1, @"Getting Java ready…");
+    Report(nil, -1, @"Getting Java readyâ€¦");
     NSDate *began = NSDate.date;
     NSString *temp = [files stringByAppendingString:@".new"];
     [fm removeItemAtPath:temp error:nil];

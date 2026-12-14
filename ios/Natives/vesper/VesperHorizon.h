@@ -29,6 +29,16 @@ extern NSString *const VesperHorizonWillStartNotification;
 // VesperHorizonPlay brings it back (posting VesperHorizonWillStartNotification again).
 extern NSString *const VesperHorizonPausedNotification;
 BOOL VesperHorizonIsPaused(void);
+// The resources in Files > Vesper > Horizon > resources (the version Horizon plays): {version, size} in bytes, or nil
+// when there are none. Walks the folder: call it off the main thread.
+NSDictionary *VesperHorizonResources(void);
+// Whether the app carries resources of its own (packed on the player's computer), which can't be deleted.
+BOOL VesperHorizonHasPackedResources(void);
+// Deletes them (the game then needs resources again). Returns an error, or nil. Not once the game has started in this
+// run of the app: it has them open.
+NSString *VesperHorizonDeleteResources(void);
+// The size in bytes of a folder and everything in it.
+unsigned long long VesperFolderSize(NSString *path);
 
 // Sets the profile in use's graphics options to what fits this device's memory (render and
 // simulation distance, clouds, particles and the like), keeping its other options. Returns

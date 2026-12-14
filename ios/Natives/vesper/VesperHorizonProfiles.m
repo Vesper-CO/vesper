@@ -160,22 +160,32 @@ static NSString *BusyError(void) {
 
 + (void)remove:(NSString *)profileId reply:(VesperReply)reply {
     if (BusyError()) return reply(nil, BusyError());
-    if ([profileId isEqualToString:kDefault]) return reply(nil, @"The Default profile can't be deleted.");
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSString *base = [NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, YES) firstObject];
+    if ([profileId isEqualToString:kDefault]) {
+        // Horizon/game is the Default profile's place: emptied, not removed
+        NSError *err;
+        NSString *dir = DirOf(kDefault);
+        for (NSString *name in [fm contentsOfDirectoryAtPath:dir error:nil]) {
+            if (![fm removeItemAtPath:[dir stringByAppendingPathComponent:name] error:&err]) return reply(nil, err.localizedDescription);
+        }
+        [fm removeItemAtPath:[base stringByAppendingPathComponent:@"Vesper/horizon-mods.json"] error:nil];
+        return reply([self list], nil);
+    }
     NSMutableDictionary *state = ReadState();
     NSMutableArray *list = [state[@"profiles"] mutableCopy];
     NSUInteger at = [[list valueForKey:@"id"] indexOfObject:profileId ?: @""];
     if (at == NSNotFound || !SafeId(profileId)) return reply(nil, @"That profile doesn't exist.");
     NSError *err;
     NSString *dir = DirOf(profileId);
-    if ([NSFileManager.defaultManager fileExistsAtPath:dir] && ![NSFileManager.defaultManager removeItemAtPath:dir error:&err]) {
+    if ([fm fileExistsAtPath:dir] && ![fm removeItemAtPath:dir error:&err]) {
         return reply(nil, err.localizedDescription);
     }
     [list removeObjectAtIndex:at];
     state[@"profiles"] = list;
     if ([state[@"current"] isEqualToString:profileId]) state[@"current"] = kDefault;
     // Its list of installed mods (VesperHorizonMods keeps one per profile).
-    NSString *base = [NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, YES) firstObject];
-    [NSFileManager.defaultManager removeItemAtPath:[base stringByAppendingFormat:@"/Vesper/profiles/%@-mods.json", profileId] error:nil];
+    [fm removeItemAtPath:[base stringByAppendingFormat:@"/Vesper/profiles/%@-mods.json", profileId] error:nil];
     if (!WriteState(state)) return reply(nil, @"Couldn't save the profiles.");
     reply([self list], nil);
 }

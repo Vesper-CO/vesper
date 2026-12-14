@@ -601,6 +601,7 @@ function horizonHTML() {
       <div class="row gap wrap">
         <button class="btn sm primary fx-glow" data-hz="receive">Get from computer</button>
         <button class="btn sm" data-hz="check">Check again</button>
+        <button class="btn sm" data-hz="versions">Versions</button>
       </div>
       <p class="muted small">Or copy the files by hand into <b>Files › On My iPhone › Vesper › Horizon › resources</b>.</p>
     </div>`;
@@ -620,6 +621,7 @@ function horizonHTML() {
       ${account.signedIn ? `<button class="btn sm" data-hz="offline"${busy || horizon.ended ? ' disabled' : ''}>Play offline</button>` : ''}
       <button class="btn sm" data-hz="log">Show log</button>
       <button class="btn sm" data-hz="folder">Open folder</button>
+      <button class="btn sm" data-hz="versions">Versions</button>
       <button class="btn sm" data-hz="tune"${busy ? ' disabled' : ''}>Settings for this device</button>
     </div>
     <label class="hz-size"><span>Touch controls size</span>
@@ -721,9 +723,11 @@ async function profilesSheet() {
       <div class="list">${profiles.profiles.map((p) => `<div class="prof-row">
         <button class="btn wide${p.id === profiles.current ? ' primary' : ''}" data-pf="pick" data-id="${esc(p.id)}">${p.id === profiles.current ? '✓ ' : ''}${esc(p.name)}<small>${p.worlds} world${p.worlds === 1 ? '' : 's'} · ${p.mods} mod${p.mods === 1 ? '' : 's'}</small></button>
         <button class="btn sm" data-pf="ren" data-id="${esc(p.id)}">Rename</button>
-        ${p.id === 'default' ? '' : `<button class="btn sm danger" data-pf="del" data-id="${esc(p.id)}">${deleting === p.id ? 'Delete for good?' : 'Delete'}</button>`}
+        <button class="btn sm danger" data-pf="del" data-id="${esc(p.id)}">${p.id === 'default' ? (deleting === p.id ? 'Reset for good?' : 'Reset') : deleting === p.id ? 'Delete for good?' : 'Delete'}</button>
       </div>`).join('')}</div>
-      ${deleting ? `<p class="small" style="color:var(--danger)">Deleting <b>${esc(profiles.profiles.find((p) => p.id === deleting)?.name || '')}</b> deletes its worlds, options, mods and packs. This can't be undone. Tap again to delete it.</p>` : ''}
+      ${deleting ? `<p class="small" style="color:var(--danger)">${deleting === 'default'
+        ? `Resetting <b>${esc(profiles.profiles.find((p) => p.id === 'default')?.name || 'Default')}</b> deletes its worlds, options, mods and packs; it stays, empty.`
+        : `Deleting <b>${esc(profiles.profiles.find((p) => p.id === deleting)?.name || '')}</b> deletes its worlds, options, mods and packs.`} This can't be undone. Tap again to go ahead.</p>` : ''}
       <input type="text" id="pf-name" maxlength="32" placeholder="${renaming ? 'New name' : 'New profile name'}" autocapitalize="words">
       <button class="btn primary wide" data-pf="${renaming ? 'save' : 'new'}">${renaming ? 'Save name' : 'New profile'}</button>
       ${renaming ? '<button class="btn wide" data-pf="cancel">Cancel</button>' : ''}`);
@@ -751,7 +755,7 @@ async function profilesSheet() {
       if (k === 'del') {
         if (deleting !== id) { deleting = id; FX.haptic('warning'); return draw(); }
         deleting = null;
-        changed(await invoke('profiles_remove', { id }), 'Profile deleted.');
+        changed(await invoke('profiles_remove', { id }), id === 'default' ? 'Profile reset.' : 'Profile deleted.');
         return draw();
       }
       const name = $('#pf-name').value.trim();
@@ -761,6 +765,51 @@ async function profilesSheet() {
     } catch (err) { fail(err); FX.shake(b); }
   };
   if (!profiles) { try { profiles = await invoke('profiles_list'); } catch (e) { return fail(e); } }
+  draw();
+}
+
+// ---------- Versions: the Minecraft version Java Edition plays, and what building on this iPhone keeps ----------
+const bytes = (b) => (b >= 1 << 30 ? (b / (1 << 30)).toFixed(1) + ' GB' : size(b));
+async function versionsSheet() {
+  let v = null;
+  let sure = null; // 'resources' or 'build' after the first tap on Delete
+  const row = (k, title, sub) => `<div class="ver-row"><div><b>${title}</b><small>${sub}</small></div>
+    <button class="btn sm danger" data-vs="${k}">${sure === k ? 'Delete for good?' : 'Delete'}</button></div>`;
+  const draw = () => {
+    const name = v?.resources ? `Minecraft ${esc(v.resources.version || '')}`.trim() : '';
+    openSheet(`<h2>Versions</h2>
+      <p class="muted small">Java Edition plays one Minecraft version, from resources made from the game's own files. Deleting them frees the space; to play again, build them on this iPhone or get them from a computer. Profiles, worlds and mods stay.</p>
+      ${!v ? '<p class="muted small">Adding up sizes…</p>' : `<div class="list">
+        ${v.resources ? row('resources', name, `Resources · ${bytes(v.resources.size)}`)
+          : `<p class="muted small">${v.packed ? 'This copy of Vesper carries its own resources; they go with the app.' : 'No version here yet.'}</p>`}
+        ${v.build ? row('build', 'Build files', `Java and downloads kept for building on this iPhone · ${bytes(v.build)}`) : ''}
+      </div>`}
+      ${sure ? `<p class="small" style="color:var(--danger)">${sure === 'resources'
+        ? `Java Edition can't start without ${name} until you build or get it again.`
+        : 'The next build sets up Java and downloads the game files again.'} Tap again to delete.</p>` : ''}`);
+    $('#sheet-body').onclick = act;
+  };
+  const act = async (e) => {
+    const b = e.target.closest('[data-vs]');
+    if (!b) return;
+    const k = b.dataset.vs;
+    if (sure !== k) { sure = k; FX.haptic('warning'); return draw(); }
+    sure = null;
+    try {
+      if (k === 'resources') {
+        horizon = await invoke('horizon_delete_resources');
+        toast(`Deleted ${v.resources.version ? 'Minecraft ' + v.resources.version : 'the resources'}.`, false, 'ok');
+        renderHorizon();
+      } else {
+        await invoke('build_delete_files');
+        toast('Build files deleted.', false, 'ok');
+      }
+      v = await invoke('horizon_versions');
+      draw();
+    } catch (err) { fail(err); FX.shake(b); draw(); }
+  };
+  draw();
+  try { v = await invoke('horizon_versions'); } catch (e) { return fail(e); }
   draw();
 }
 
@@ -1104,6 +1153,8 @@ document.addEventListener('click', async (e) => {
     } else if (act === 'profiles') {
       e.preventDefault();
       return profilesSheet();
+    } else if (act === 'versions') {
+      return versionsSheet();
     } else if (act === 'log') {
       const r = await invoke('horizon_log');
       return logSheet('Horizon log', r.text);
@@ -1227,13 +1278,19 @@ async function mockInvoke(cmd, args) {
     }));
     return { hits, total: hits.length, categories: [] };
   }
+  // Java Edition in a plain browser: add ?java to the address
+  if (cmd === 'horizon_status' && location.search.includes('java')) return { available: true, ready: !mockInvoke.noRes, folder: '', running: false };
+  if (cmd === 'horizon_versions') return { resources: mockInvoke.noRes ? null : { version: '26.3', size: 1.52e9 }, packed: false, build: mockInvoke.noBuild ? 0 : 9.1e7 };
+  if (cmd === 'horizon_delete_resources') { mockInvoke.noRes = true; return mockInvoke('horizon_status'); }
+  if (cmd === 'build_delete_files') { mockInvoke.noBuild = true; return {}; }
   if (cmd === 'controls_size') { if (args?.size) mockInvoke.cs = args.size; return { size: mockInvoke.cs || 1 }; }
   if (cmd.startsWith('profiles_')) {
     const st = (mockInvoke.pf ||= { current: 'default', profiles: [{ id: 'default', name: 'Default', worlds: 3, mods: 2 }, { id: 'a1b2c3d4', name: 'Skyblock', worlds: 1, mods: 0 }] });
     if (cmd === 'profiles_create') { const id = Math.random().toString(16).slice(2, 10); st.profiles.push({ id, name: args.name, worlds: 0, mods: 0 }); st.current = id; }
     if (cmd === 'profiles_select') st.current = args.id;
     if (cmd === 'profiles_rename') st.profiles.find((p) => p.id === args.id).name = args.name;
-    if (cmd === 'profiles_remove') { st.profiles = st.profiles.filter((p) => p.id !== args.id); if (st.current === args.id) st.current = 'default'; }
+    if (cmd === 'profiles_remove' && args.id === 'default') Object.assign(st.profiles[0], { worlds: 0, mods: 0 });
+    else if (cmd === 'profiles_remove') { st.profiles = st.profiles.filter((p) => p.id !== args.id); if (st.current === args.id) st.current = 'default'; }
     return JSON.parse(JSON.stringify(st));
   }
   if (cmd === 'hzmods_installed') return [{ id: 'sample1', title: 'Better Lanterns', version: '1.1.0', kind: 'mod', icon: '', on: true, update: true, summary: 'A sample project.' }];

@@ -10,6 +10,8 @@ NSString *VesperJavaWorkDirectory(void);
 NSString *VesperJavaFiles(void);
 /// Whether a program stopped the JVM (System.exit): nothing more runs in it until Vesper starts again.
 BOOL VesperJavaUsedUp(void);
+/// Whether the JVM started in this run of the app (it then has Java's files open).
+BOOL VesperJavaStarted(void);
 
 char *vesper_java_run(const char *args, const char *cwd, const char *log, int *code);
 char *vesper_java_worker_start(const char *classes, const char *classpath, const char *cwd, const char *log, int *id);

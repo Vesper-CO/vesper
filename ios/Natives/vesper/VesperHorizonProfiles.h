@@ -20,6 +20,7 @@ NSString *VesperHorizonProfileId(void);
 + (void)create:(NSString *)name reply:(VesperReply)reply;
 + (void)select:(NSString *)profileId reply:(VesperReply)reply;
 + (void)rename:(NSString *)profileId name:(NSString *)name reply:(VesperReply)reply;
-/// Deletes a profile's folder, worlds included (not the Default one). The page asks first.
+/// Deletes a profile's folder, worlds included. The Default one is reset instead: its folder emptied, so it starts
+/// again with no worlds, options, mods or packs. The page asks first.
 + (void)remove:(NSString *)profileId reply:(VesperReply)reply;
 @end

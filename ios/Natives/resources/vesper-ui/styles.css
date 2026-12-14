@@ -107,6 +107,9 @@ select option { background: #1a1736; }
 .prof-row .btn.wide { flex-basis: 100%; text-align: left; justify-content: flex-start; min-width: 0; }
 .prof-row .btn.wide small { opacity: .7; font-weight: 500; margin-left: auto; white-space: nowrap; }
 .hz-prof { justify-content: space-between; }
+.ver-row { display: flex; gap: 10px; align-items: center; justify-content: space-between; }
+.ver-row > div { display: flex; flex-direction: column; min-width: 0; }
+.ver-row small { opacity: .7; }
 .tag.vesper { color: var(--accent); background: var(--accent-soft); }
 .hz-intro { margin: 0 2px 10px; }
 .hz-size { display: flex; align-items: center; gap: 10px; margin-top: 12px; font-size: 13px; color: var(--muted); }

@@ -335,6 +335,31 @@ static NSError *VError(NSString *msg) {
         [VesperHorizonProfiles rename:str(@"id") name:str(@"name") reply:reply];
     } else if ([cmd isEqualToString:@"profiles_remove"]) {
         [VesperHorizonProfiles remove:str(@"id") reply:reply];
+    } else if ([cmd isEqualToString:@"horizon_versions"]) {
+        // The version's resources and what building on this iPhone keeps, with their sizes (walks the folders)
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+            NSDictionary *resources = VesperHorizonResources();
+#if VESPER_JAVA
+            unsigned long long build = VesperJavaBuildFilesSize();
+#else
+            unsigned long long build = 0;
+#endif
+            reply(@{@"resources": resources ?: (id)NSNull.null, @"packed": @(VesperHorizonHasPackedResources()),
+                    @"build": @(build)}, nil);
+        });
+    } else if ([cmd isEqualToString:@"horizon_delete_resources"]) {
+#if VESPER_JAVA
+        if (VesperJavaBuildBusy()) return reply(nil, @"A build is writing them. Delete them once it has finished.");
+#endif
+        NSString *error = VesperHorizonDeleteResources();
+        reply(error ? nil : VesperHorizonStatus(), error);
+    } else if ([cmd isEqualToString:@"build_delete_files"]) {
+#if VESPER_JAVA
+        NSString *error = VesperJavaBuildDeleteFiles();
+        reply(error ? nil : @{}, error);
+#else
+        reply(@{}, nil);
+#endif
     } else if ([cmd isEqualToString:@"share_browse"]) {
         __weak VesperHomeViewController *weakSelf = self;
         VesperShareBrowse(^(NSArray<NSDictionary *> *computers) { [weakSelf emit:@"share-found" payload:computers]; });

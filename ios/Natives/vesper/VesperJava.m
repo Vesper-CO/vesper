@@ -227,6 +227,10 @@ void vesper_java_free(char *text) {
     free(text);
 }
 
+BOOL VesperJavaStarted(void) {
+    return vm != NULL;
+}
+
 BOOL VesperJavaUsedUp(void) {
     if (!vm || !host) return NO;
     JNIEnv *env = Env();

@@ -60,6 +60,44 @@ static BOOL ResourcesReady(NSString *dir) {
     return ResourcesDir(dir) != nil;
 }
 
+unsigned long long VesperFolderSize(NSString *path) {
+    unsigned long long total = 0;
+    NSDirectoryEnumerator *e = [NSFileManager.defaultManager enumeratorAtURL:[NSURL fileURLWithPath:path]
+        includingPropertiesForKeys:@[NSURLFileSizeKey, NSURLIsRegularFileKey] options:0 errorHandler:nil];
+    for (NSURL *url in e) {
+        NSNumber *regular, *size;
+        [url getResourceValue:&regular forKey:NSURLIsRegularFileKey error:nil];
+        if (!regular.boolValue) continue;
+        [url getResourceValue:&size forKey:NSURLFileSizeKey error:nil];
+        total += size.unsignedLongLongValue;
+    }
+    return total;
+}
+
+NSDictionary *VesperHorizonResources(void) {
+    NSString *own = [HorizonDir() stringByAppendingPathComponent:@"resources"];
+    NSData *data = [NSData dataWithContentsOfFile:[own stringByAppendingPathComponent:@"horizon-resources.json"]];
+    if (!data) return nil;
+    id info = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+    id version = [info isKindOfClass:NSDictionary.class] ? info[@"version"] : nil;
+    return @{@"version": [version isKindOfClass:NSString.class] ? version : @"", @"size": @(VesperFolderSize(own))};
+}
+
+BOOL VesperHorizonHasPackedResources(void) {
+    NSString *packed = [NSBundle.mainBundle.resourcePath stringByAppendingPathComponent:@"HorizonResources"];
+    return [NSFileManager.defaultManager fileExistsAtPath:[packed stringByAppendingPathComponent:@"horizon-resources.json"]];
+}
+
+NSString *VesperHorizonDeleteResources(void) {
+    if (started) return @"The game has them open. Close Vesper, open it again, then delete them.";
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSString *own = [HorizonDir() stringByAppendingPathComponent:@"resources"];
+    NSError *error;
+    if ([fm fileExistsAtPath:own] && ![fm removeItemAtPath:own error:&error]) return error.localizedDescription;
+    [fm createDirectoryAtPath:own withIntermediateDirectories:YES attributes:nil error:nil];
+    return nil;
+}
+
 // ---------- settings for this device ----------
 
 // The device's memory in GB: what decides how far the game can draw without iOS ending it (an A12
