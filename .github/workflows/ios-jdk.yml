@@ -122,6 +122,6 @@ jobs:
           sysctl -n hw.ncpu hw.memsize machdep.cpu.brand_string
       - name: Build on this iPhone (simulator)
         env:
-          # The app as it ships, and without the shared bootstrap (its resources must come out the same)
-          SIM_VARIANTS: 'app: unshared:VESPER_JAVA_SHARE=0'
+          # Without the shared bootstrap twice (what differs between two runs anyway), then the app as it ships
+          SIM_VARIANTS: 'unshared:VESPER_JAVA_SHARE=0 again:VESPER_JAVA_SHARE=0 app:'
         run: bash ios/jdk/simtest/run.sh "$RUNNER_TEMP/hz" "$RUNNER_TEMP/jdk-sim" "$PWD/ios/build/horizon/prepare-root" "$RUNNER_TEMP/server.jar" "$RUNNER_TEMP/mc"

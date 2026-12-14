@@ -82,6 +82,8 @@ if [ -d "$OUT/prepared-unshared" ]; then
         differ=$(diff -rq "$OUT/prepared-unshared" "$dir" 2> /dev/null | sed "s#$OUT/##g" || true)
         echo "== ${dir##*/} against unshared: $(printf '%s' "$differ" | grep -c . || true) differences"
         printf '%s\n' "$differ" | head -40
+        files=$(printf '%s\n' "$differ" | sed -n 's#^Files prepared-unshared/\(.*\) and .* differ$#\1#p')
+        if [ -n "$files" ]; then python3 "$HERE/compare.py" "$OUT/prepared-unshared" "$dir" $files | tee -a "$GITHUB_STEP_SUMMARY"; fi
         echo "- ${dir##*/} against unshared: $(printf '%s' "$differ" | grep -c . || true) files differ" >> "$GITHUB_STEP_SUMMARY"
     done
 fi
