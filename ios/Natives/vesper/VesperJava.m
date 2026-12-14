@@ -67,9 +67,11 @@ static BOOL Start(void) {
         @"-Dlog4j.skipJansi=true",
         @"-Djava.awt.headless=true",
     ] mutableCopy];
-    // More options for a measurement (the simulator check sets VESPER_JAVA_OPTIONS), space-separated
+    // More options for a measurement (the simulator check sets VESPER_JAVA_OPTIONS), separated by spaces or |
     NSString *more = NSProcessInfo.processInfo.environment[@"VESPER_JAVA_OPTIONS"];
-    for (NSString *option in [more componentsSeparatedByString:@" "]) if (option.length) [options addObject:option];
+    for (NSString *option in [more componentsSeparatedByCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@" |"]]) {
+        if (option.length) [options addObject:option];
+    }
     NSUInteger n = options.count + 3;
     JavaVMOption *opts = calloc(n, sizeof(JavaVMOption));
     for (NSUInteger i = 0; i < options.count; i++) opts[i].optionString = strdup(options[i].UTF8String);

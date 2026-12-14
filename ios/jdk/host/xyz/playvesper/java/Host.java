@@ -16,9 +16,9 @@ import java.util.stream.Stream;
  * have its own JVM; they run one at a time (the app runs the preparation one step at a time), so System.out is theirs
  * while they run. They share the JVM's working directory: the preparer names their files by full path.
  *
- * <p>Vanilla's bootstrap is most of a step's time without a JIT, so programs on the same classes share it (unless
- * VESPER_JAVA_SHARE=0): exporter workers on the same classes and classpath share one bootstrapped loader, and the
- * data generator runs in the server side's, as one more task.
+ * <p>Vanilla's bootstrap costs a minute or more without a JIT, so programs on the same classes share it (unless
+ * VESPER_JAVA_SHARE=0): a bootstrapped worker's loader stays after the preparer ends the worker, for the next worker
+ * on the same classes and classpath, the one-off exporters on them, and the data generator (in the server side's).
  */
 public final class Host {
     /** Java threads' stacks: Zero interprets on the native stack, and vanilla's codecs recurse deeply. */
@@ -26,6 +26,8 @@ public final class Host {
     private static final AtomicInteger NEXT = new AtomicInteger();
     private static final Map<Integer, Worker> WORKERS = new HashMap<>();
     private static final boolean SHARE = !"0".equals(System.getenv("VESPER_JAVA_SHARE"));
+    /** Bootstrapped loaders kept for reuse, by classes and classpath. */
+    private static final Map<String, Worker> KEPT = new HashMap<>();
     private static final PrintStream OUT = System.out, ERR = System.err;
     /** Set when a program called System.exit: this JVM can't run another (its shutdown has begun). */
     private static volatile Integer exited;
@@ -91,6 +93,18 @@ public final class Host {
             classpath = jar;
         }
         if (main == null) throw new IllegalArgumentException("No main class in " + String.join(" ", argv));
+        // A one-off exporter on classes a kept worker has bootstrapped: one more task there
+        if (SHARE && classpath != null && main.startsWith("dev.horizonlab.parity.")) {
+            int cut = classpath.indexOf(File.pathSeparatorChar);
+            Worker kept;
+            synchronized (WORKERS) {
+                kept = cut < 0 ? null : KEPT.get(classpath.substring(0, cut) + "\n" + classpath.substring(cut + 1));
+            }
+            if (kept != null) {
+                String error = task(kept, log, main, args);
+                return error.isEmpty() ? 0 : usedUp() ? exited : 1;
+            }
+        }
         // The data generator, in a server-side worker already bootstrapped: the same game on the same classes
         if (jar != null && "net.minecraft.data.Main".equals(System.getProperty("bundlerMainClass"))) {
             Worker server = serverWorker();
@@ -139,7 +153,6 @@ public final class Host {
         final Loader loader;
         final String key;
         final List<Runnable> resets = new ArrayList<>();
-        int users = 1;
 
         Worker(Loader loader, String key) {
             this.loader = loader;
@@ -147,11 +160,11 @@ public final class Host {
         }
     }
 
-    /** A live worker on the server side's classes (the exporters' "server" folder), if any. */
+    /** A bootstrapped worker on the server side's classes (the exporters' "server" folder), if any. */
     private static Worker serverWorker() {
         if (!SHARE) return null;
         synchronized (WORKERS) {
-            for (var w : WORKERS.values()) {
+            for (var w : KEPT.values()) {
                 if (Path.of(w.key.substring(0, w.key.indexOf('\n'))).getFileName().toString().equals("server")) return w;
             }
         }
@@ -164,13 +177,11 @@ public final class Host {
         String shareKey = classes + "\n" + classpath;
         if (SHARE) {
             synchronized (WORKERS) {
-                for (var w : new ArrayList<>(WORKERS.values())) {
-                    if (w.key.equals(shareKey)) {
-                        w.users++;
-                        int id = NEXT.incrementAndGet();
-                        WORKERS.put(id, w);
-                        return id;
-                    }
+                var w = KEPT.get(shareKey);
+                if (w != null) {
+                    int id = NEXT.incrementAndGet();
+                    WORKERS.put(id, w);
+                    return id;
                 }
             }
         }
@@ -219,6 +230,7 @@ public final class Host {
         int id = NEXT.incrementAndGet();
         synchronized (WORKERS) {
             WORKERS.put(id, worker);
+            if (SHARE) KEPT.put(shareKey, worker);
         }
         return id;
     }
@@ -250,9 +262,9 @@ public final class Host {
         Worker worker;
         synchronized (WORKERS) {
             worker = WORKERS.remove(id);
-            if (worker != null && --worker.users > 0) return;
+            if (worker == null || KEPT.containsValue(worker)) return;
         }
-        if (worker != null) unload(worker.loader);
+        unload(worker.loader);
     }
 
     // ---- shared ----

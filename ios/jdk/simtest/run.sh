@@ -57,11 +57,11 @@ for variant in ${SIM_VARIANTS:-app:}; do
     envs=()
     IFS=',' read -ra pairs <<< "${variant#*:}"
     for pair in ${pairs[@]+"${pairs[@]}"}; do if [ -n "$pair" ]; then envs+=("SIMCTL_CHILD_$pair"); fi; done
-    rm -rf "$OUT/root" "$OUT/prepared"
+    rm -rf "$OUT/root" "$OUT/prepared-$name"
     cp -R "$ROOT" "$OUT/root"
     echo "== $name ${envs[*]+${envs[*]}}"
     set +e
-    env ${envs[@]+"${envs[@]}"} xcrun simctl spawn "$DEVICE" "$OUT/bin/vesper-simtest" "$OUT/root" "$JAR" "$MC" "$OUT/prepared" | tee "$OUT/run-$name.log"
+    env ${envs[@]+"${envs[@]}"} xcrun simctl spawn "$DEVICE" "$OUT/bin/vesper-simtest" "$OUT/root" "$JAR" "$MC" "$OUT/prepared-$name" | tee "$OUT/run-$name.log"
     code=${PIPESTATUS[0]}
     set -e
     echo "- Simulator, $name: $(tail -1 "$OUT/run-$name.log")" >> "$GITHUB_STEP_SUMMARY"
@@ -73,6 +73,16 @@ for variant in ${SIM_VARIANTS:-app:}; do
             [ -f "$f" ] && { echo "== $f"; tail -40 "$f"; }
         done
     fi
-    du -sh "$OUT/prepared" 2> /dev/null || true
+    du -sh "$OUT/prepared-$name" 2> /dev/null || true
 done
+# Sharing must not change what's made: each variant's resources against the unshared ones
+if [ -d "$OUT/prepared-unshared" ]; then
+    for dir in "$OUT"/prepared-*; do
+        [ "$dir" = "$OUT/prepared-unshared" ] && continue
+        differ=$(diff -rq "$OUT/prepared-unshared" "$dir" 2> /dev/null | sed "s#$OUT/##g")
+        echo "== ${dir##*/} against unshared: $(printf '%s' "$differ" | grep -c . || true) differences"
+        printf '%s\n' "$differ" | head -40
+        echo "- ${dir##*/} against unshared: $(printf '%s' "$differ" | grep -c . || true) files differ" >> "$GITHUB_STEP_SUMMARY"
+    done
+fi
 exit "$status"
