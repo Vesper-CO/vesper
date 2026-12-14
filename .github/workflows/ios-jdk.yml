@@ -14,6 +14,10 @@ on:
         description: 'Time the preparation under Zero (Linux)'
         type: boolean
         default: true
+      simulator:
+        description: 'Run Build on this iPhone in the iOS Simulator (needs the runtime)'
+        type: boolean
+        default: true
 
 jobs:
   runtime:
@@ -84,3 +88,36 @@ jobs:
         run: bash ios/jdk/bench/prepare-timing.sh zero "$BUILD" "$JDK" "$RUNNER_TEMP/mc" "$RUNNER_TEMP/server.jar"
       - name: Zero, one step at a time (as the phone runs it)
         run: bash ios/jdk/bench/prepare-timing.sh zero "$BUILD" "$JDK" "$RUNNER_TEMP/mc" "$RUNNER_TEMP/server.jar" 1
+
+  simulator:
+    name: Build on this iPhone, in the iOS Simulator
+    needs: runtime
+    if: inputs.simulator
+    runs-on: macos-15
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: actions/download-artifact@v4
+        with:
+          name: jdk-ios-simulator
+          path: ${{ runner.temp }}/artifact
+      - name: Horizon, the preparer's folder and Minecraft
+        run: |
+          mkdir -p "$RUNNER_TEMP/jdk-sim"
+          tar xzf "$RUNNER_TEMP/artifact/jdk-ios-simulator.tar.gz" -C "$RUNNER_TEMP/jdk-sim"
+          SHA=$(sed -n 's/^HORIZON_SHA="\${HORIZON_SHA:-\([0-9a-f]*\)}"/\1/p' ios/horizon/build.sh)
+          echo "Horizon $SHA"
+          git init -q "$RUNNER_TEMP/hz"
+          git -C "$RUNNER_TEMP/hz" remote add origin https://github.com/horizon-rust/horizon.git
+          git -C "$RUNNER_TEMP/hz" fetch -q --depth=1 origin "$SHA"
+          git -C "$RUNNER_TEMP/hz" checkout -q FETCH_HEAD
+          HORIZON_DIR="$RUNNER_TEMP/hz" bash ios/jdk/prepare-root.sh
+          MCV=$(python3 -c 'import json; print(json.load(open("ios/build/horizon/prepare-root/research-lock.json"))["minecraft"]["version"])')
+          python3 ios/jdk/bench/mojang.py "$MCV" "$RUNNER_TEMP/mc" "$RUNNER_TEMP/server.jar"
+          sysctl -n hw.ncpu hw.memsize machdep.cpu.brand_string
+      - name: Build on this iPhone (simulator)
+        run: bash ios/jdk/simtest/run.sh "$RUNNER_TEMP/hz" "$RUNNER_TEMP/jdk-sim" "$PWD/ios/build/horizon/prepare-root" "$RUNNER_TEMP/server.jar" "$RUNNER_TEMP/mc"

@@ -601,6 +601,9 @@ print('copied:', dst)
 # build.sh before this runs, so its exporters key is the desktop's.
 shutil.copyfile(os.path.join(HERE, 'vesper-prepare', 'vesper_java.rs'), 'crates/horizon-prepare/src/vesper_java.rs')
 print('copied: crates/horizon-prepare/src/vesper_java.rs')
+if os.path.isdir('crates/vesper-horizon'):
+    shutil.copyfile(os.path.join(HERE, 'vesper-prepare', 'entry.rs'), 'crates/vesper-horizon/prepare_entry.rs')
+    print('copied: crates/vesper-horizon/prepare_entry.rs')
 edit('crates/horizon-prepare/src/lib.rs', lambda s: rep(
     s, '\nmod worker;\n',
     '\n#[cfg(not(target_os = "ios"))]\nmod worker;\n'
