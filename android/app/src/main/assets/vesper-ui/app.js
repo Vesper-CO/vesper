@@ -575,7 +575,93 @@ async function signIn() {
   }
 }
 
+// ---------- Java Edition's engine: Horizon (Rust) or Mojang's own game (Java) ----------
 function horizonHTML() {
+  const j = horizon && horizon.java;
+  if (!j || !j.available) return rustHTML();
+  const busy = horizon.running || (horizon.prepare && horizon.prepare.running);
+  const seg = `<div class="card eng-card">
+    <div class="row between"><h3>Engine</h3><span class="muted small">${j.engine === 'java' ? 'Mojang\'s game, many versions' : 'Horizon, one version'}</span></div>
+    <div class="seg" role="tablist">${[['rust', 'Rust'], ['java', 'Java']].map(([k, n]) => `<button class="${j.engine === k ? 'on' : ''}" data-eng="${k}"${busy ? ' disabled' : ''}>${n}</button>`).join('')}</div>
+    <p class="muted small">${j.engine === 'java'
+      ? 'The real Minecraft: Java Edition in Java, in the version you pick. Heavier on the phone than Horizon.'
+      : 'Horizon: Minecraft: Java Edition in Rust, light and quick, in the one version it\'s made for.'}</p>
+  </div>`;
+  return seg + (j.engine === 'java' ? javaHTML(j) : rustHTML());
+}
+function javaHTML(j) {
+  const p = horizon.prepare || {};
+  if (p.running && p.kind === 'java') {
+    return `<div class="card soon" id="hz-prep">
+      <h3>Getting Minecraft ready</h3>
+      <p class="small"><b id="hz-prep-label">${esc(p.label || 'Getting ready')}</b></p>
+      <div class="bar"><i id="hz-prep-bar" style="width:${Math.round((p.fraction || 0) * 100)}%"></i></div>
+      <p class="muted small" id="hz-prep-detail">${esc(p.detail || '')}</p>
+      <p class="muted small">You can leave Vesper: it keeps going, with its progress in a notification.</p>
+      <button class="btn sm" data-hz="prep-cancel">Cancel</button>
+    </div>`;
+  }
+  const busy = horizon.running;
+  const v = j.version;
+  const ver = `<button class="btn sm wide hz-prof" data-jv="pick"${busy ? ' disabled' : ''}><span>Version</span><b>${v ? esc(v) : 'Pick one'}</b></button>`;
+  const prof = profiles ? `<button class="btn sm wide hz-prof" data-hz="profiles"${busy ? ' disabled' : ''}><span>Profile</span><b>${esc(profileName())}</b></button>` : '';
+  if (!v || !j.installed) {
+    return `${accountHTML()}<div class="card soon">
+      <h3>Java Edition</h3>
+      <p class="muted small">Pick a version, then download it. Vesper gets the game from Mojang (a few hundred MB for each version) and keeps it for next time.</p>
+      ${ver}
+      ${p.error && p.kind === 'java' && p.error !== 'Cancelled.' ? `<p class="small err">${esc(p.error)}</p>` : ''}
+      <button class="btn primary wide fx-glow" data-jv="install"${v ? '' : ' disabled'}>Download ${v ? esc(v) : ''}</button>
+      ${prof}
+    </div>`;
+  }
+  return `${accountHTML()}<div class="card soon">
+    <h3>Java Edition</h3>
+    <p class="muted small">${horizon.running ? 'The game is running. Tap Back to the game to play on.' : `Minecraft ${esc(v)} is ready. Saves, options and logs are in Android/data/xyz.playvesper.android/files/Horizon.`}</p>
+    ${ver}
+    ${prof}
+    <button class="btn primary wide hz-play fx-glow" data-hz="play">${horizon.running ? 'Back to the game' : account.signedIn ? 'Play' : 'Play offline'}</button>
+    <div class="row gap wrap">
+      ${account.signedIn ? `<button class="btn sm" data-hz="offline"${busy ? ' disabled' : ''}>Play offline</button>` : ''}
+      <button class="btn sm" data-hz="log">Show log</button>
+      <button class="btn sm" data-hz="folder">Open folder</button>
+      <button class="btn sm" data-hz="tune"${busy ? ' disabled' : ''}>Settings for this device</button>
+    </div>
+    <label class="hz-size"><span>Touch controls size</span>
+      <input type="range" min="60" max="160" step="5" value="${controlsSize}" data-hz-size${busy ? ' disabled' : ''}>
+      <b>${controlsSize}%</b></label>
+  </div>`;
+}
+// The version picker: like desktop Vesper's (Releases, Snapshots), with only the versions this build runs.
+async function versionSheet() {
+  let list;
+  try { list = await invoke('java_versions'); } catch (e) { return fail(e); }
+  let show = 'release';
+  const draw = () => {
+    const rows = list.versions.filter((x) => x.type === show);
+    openSheet(`<h2>Minecraft version</h2>
+      <div class="chips" id="jv-show">${[['release', 'Releases'], ['snapshot', 'Snapshots']].map(([k, n]) => `<button class="chip ${k === show ? 'on' : ''}" data-show="${k}">${n}</button>`).join('')}</div>
+      <p class="muted small">The versions Vesper for Android can run: 1.18 up to 26.3-snapshot-3. Newer ones open their window in a way this build can't run yet; Horizon (Rust) plays 26.3. Downloaded ones start straight away.</p>
+      <div class="list jv-list">${rows.map((x) => `<button class="btn wide${x.id === list.selected ? ' primary' : ''}" data-ver="${esc(x.id)}">${x.id === list.selected ? '✓ ' : ''}${esc(x.id)}<small>${x.installed ? 'Downloaded' : new Date(x.releaseTime).toLocaleDateString()}</small></button>`).join('') || '<p class="muted small">None.</p>'}</div>`);
+    $('#sheet-body').onclick = async (e) => {
+      const c = e.target.closest('[data-show]');
+      if (c) { show = c.dataset.show; FX.haptic('select'); return draw(); }
+      const b = e.target.closest('[data-ver]');
+      if (!b) return;
+      try {
+        const r = await invoke('java_select', { id: b.dataset.ver });
+        horizon.java.version = b.dataset.ver;
+        horizon.java.installed = r.installed;
+        FX.haptic('select');
+        closeSheet();
+        renderHorizon();
+      } catch (err) { fail(err); }
+    };
+  };
+  draw();
+}
+
+function rustHTML() {
   if (!horizon || !horizon.available) {
     return `<div class="card soon">
       <h3>Java Edition</h3>
@@ -974,7 +1060,7 @@ listen('prepare-progress', async (ev) => {
   await refreshHorizon();
   if (!was) return;
   if (p.done) {
-    toast('Java Edition is ready. Tap Play.', false, 'ok');
+    toast(p.kind === 'java' ? `Minecraft ${horizon.java?.version || ''} is ready. Tap Play.` : 'Java Edition is ready. Tap Play.', false, 'ok');
     FX.haptic('success');
     FX.confetti($('.java-soon [data-hz="play"]'));
   } else if (p.error && p.error !== 'Cancelled.') {
@@ -1086,6 +1172,29 @@ document.addEventListener('click', async (e) => {
     } catch (err) { ab.disabled = false; fail(err); }
     return;
   }
+  const eb = e.target.closest('[data-eng]');
+  if (eb) {
+    if (eb.classList.contains('on')) return;
+    try {
+      horizon.java = await invoke('java_engine', { engine: eb.dataset.eng });
+      FX.haptic('select');
+      renderHorizon();
+    } catch (err) { fail(err); }
+    return;
+  }
+  const jb = e.target.closest('[data-jv]');
+  if (jb) {
+    try {
+      if (jb.dataset.jv === 'pick') return versionSheet();
+      jb.disabled = true;
+      FX.haptic('medium');
+      horizon.prepare = await invoke('java_install', { id: horizon.java.version });
+      horizon.prepare.running = true;
+      horizon.prepare.kind = 'java';
+      renderHorizon();
+    } catch (err) { jb.disabled = false; fail(err); FX.shake(jb); }
+    return;
+  }
   const b = e.target.closest('[data-hz]');
   if (!b) return;
   const act = b.dataset.hz;
@@ -1115,7 +1224,7 @@ document.addEventListener('click', async (e) => {
       return profilesSheet();
     } else if (act === 'log') {
       const r = await invoke('horizon_log');
-      return logSheet('Horizon log', r.text);
+      return logSheet(horizon.java?.engine === 'java' ? 'Game log' : 'Horizon log', r.text);
     } else if (act === 'check') {
       await refreshHorizon();
       const ok = !!(horizon && horizon.ready);

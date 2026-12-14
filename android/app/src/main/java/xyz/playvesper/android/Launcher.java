@@ -104,6 +104,13 @@ final class Launcher {
      * The launcher is back in front. If the game it started has ended, tell the page how (the page's own
      * visibility events don't fire while the game covers it). The game's process can take a moment to go.
      */
+    /** The Java engine for the page: which engine plays, the picked version and whether it's downloaded. */
+    private JSONObject javaStatus() throws JSONException {
+        String v = JavaEngine.version(app);
+        return new JSONObject().put("available", JavaEngine.available(app)).put("engine", JavaEngine.engine(app))
+                .put("version", v == null ? JSONObject.NULL : v).put("installed", v != null && JavaEngine.installed(app, v));
+    }
+
     void resumed() {
         if (!Game.launched) {
             emit("horizon-paused", new JSONObject());
@@ -211,7 +218,7 @@ final class Launcher {
             case "horizon_status":
                 // prepareOpen: a debug build may set up without an account (emulator tests).
                 return Game.status(app).put("canPrepare", Prepare.available(app)).put("prepareOpen", BuildConfig.DEBUG)
-                        .put("prepare", Prepare.state());
+                        .put("prepare", Prepare.state()).put("java", javaStatus());
 
             // ---------- Set up on this phone ----------
             case "prepare_start":
@@ -223,6 +230,28 @@ final class Launcher {
             case "prepare_cancel":
                 Prepare.cancel();
                 return null;
+            // ---------- the Java engine ----------
+            case "java_status":
+                return javaStatus();
+            case "java_versions":
+                return JavaEngine.versions(app);
+            case "java_engine":
+                if (Game.running(app)) throw new Game.Fail("The game is running. Switch once it has stopped.");
+                JavaEngine.setEngine(app, a.getString("engine"));
+                return javaStatus();
+            case "java_select": {
+                String version = a.getString("id");
+                JavaEngine.setVersion(app, version);
+                return new JSONObject().put("installed", JavaEngine.installed(app, version));
+            }
+            case "java_install": {
+                String version = a.getString("id");
+                if (!JavaEngine.available(app)) throw new Game.Fail("This build of Vesper can't run the Java engine on this phone.");
+                if (Game.running(app)) throw new Game.Fail("The game is running. Download once it has stopped.");
+                activity.askNotifications();
+                if (!PrepareService.start(app, c -> JavaEngine.install(c, version))) throw new Game.Fail("Vesper is already downloading.");
+                return Prepare.state();
+            }
             case "horizon_play":
                 return play(a);
             case "horizon_log":

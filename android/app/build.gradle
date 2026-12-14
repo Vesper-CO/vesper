@@ -17,13 +17,23 @@ android {
         // The same version as desktop Vesper and Vesper for iOS.
         versionCode 10006
         versionName '1.0.6'
-        ndk { abiFilters 'arm64-v8a' }
+        // -PvesperAbis=x86_64 builds for the emulator instead (Horizon's library is arm64 only).
+        ndk { abiFilters(*((project.findProperty('vesperAbis') ?: 'arm64-v8a').split(','))) }
         // CurseForge's key for Bedrock search (the one desktop Vesper ships in its public source).
         buildConfigField 'String', 'CF_KEY', "\"${(System.getenv('VESPER_CF_KEY') ?: '').replace('"', '')}\""
     }
 
     buildFeatures {
         buildConfig true
+        // bytehook's native library, for the Java engine's hooks (java/Android.mk).
+        prefab true
+    }
+
+    // The real Java Edition engine's native side (java/build_engine.py stages it into ../build/java-engine).
+    if (file('../build/java-engine/jni/Android.mk').exists()) {
+        externalNativeBuild {
+            ndkBuild { path file('../build/java-engine/jni/Android.mk') }
+        }
     }
 
     signingConfigs {
@@ -57,7 +67,7 @@ android {
     // Set up on this phone: horizon-prepare, Java and Horizon's exporter sources for each ABI, packed by
     // horizon/pack_tools.py (horizon/build.sh) into ../build/prepare-assets/prepare/<abi>/tools.tar.xz.
     sourceSets {
-        main { assets.srcDirs += ['../build/prepare-assets'] }
+        main { assets.srcDirs += ['../build/prepare-assets', '../build/java-engine/assets'] }
     }
     androidResources {
         noCompress += ['xz']
@@ -67,4 +77,8 @@ android {
 dependencies {
     // Unpacks tools.tar.xz (XZ for Java, public domain).
     implementation 'org.tukaani:xz:1.10'
+    // The Java engine's hooks on exit() and dlopen() (ByteDance's bytehook, MIT). 1.1 is built for 16 KB pages but
+    // needs shadowhook, which has no x86_64 build: emulator builds take 1.0.10.
+    def emulator = String.valueOf(project.findProperty('vesperAbis') ?: '').contains('x86')
+    implementation(emulator ? 'com.bytedance:bytehook:1.0.10' : 'com.bytedance:bytehook:1.1.1')
 }

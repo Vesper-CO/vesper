@@ -346,10 +346,13 @@ final class Game {
 
     /** Starts the game, or brings back the running one. */
     static JSONObject play(Context c, String sessionFile) throws JSONException {
+        boolean java = "java".equals(JavaEngine.engine(c));
         if (running(c)) {
-            c.startActivity(new Intent(c, GameActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
+            c.startActivity(new Intent(c, java ? JavaGameActivity.class : GameActivity.class)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
             return new JSONObject().put("resumed", true);
         }
+        if (java) return playJava(c, sessionFile);
         File res = resourcesDir(c);
         if (res == null) throw new Fail("Copy the prepared resources into Horizon/resources first.");
         File gameDir = gameDir(c);
@@ -402,6 +405,29 @@ final class Game {
         return new JSONObject().put("online", sessionFile != null).put("graphics", api);
     }
 
+    /** The Java engine's Play: the picked version, installed, in the current profile's folder. */
+    private static JSONObject playJava(Context c, String sessionFile) throws JSONException {
+        String version = JavaEngine.version(c);
+        if (version == null || !JavaEngine.installed(c, version)) throw new Fail("Pick a Minecraft version and download it first.");
+        File gameDir = gameDir(c);
+        tuneOptions(c, gameDir, false);
+        File exit = exitFile(c);
+        //noinspection ResultOfMethodCallIgnored
+        exit.delete();
+        launched = true;
+        String token = UUID.randomUUID().toString();
+        if (!write(launchToken(c), token)) throw new Fail("Couldn't start the game: the app's storage isn't writable.");
+        Intent intent = new Intent(c, JavaGameActivity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                .putExtra(JavaGameActivity.EXTRA_TOKEN, token)
+                .putExtra(JavaGameActivity.EXTRA_VERSION, version)
+                .putExtra(JavaGameActivity.EXTRA_GAME_DIR, gameDir.getPath())
+                .putExtra(JavaGameActivity.EXTRA_CONTROLS, controlsSize(c));
+        if (sessionFile != null) intent.putExtra(JavaGameActivity.EXTRA_SESSION, sessionFile);
+        c.startActivity(intent);
+        return new JSONObject().put("online", sessionFile != null).put("engine", "java").put("version", version);
+    }
+
     /** A game this process started that hasn't been seen to end yet. */
     static volatile boolean launched;
 
@@ -450,7 +476,10 @@ final class Game {
     static String logTail(Context c) {
         File dir = horizonDir(c);
         StringBuilder out = new StringBuilder();
-        for (String rel : new String[]{"logs/vesper-horizon.log", "logs/logs/latest.log", "game/logs/latest.log", "logs/latest.log"}) {
+        boolean java = "java".equals(JavaEngine.engine(c));
+        String[] logs = java ? new String[]{"logs/java-latest.log"}
+                : new String[]{"logs/vesper-horizon.log", "logs/logs/latest.log", "game/logs/latest.log", "logs/latest.log"};
+        for (String rel : logs) {
             String t = tail(new File(dir, rel), 6000);
             if (t != null && !t.isEmpty()) out.append("== ").append(rel).append('\n').append(t).append("\n\n");
         }

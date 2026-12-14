@@ -43,10 +43,10 @@ import java.util.concurrent.atomic.AtomicLong;
  */
 final class Prepare {
     private static final String PACKAGES = "https://piston-meta.mojang.com/v1/packages/";
-    private static final String OBJECTS = "https://resources.download.minecraft.net/";
+    static final String OBJECTS = "https://resources.download.minecraft.net/";
     private static final String LINKER = "/system/bin/linker64";
     // Mojang's asset server answers many small requests at once; the time goes to round trips, not bandwidth.
-    private static final int DOWNLOADS = 16;
+    static final int DOWNLOADS = 16;
 
     interface Listener {
         void changed(JSONObject state);
@@ -68,14 +68,14 @@ final class Prepare {
     static JSONObject state() {
         synchronized (LOCK) {
             try {
-                return new JSONObject(state.toString()).put("running", busy);
+                return new JSONObject(state.toString()).put("running", busy).put("kind", kind);
             } catch (JSONException e) {
                 return new JSONObject();
             }
         }
     }
 
-    private static void set(String label, double fraction, String detail) {
+    static void set(String label, double fraction, String detail) {
         JSONObject s;
         synchronized (LOCK) {
             try {
@@ -111,6 +111,7 @@ final class Prepare {
             if (busy) return false;
             busy = true;
             cancelled = false;
+            kind = "setup";
             state = new JSONObject();
             return true;
         }
@@ -122,7 +123,7 @@ final class Prepare {
         if (p != null) p.destroy();
     }
 
-    private static void checkCancelled() {
+    static void checkCancelled() {
         if (cancelled) throw new Game.Fail("Cancelled.");
     }
 
@@ -159,10 +160,29 @@ final class Prepare {
 
     // ---------- the steps ----------
 
+    /** Work other than Horizon's preparation that runs the same way (the Java engine installing a version). */
+    interface Task {
+        File run(Context c) throws Exception;
+    }
+
+    private static volatile Task other;
+    // What the slot is doing: "setup" (Horizon's resources) or "java" (a version for the Java engine).
+    private static volatile String kind = "setup";
+
+    /** Like claim(), for `job`: PrepareService runs it in place of the preparation. */
+    static boolean claim(Task job) {
+        if (!claim()) return false;
+        other = job;
+        kind = "java";
+        return true;
+    }
+
     /** Runs the whole preparation on this thread (PrepareService's). claim() first. */
     static void run(Context c) {
+        Task job = other;
+        other = null;
         try {
-            File out = prepare(c);
+            File out = job != null ? job.run(c) : prepare(c);
             finish(null);
             log(c, "Ready: " + out);
         } catch (Throwable e) {
@@ -256,7 +276,7 @@ final class Prepare {
         return dest;
     }
 
-    private static <T> T result(Future<T> f, String what) throws Exception {
+    static <T> T result(Future<T> f, String what) throws Exception {
         try {
             return f.get();
         } catch (java.util.concurrent.ExecutionException e) {
@@ -358,7 +378,14 @@ final class Prepare {
         if (stamp.equals(Game.read(stampFile).trim())) return dir;
         Game.deleteTree(dir);
         dir.mkdirs();
-        String asset = "prepare/" + abi + "/tools.tar.xz";
+        untar(c, "prepare/" + abi + "/tools.tar.xz", dir, "");
+        if (!new File(dir, "horizon-prepare").isFile() || !new File(dir, "jre/bin/java").isFile()) throw new Game.Fail("Couldn't unpack Java.");
+        if (!Game.write(stampFile, stamp)) throw new Game.Fail("Couldn't unpack Java.");
+        return dir;
+    }
+
+    /** The entries of the APK's tar.xz `asset` under `only` (all with ""), into `dir` without that prefix. */
+    static void untar(Context c, String asset, File dir, String only) throws Exception {
         String canonical = dir.getCanonicalPath() + File.separator;
         try (InputStream in = new XZInputStream(new java.io.BufferedInputStream(c.getAssets().open(asset), 1 << 16))) {
             byte[] header = new byte[512];
@@ -369,8 +396,18 @@ final class Prepare {
                 if (!prefix.isEmpty()) name = prefix + "/" + name;
                 long size = Long.parseLong(field(header, 124, 12).trim().isEmpty() ? "0" : field(header, 124, 12).trim(), 8);
                 char type = (char) header[156];
-                File f = new File(dir, name);
+                boolean wanted = name.startsWith(only) && name.length() > only.length();
+                File f = new File(dir, wanted ? name.substring(only.length()) : "skipped");
                 if (!f.getCanonicalPath().startsWith(canonical)) throw new IOException("Bad path in " + asset + ": " + name);
+                if (!wanted) {
+                    long left = size + (512 - size % 512) % 512;
+                    while (left > 0) {
+                        int n = in.read(b, 0, (int) Math.min(b.length, left));
+                        if (n < 0) throw new IOException(asset + " ends early");
+                        left -= n;
+                    }
+                    continue;
+                }
                 if (type == '5') {
                     f.mkdirs();
                 } else if (type == '0' || type == 0) {
@@ -391,9 +428,6 @@ final class Prepare {
                 if (pad > 0 && !readFully(in, new byte[pad])) throw new IOException(asset + " ends early");
             }
         }
-        if (!new File(dir, "horizon-prepare").isFile() || !new File(dir, "jre/bin/java").isFile()) throw new Game.Fail("Couldn't unpack Java.");
-        if (!Game.write(stampFile, stamp)) throw new Game.Fail("Couldn't unpack Java.");
-        return dir;
     }
 
     private static boolean readFully(InputStream in, byte[] b) throws IOException {
@@ -415,7 +449,7 @@ final class Prepare {
 
     // ---------- Mojang ----------
 
-    private static final class Job {
+    static final class Job {
         final String url, sha1;
         final File path;
         final long size;
@@ -496,7 +530,7 @@ final class Prepare {
     }
 
     /** Downloads started at once on the shared pool; await shows their progress under a label until they're done. */
-    private static final class Batch {
+    static final class Batch {
         private final List<Future<?>> futures = new ArrayList<>();
         private final AtomicLong done = new AtomicLong();
         private final long total;
@@ -535,7 +569,7 @@ final class Prepare {
         }
     }
 
-    private interface Progress {
+    interface Progress {
         void add(long bytes);
     }
 
@@ -543,7 +577,7 @@ final class Prepare {
      * Whether a library is on a Linux launcher's classpath, whatever the processor: horizon-prepare picks the
      * natives it needs from what is there. A rule naming another system, or game features, doesn't apply.
      */
-    private static boolean forLinux(JSONObject lib) {
+    static boolean forLinux(JSONObject lib) {
         JSONArray rules = lib.optJSONArray("rules");
         if (rules == null || rules.length() == 0) return true;
         boolean allowed = false;
@@ -561,7 +595,7 @@ final class Prepare {
     }
 
     /** One file, kept if it is there with the right SHA-1, else downloaded to a .part and moved into place. */
-    private static void fetch(Job j, Progress progress) throws Exception {
+    static void fetch(Job j, Progress progress) throws Exception {
         if (j.path.isFile() && (j.size < 0 || j.path.length() == j.size) && (j.sha1 == null || j.sha1.equalsIgnoreCase(sha1(j.path)))) {
             if (progress != null) progress.add(Math.max(0, j.size));
             return;
@@ -630,7 +664,7 @@ final class Prepare {
         }
     }
 
-    private static void log(Context c, String line) {
+    static void log(Context c, String line) {
         try (OutputStream out = new FileOutputStream(new File(new File(Game.horizonDir(c), "logs"), "prepare-vesper.log"), true)) {
             out.write((new java.util.Date() + " " + line + "\n").getBytes(StandardCharsets.UTF_8));
         } catch (IOException ignored) {

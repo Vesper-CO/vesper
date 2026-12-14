@@ -26,6 +26,8 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         launcher = new Launcher(this);
+        // Debug builds: the page can be inspected (chrome://inspect), for emulator tests.
+        if (BuildConfig.DEBUG) WebView.setWebContentsDebuggingEnabled(true);
         web = new WebView(this);
         web.setBackgroundColor(Color.rgb(0x0B, 0x0A, 0x16));
         WebSettings s = web.getSettings();

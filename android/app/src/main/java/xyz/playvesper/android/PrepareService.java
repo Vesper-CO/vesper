@@ -27,7 +27,12 @@ public class PrepareService extends Service {
 
     /** Starts the preparation; false when one is already running. */
     static boolean start(Context c) {
-        if (!Prepare.claim()) return false;
+        return start(c, null);
+    }
+
+    /** Runs `task` (null: the preparation) in the service; false when the slot is taken. */
+    static boolean start(Context c, Prepare.Task task) {
+        if (!(task == null ? Prepare.claim() : Prepare.claim(task))) return false;
         Intent i = new Intent(c, PrepareService.class);
         if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i);
         else c.startService(i);
