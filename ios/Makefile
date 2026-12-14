@@ -88,13 +88,17 @@ payload: native assets
 	# The native mods compiled into the game (horizon/native_mods.py): their packages, beside the executable.
 	rm -rf $(APP)/horizon-native-mods
 	if [ -d $(SOURCEDIR)/build/horizon/native-mods ]; then cp -R $(SOURCEDIR)/build/horizon/native-mods $(APP)/horizon-native-mods; fi
-	# Build on this iPhone: Java's classes and data (the VM takes lib/ beside the executable as java.home), Vesper's
-	# part, and the preparer's folder.
-	rm -rf $(APP)/lib $(APP)/horizon-prepare-root
+	# Build on this iPhone: Java's classes and data (java.home, lib/), Vesper's part and the preparer's folder, zipped:
+	# a class file starts with CAFEBABE like a universal Mach-O, and sideloading tools fail signing loose ones. The app
+	# unpacks java.zip into Library/Java/files, again when java.zip.id changes (VesperJava.m).
+	rm -rf $(APP)/lib $(APP)/horizon-prepare-root $(APP)/java.zip $(APP)/java.zip.id
 	if [ -f $(SOURCEDIR)/build/jdk/static/libjvm.a ] && [ -d $(SOURCEDIR)/build/horizon/prepare-root ]; then \
-		cp -R $(SOURCEDIR)/build/jdk/lib $(APP)/lib; \
-		cp -R $(SOURCEDIR)/build/jdk/vesper-host $(APP)/lib/vesper-host; \
-		cp -R $(SOURCEDIR)/build/horizon/prepare-root $(APP)/horizon-prepare-root; \
+		rm -rf $(SOURCEDIR)/build/java-files && mkdir -p $(SOURCEDIR)/build/java-files && \
+		cp -R $(SOURCEDIR)/build/jdk/lib $(SOURCEDIR)/build/java-files/lib && \
+		cp -R $(SOURCEDIR)/build/jdk/vesper-host $(SOURCEDIR)/build/java-files/lib/vesper-host && \
+		cp -R $(SOURCEDIR)/build/horizon/prepare-root $(SOURCEDIR)/build/java-files/horizon-prepare-root && \
+		(cd $(SOURCEDIR)/build/java-files && zip -qrX $(APP)/java.zip lib horizon-prepare-root) && \
+		shasum $(APP)/java.zip | cut -c1-40 > $(APP)/java.zip.id || exit 1; \
 	fi
 	rm -rf $(OUTPUTDIR)/Payload
 	mkdir -p $(OUTPUTDIR)/Payload

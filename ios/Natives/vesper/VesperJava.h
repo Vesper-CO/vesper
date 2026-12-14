@@ -4,6 +4,10 @@
 
 /// Library/Java: the JVM's working directory and its log (jvm.log).
 NSString *VesperJavaWorkDirectory(void);
+/// Where Java's files are: lib/ (java.home, with Vesper's part in lib/vesper-host) and horizon-prepare-root/. The app
+/// carries them as java.zip and unpacks them into Library/Java/files (VesperJavaBuild.m); the simulator check names its
+/// folder with VESPER_JAVA_FILES; otherwise they're beside the executable.
+NSString *VesperJavaFiles(void);
 /// Whether a program stopped the JVM (System.exit): nothing more runs in it until Vesper starts again.
 BOOL VesperJavaUsedUp(void);
 

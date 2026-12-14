@@ -95,7 +95,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ios/build/jdk
-          key: jdk-ios-${{ hashFiles('ios/jdk/build.sh') }}
+          key: jdk-ios-${{ hashFiles('ios/jdk/build.sh', 'ios/jdk/java-home.patch') }}
 
       - name: Java runtime (Build on this iPhone)
         env:
@@ -183,11 +183,33 @@ jobs:
           nm "$APP/Vesper" | grep -q vesper_horizon_main && echo "Horizon: linked"
           # Build on this iPhone: the Zero VM, its classes and Vesper's part, the preparer and its folder
           nm "$APP/Vesper" | grep -q ' T _JNI_CreateJavaVM' && nm "$APP/Vesper" | grep -q vesper_prepare && echo "Java: linked"
-          test -f "$APP/lib/modules/java.base/java/lang/Object.class"
-          test -f "$APP/lib/vesper-host/xyz/playvesper/java/Host.class"
-          test -f "$APP/horizon-prepare-root/research-lock.json"
-          test -f "$APP/horizon-prepare-root/exporters/manifest.json"
-          echo "Java: lib $(du -sh "$APP/lib" | cut -f1), preparer's folder $(du -sh "$APP/horizon-prepare-root" | cut -f1)"
+          unzip -l "$APP/java.zip" > "$RUNNER_TEMP/java-zip.txt"
+          for f in lib/modules/java.base/java/lang/Object.class lib/vesper-host/xyz/playvesper/java/Host.class \
+              horizon-prepare-root/research-lock.json horizon-prepare-root/exporters/manifest.json; do
+            grep -q " $f\$" "$RUNNER_TEMP/java-zip.txt" || { echo "java.zip has no $f"; exit 1; }
+          done
+          test -s "$APP/java.zip.id"
+          echo "Java: java.zip $(du -sh "$APP/java.zip" | cut -f1), $(tail -1 "$RUNNER_TEMP/java-zip.txt")"
+          # Nothing in the app may start like a universal Mach-O without being one: sideloading tools (Sideloadly,
+          # AltStore) try to sign such files and fail. A class file's version where a Mach-O has its count of
+          # architectures (45 and up against a handful) tells them apart.
+          python3 - "$APP" <<'PY'
+          import os, sys
+          bad = []
+          for d, _, files in os.walk(sys.argv[1]):
+              for f in files:
+                  p = os.path.join(d, f)
+                  if os.path.islink(p):
+                      continue
+                  with open(p, 'rb') as h:
+                      head = h.read(8)
+                  if head[:4] == b'\xca\xfe\xba\xbe' and int.from_bytes(head[4:8], 'big') >= 30:
+                      bad.append(os.path.relpath(p, sys.argv[1]))
+          if bad:
+              print(f"{len(bad)} files look like Mach-O to signing tools, e.g. {bad[:5]}")
+              sys.exit(1)
+          print("No class files in the bundle")
+          PY
           # The native mods built into the game (horizon/native_mods.py), and their packages beside it.
           if [ -f "$APP/horizon-native-mods/index.json" ]; then
             echo "Native mods: $(jq '.mods | length' "$APP/horizon-native-mods/index.json") ($(du -sh "$APP/horizon-native-mods" | cut -f1))"

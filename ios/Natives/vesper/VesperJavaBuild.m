@@ -4,6 +4,7 @@
 #import "VesperJavaBuild.h"
 #import "VesperAccount.h"
 #import "VesperJava.h"
+#import "UnzipKit.h"
 
 // Horizon's preparer, linked from libvesper_horizon.a (ios/horizon/vesper-horizon/lib.rs)
 extern char *vesper_prepare(const char *root, const char *serverJar, const char *minecraft, const char *output,
@@ -28,16 +29,17 @@ static NSString *Documents(void) {
 }
 
 static NSString *BundleRoot(void) {
-    return [NSBundle.mainBundle.bundlePath stringByAppendingPathComponent:@"horizon-prepare-root"];
+    return [VesperJavaFiles() stringByAppendingPathComponent:@"horizon-prepare-root"];
 }
 
 static BOOL Available(void) {
 #if defined(VESPER_JAVA) && defined(VESPER_HORIZON)
     NSFileManager *fm = NSFileManager.defaultManager;
-    NSString *bundle = NSBundle.mainBundle.bundlePath;
+    if ([fm fileExistsAtPath:[NSBundle.mainBundle.bundlePath stringByAppendingPathComponent:@"java.zip"]]) return YES;
+    NSString *files = VesperJavaFiles();
     return [fm fileExistsAtPath:[BundleRoot() stringByAppendingPathComponent:@"research-lock.json"]]
-        && [fm fileExistsAtPath:[bundle stringByAppendingPathComponent:@"lib/vesper-host"]]
-        && [fm fileExistsAtPath:[bundle stringByAppendingPathComponent:@"lib/modules/java.base"]];
+        && [fm fileExistsAtPath:[files stringByAppendingPathComponent:@"lib/vesper-host"]]
+        && [fm fileExistsAtPath:[files stringByAppendingPathComponent:@"lib/modules/java.base"]];
 #else
     return NO;
 #endif
@@ -355,9 +357,45 @@ static void PrepareReport(double f, const char *line) {
     Report(nil, f >= 0 ? f : -1, text);
 }
 
+// Java's files out of java.zip into Library/Java/files, once for each build of Vesper (java.zip.id): loose class files
+// in the bundle would break sideloading, which takes their CAFEBABE for a Mach-O to sign.
+static BOOL UnpackJava(NSString **error) {
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSString *bundle = NSBundle.mainBundle.bundlePath;
+    NSString *zip = [bundle stringByAppendingPathComponent:@"java.zip"];
+    if (![fm fileExistsAtPath:zip]) return YES;
+    NSString *files = VesperJavaFiles();
+    NSString *shipped = [NSString stringWithContentsOfFile:[bundle stringByAppendingPathComponent:@"java.zip.id"]
+                                                  encoding:NSUTF8StringEncoding error:nil] ?: @"";
+    NSString *mine = [NSString stringWithContentsOfFile:[files stringByAppendingPathComponent:@".id"]
+                                               encoding:NSUTF8StringEncoding error:nil];
+    if (shipped.length && [mine isEqualToString:shipped]) return YES;
+    Report(nil, -1, @"Getting Java ready…");
+    NSDate *began = NSDate.date;
+    NSString *temp = [files stringByAppendingString:@".new"];
+    [fm removeItemAtPath:temp error:nil];
+    NSError *e;
+    UZKArchive *archive = [[UZKArchive alloc] initWithPath:zip error:&e];
+    if (!archive || ![archive extractFilesTo:temp overwrite:YES error:&e]) {
+        [fm removeItemAtPath:temp error:nil];
+        *error = [@"Couldn't unpack Java: " stringByAppendingString:e.localizedDescription ?: @"the zip is damaged"];
+        return NO;
+    }
+    [shipped writeToFile:[temp stringByAppendingPathComponent:@".id"] atomically:YES encoding:NSUTF8StringEncoding error:nil];
+    [[NSURL fileURLWithPath:temp] setResourceValue:@YES forKey:NSURLIsExcludedFromBackupKey error:nil];
+    [fm removeItemAtPath:files error:nil];
+    if (![fm moveItemAtPath:temp toPath:files error:&e]) {
+        *error = [@"Couldn't unpack Java: " stringByAppendingString:e.localizedDescription];
+        return NO;
+    }
+    Log([NSString stringWithFormat:@"Unpacked Java in %.1f s", -began.timeIntervalSinceNow]);
+    return YES;
+}
+
 // A writable copy of the preparer's folder in the app (research-lock.json, the exporters), made again when this
 // build of Vesper carries another.
 static NSString *PrepareRoot(NSString **error) {
+    if (!UnpackJava(error)) return nil;
     NSFileManager *fm = NSFileManager.defaultManager;
     NSString *root = [VesperJavaWorkDirectory() stringByAppendingPathComponent:@"root"];
     NSData *mine = [NSData dataWithContentsOfFile:[root stringByAppendingPathComponent:@"research-lock.json"]];

@@ -10,6 +10,7 @@
 # project, as patches for jdk27u kept by NucleusFramework/openjdk-mobile.
 set -euo pipefail
 
+HERE=$(cd "$(dirname "$0")" && pwd)
 TARGET=${1:?ios-device or ios-simulator}
 mkdir -p "${2:?output folder}"
 OUT=$(cd "$2" && pwd)
@@ -32,7 +33,9 @@ cd "$WORK"
 if [ ! -d jdk ]; then
     git clone -q --depth 1 --branch "$JDK_TAG" "$JDK_REPO" jdk
 fi
-for patch in openjdk-mobile.patch inprocess.patch; do
+# Then Vesper's own: java.home from JAVA_HOME (java-home.patch), so the app can keep Java's classes out of its bundle
+cp "$HERE/java-home.patch" .
+for patch in openjdk-mobile.patch inprocess.patch java-home.patch; do
     [ -f "$patch" ] || curl -sSfL -o "$patch" "$PATCHES/$patch"
     if git -C jdk apply --check "../$patch" 2> /dev/null; then
         git -C jdk apply "../$patch"

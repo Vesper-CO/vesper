@@ -19,6 +19,16 @@ NSString *VesperJavaWorkDirectory(void) {
     return dir;
 }
 
+NSString *VesperJavaFiles(void) {
+    NSString *given = NSProcessInfo.processInfo.environment[@"VESPER_JAVA_FILES"];
+    if (given.length) return given;
+    NSString *bundle = NSBundle.mainBundle.bundlePath;
+    if ([NSFileManager.defaultManager fileExistsAtPath:[bundle stringByAppendingPathComponent:@"java.zip"]]) {
+        return [VesperJavaWorkDirectory() stringByAppendingPathComponent:@"files"];
+    }
+    return bundle;
+}
+
 // What the VM itself prints (its warnings, a crash's first lines) goes to Library/Java/jvm.log.
 static jint VMPrint(FILE *stream, const char *format, va_list args) {
     return vmLog ? vfprintf(vmLog, format, args) : 0;
@@ -47,9 +57,11 @@ static BOOL Start(void) {
     // One working directory for every program (the preparer names their files by full path): Java keeps the one it
     // starts in as user.dir.
     chdir(work.fileSystemRepresentation);
-    NSString *bundle = NSBundle.mainBundle.bundlePath;
+    // java.home: the VM reads JAVA_HOME on iOS (ios/jdk/java-home.patch), as the classes can't be in the bundle
+    NSString *home = [VesperJavaFiles() stringByAppendingPathComponent:@"lib"];
+    setenv("JAVA_HOME", home.fileSystemRepresentation, 1);
     NSMutableArray<NSString *> *options = [@[
-        [@"-Djava.class.path=" stringByAppendingString:[bundle stringByAppendingPathComponent:@"lib/vesper-host"]],
+        [@"-Djava.class.path=" stringByAppendingString:[home stringByAppendingPathComponent:@"vesper-host"]],
         [NSString stringWithFormat:@"-Xmx%lldm", HeapMegabytes()],
         @"-Xss16m",
         @"-XX:+UseSerialGC",

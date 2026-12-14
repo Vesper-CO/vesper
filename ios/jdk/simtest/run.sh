@@ -37,10 +37,13 @@ xcrun --sdk iphonesimulator clang -target arm64-apple-ios17.0-simulator -isysroo
     "${libs[@]}" "$JDK/static/libffi.a" -Wl,-export_dynamic -lz -lc++ \
     -framework Foundation -framework CoreFoundation -framework Security -framework SystemConfiguration \
     -o "$OUT/bin/vesper-simtest"
-# As in the app: java.home is lib/ beside the executable, Vesper's Java part in lib/vesper-host
-cp -R "$JDK/lib" "$OUT/bin/lib"
-mkdir -p "$OUT/bin/lib/vesper-host"
-javac --release 25 -d "$OUT/bin/lib/vesper-host" "$HERE/../host/xyz/playvesper/java/Host.java"
+# As in the app: Java's files away from the executable (the app unpacks them into Library/Java/files), named by
+# VESPER_JAVA_FILES; java.home is their lib/ (JAVA_HOME, ios/jdk/java-home.patch), Vesper's Java part in lib/vesper-host
+rm -rf "$OUT/bin/lib" "$OUT/java-files"
+mkdir -p "$OUT/java-files"
+cp -R "$JDK/lib" "$OUT/java-files/lib"
+mkdir -p "$OUT/java-files/lib/vesper-host"
+javac --release 25 -d "$OUT/java-files/lib/vesper-host" "$HERE/../host/xyz/playvesper/java/Host.java"
 
 DEVICE=$(xcrun simctl list devices available -j | python3 -c '
 import json, sys
@@ -54,7 +57,7 @@ echo "Simulator: $(xcrun simctl list devices | grep "$DEVICE" | sed 's/^ *//')"
 status=0
 for variant in ${SIM_VARIANTS:-app:}; do
     name=${variant%%:*}
-    envs=()
+    envs=("SIMCTL_CHILD_VESPER_JAVA_FILES=$OUT/java-files")
     IFS=',' read -ra pairs <<< "${variant#*:}"
     for pair in ${pairs[@]+"${pairs[@]}"}; do if [ -n "$pair" ]; then envs+=("SIMCTL_CHILD_$pair"); fi; done
     rm -rf "$OUT/root" "$OUT/prepared-$name"
