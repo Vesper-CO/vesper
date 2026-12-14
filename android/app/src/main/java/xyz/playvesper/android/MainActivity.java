@@ -63,6 +63,13 @@ public class MainActivity extends Activity {
         });
     }
 
+    /** Android 13+: asks once to show notifications (Set up on this phone's progress while Vesper is away). */
+    void askNotifications() {
+        if (android.os.Build.VERSION.SDK_INT < 33) return;
+        if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED) return;
+        runOnUiThread(() -> requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 2));
+    }
+
     void pickFile() {
         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
         try {

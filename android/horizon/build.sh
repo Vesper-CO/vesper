@@ -1,6 +1,7 @@
 #!/bin/bash
 # Builds Horizon as the shared library Vesper for Android loads (Linux or macOS, with the Android NDK).
 #   android/horizon/build.sh   -> android/build/horizon/libvesper_horizon.so
+#                                 android/build/prepare-assets/prepare/arm64-v8a/tools.tar.xz (Set up on this phone)
 # Needs rustup's aarch64-linux-android target, python3 and the NDK (ANDROID_NDK_HOME, or GitHub's
 # ANDROID_NDK_LATEST_HOME). HORIZON_DIR picks the checkout (default android/build/horizon-src); it is
 # fetched at HORIZON_SHA when missing.
@@ -56,6 +57,7 @@ WINIT="$(ls -d "${CARGO_HOME:-$HOME/.cargo}"/registry/src/*/winit-0.30.13 | head
 # Vesper's name instead of Horizon's, as on desktop and iOS (ios/horizon/rebrand), then Android's changes.
 python3 "$ROOT/ios/horizon/rebrand/rebrand.py" "$SRC"
 python3 "$HERE/prepare.py" "$WINIT"
+python3 "$HERE/prepare_tool.py"
 
 mkdir -p "$OUT"
 cargo build -p vesper-horizon-android --lib --profile "$PROFILE" --target "$TARGET" 2>&1 | tee "$OUT/cargo.log"
@@ -63,3 +65,13 @@ cp "target/$TARGET/$PROFILE/libvesper_horizon.so" "$OUT/"
 # The app ships it without symbols (it is large with them); the copy with them stays for crash reports.
 "$TC/llvm-strip" --strip-unneeded -o "$OUT/libvesper_horizon.stripped.so" "$OUT/libvesper_horizon.so"
 echo "Horizon library: $(du -h "$OUT/libvesper_horizon.so" | cut -f1), stripped $(du -h "$OUT/libvesper_horizon.stripped.so" | cut -f1)"
+
+# Set up on this phone: horizon-prepare for Android, packed with Java 25 and Horizon's exporter sources into the
+# APK's assets (pack_tools.py). Its own target folder: the game's link flags (--wrap=exit) aren't for it, and
+# changing them would rebuild the game's cached crates.
+CARGO_TARGET_DIR="$SRC/target/prepare-tool" CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384" \
+  cargo build -p horizon-prepare --bin horizon-prepare --release --target "$TARGET" 2>&1 | tee "$OUT/cargo-prepare.log"
+"$TC/llvm-strip" --strip-unneeded -o "$OUT/horizon-prepare" "$SRC/target/prepare-tool/$TARGET/release/horizon-prepare"
+"$TC/llvm-strip" --strip-unneeded -o "$OUT/libc++_shared.so" "$NDK/toolchains/llvm/prebuilt/$HOST/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so"
+rm -rf "$ANDROID/build/prepare-assets"
+python3 "$HERE/pack_tools.py" "$SRC" arm64-v8a "$OUT/horizon-prepare" "$OUT/libc++_shared.so" "$ANDROID/build/prepare-assets"

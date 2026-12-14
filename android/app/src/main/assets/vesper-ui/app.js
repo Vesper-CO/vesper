@@ -587,16 +587,34 @@ function horizonHTML() {
     </div>`;
   }
   if (!horizon.ready) {
+    const p = horizon.prepare || {};
+    if (p.running) {
+      return `<div class="card soon" id="hz-prep">
+      <h3>Setting up Java Edition</h3>
+      <p class="small"><b id="hz-prep-label">${esc(p.label || 'Getting ready')}</b></p>
+      <div class="bar"><i id="hz-prep-bar" style="width:${Math.round((p.fraction || 0) * 100)}%"></i></div>
+      <p class="muted small" id="hz-prep-detail">${esc(p.detail || '')}</p>
+      <p class="muted small">You can leave Vesper: it keeps going, with its progress in a notification.</p>
+      <button class="btn sm" data-hz="prep-cancel">Cancel</button>
+    </div>`;
+    }
+    const here = horizon.canPrepare ? `
+      <h4>On this phone</h4>
+      <p class="muted small">Vesper downloads Minecraft: Java Edition from Mojang for your account (about 600 MB) and prepares it here. The first time takes a while, and needs about 2 GB free. Vesper can stay in the background.</p>
+      ${p.error && p.error !== 'Cancelled.' ? `<p class="small err">${esc(p.error)}</p>` : ''}
+      <button class="btn sm primary fx-glow" data-hz="prepare"${account.signedIn || horizon.prepareOpen ? '' : ' disabled'}>Set up on this phone</button>
+      ${account.signedIn ? '' : '<p class="muted small">Sign in with Microsoft above first: only the account that owns the game can download it.</p>'}
+      <h4>Or from a computer (faster)</h4>` : '';
     return `${accountHTML()}<div class="card soon">
       <h3>Set up Java Edition</h3>
-      <p class="muted">Java Edition runs on <b>Horizon</b>, Minecraft: Java Edition in Rust, with no JIT. It needs the game's resources, made once from your own copy of Minecraft: Java Edition by Vesper on a computer.</p>
+      <p class="muted">Java Edition runs on <b>Horizon</b>, Minecraft: Java Edition in Rust, with no JIT. It needs the game's resources, made once from your own copy of Minecraft: Java Edition${horizon.canPrepare ? ', on this phone or by Vesper on a computer' : ' by Vesper on a computer'}.</p>${here}
       <ol class="steps">
         <li><b>Prepare on your computer</b><span>Open Vesper, pick the Rust edition and press Play once.</span></li>
         <li><b>Send from your computer</b><span>There, open Settings › Phone › Send to phone.</span></li>
         <li><b>Get it here</b><span>Tap Get from computer, pick it and enter the code it shows. Keep both on the same Wi-Fi.</span></li>
       </ol>
       <div class="row gap wrap">
-        <button class="btn sm primary fx-glow" data-hz="receive">Get from computer</button>
+        <button class="btn sm${horizon.canPrepare ? '' : ' primary fx-glow'}" data-hz="receive">Get from computer</button>
         <button class="btn sm" data-hz="check">Check again</button>
       </div>
       <p class="muted small">Or copy them by hand over USB into <b>Android/data/xyz.playvesper.android/files/Horizon/resources</b>.</p>
@@ -940,6 +958,29 @@ function logSheet(title, text) {
   };
 }
 listen('horizon-paused', () => refreshHorizon());
+// Set up on this phone: progress in place, then the ready card (or why it stopped).
+listen('prepare-progress', async (ev) => {
+  const p = ev.payload || {};
+  if (!horizon) return;
+  const was = horizon.prepare && horizon.prepare.running;
+  horizon.prepare = p;
+  if (p.running && $('#hz-prep')) {
+    $('#hz-prep-label').textContent = p.label || '';
+    $('#hz-prep-bar').style.width = `${Math.round((p.fraction || 0) * 100)}%`;
+    $('#hz-prep-detail').textContent = p.detail || '';
+    return;
+  }
+  if (p.running) return renderHorizon();
+  await refreshHorizon();
+  if (!was) return;
+  if (p.done) {
+    toast('Java Edition is ready. Tap Play.', false, 'ok');
+    FX.haptic('success');
+    FX.confetti($('.java-soon [data-hz="play"]'));
+  } else if (p.error && p.error !== 'Cancelled.') {
+    toast(p.error, true);
+  }
+});
 listen('horizon-ended', async (ev) => {
   await refreshHorizon();
   // 0: the player quit the game. Anything else: it stopped on its own, so show why.
@@ -1051,6 +1092,15 @@ document.addEventListener('click', async (e) => {
   try {
     if (act === 'receive') {
       return receiveSheet();
+    } else if (act === 'prepare') {
+      b.disabled = true;
+      FX.haptic('medium');
+      horizon.prepare = await invoke('prepare_start');
+      horizon.prepare.running = true;
+      return renderHorizon();
+    } else if (act === 'prep-cancel') {
+      b.disabled = true;
+      return await invoke('prepare_cancel');
     } else if (act === 'tune') {
       const r = await invoke('horizon_tune');
       FX.haptic('success');

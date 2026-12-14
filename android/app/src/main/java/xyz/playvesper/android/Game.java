@@ -31,7 +31,7 @@ import java.util.UUID;
  * GameActivity in the game's own process.
  *
  * Everything is in the app's folder on shared storage, Android/data/xyz.playvesper.android/files/Horizon, which
- * a computer sees over USB: resources (prepared on a computer), game (the Default profile: worlds, options.txt,
+ * a computer sees over USB: resources (prepared on this phone or a computer), game (the Default profile: worlds, options.txt,
  * packs), profiles/<id> (the others), logs.
  */
 final class Game {
@@ -48,8 +48,8 @@ final class Game {
         File readme = new File(dir, "README.txt");
         if (!readme.exists()) {
             write(readme, "Horizon (Minecraft: Java Edition in Rust) for Vesper\n\n"
-                    + "resources: Java Edition's prepared resources. Get them in Vesper: Java > Get from computer, with Vesper on "
-                    + "your computer showing Settings > iPhone > Send to iPhone (it sends to Android too). Or copy the contents of "
+                    + "resources: Java Edition's prepared resources. Make them in Vesper: Java > Set up on this phone, or "
+                    + "Java > Get from computer, with Vesper on your computer showing Settings > Phone > Send to phone. Or copy the contents of "
                     + "%APPDATA%\\Vesper\\rust\\prepared\\<build> (the folder with horizon-resources.json) here over USB.\n"
                     + "game: your worlds (saves), options.txt and packs. profiles: the other profiles' games.\n"
                     + "logs: Horizon's logs; send vesper-horizon.log and latest.log with a bug report.\n");

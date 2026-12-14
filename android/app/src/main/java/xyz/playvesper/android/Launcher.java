@@ -46,6 +46,19 @@ final class Launcher {
         this.activity = activity;
         this.app = activity.getApplicationContext();
         this.share = new ShareClient(app);
+        Prepare.listener = prepareListener;
+    }
+
+    private final Prepare.Listener prepareListener = this::prepareChanged;
+    private long prepareShown;
+
+    /** Set up on this phone's progress, to the page at most five times a second (and always its end). */
+    private void prepareChanged(JSONObject s) {
+        long now = System.currentTimeMillis();
+        boolean end = !s.optBoolean("running");
+        if (!end && now - prepareShown < 200) return;
+        prepareShown = now;
+        emit("prepare-progress", s);
     }
 
     void post(String json) {
@@ -53,6 +66,7 @@ final class Launcher {
     }
 
     void close() {
+        if (Prepare.listener == prepareListener) Prepare.listener = null;
         share.stopBrowse();
         pool.shutdownNow();
     }
@@ -195,7 +209,20 @@ final class Launcher {
 
             // ---------- Java Edition (Horizon) ----------
             case "horizon_status":
-                return Game.status(app);
+                // prepareOpen: a debug build may set up without an account (emulator tests).
+                return Game.status(app).put("canPrepare", Prepare.available(app)).put("prepareOpen", BuildConfig.DEBUG)
+                        .put("prepare", Prepare.state());
+
+            // ---------- Set up on this phone ----------
+            case "prepare_start":
+                if (!Prepare.available(app)) throw new Game.Fail("This build of Vesper can't set up Java Edition on this phone.");
+                if (Game.running(app)) throw new Game.Fail("The game is running. Set up once it has stopped.");
+                activity.askNotifications();
+                if (!PrepareService.start(app)) throw new Game.Fail("Vesper is already setting up Java Edition.");
+                return Prepare.state();
+            case "prepare_cancel":
+                Prepare.cancel();
+                return null;
             case "horizon_play":
                 return play(a);
             case "horizon_log":

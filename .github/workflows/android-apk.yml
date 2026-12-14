@@ -170,6 +170,8 @@ jobs:
           "$BT/aapt2" dump badging "$apk" | grep -E "^(package|sdkVersion|targetSdkVersion|native-code|launchable-activity)"
           "$BT/apksigner" verify --print-certs "$apk" | head -5
           unzip -l "$apk" | grep -E "libvesper_horizon.so|assets/vesper-ui/index.html"
+          # Set up on this phone: horizon-prepare, Java and Horizon's exporter sources.
+          unzip -l "$apk" | grep -E "assets/prepare/arm64-v8a/tools.tar.xz$"
           # 16 KB pages: every LOAD segment of the library aligned to 2**14 or more.
           readelf -lW app/src/main/jniLibs/arm64-v8a/libvesper_horizon.so | awk '$1=="LOAD"{print "LOAD align", $NF}' | sort -u
           "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm" -D --defined-only \
