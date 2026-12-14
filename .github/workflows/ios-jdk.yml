@@ -6,8 +6,12 @@ name: Vesper iOS Java runtime
 on:
   workflow_dispatch:
     inputs:
+      runtime:
+        description: 'Build the iOS runtime'
+        type: boolean
+        default: true
       bench:
-        description: 'Also time the preparation under Zero (Linux)'
+        description: 'Time the preparation under Zero (Linux)'
         type: boolean
         default: true
   push:
@@ -17,6 +21,7 @@ on:
 jobs:
   runtime:
     name: Zero runtime (${{ matrix.target }})
+    if: github.event_name == 'push' || inputs.runtime
     runs-on: macos-15
     timeout-minutes: 240
     strategy:
@@ -80,5 +85,5 @@ jobs:
         run: bash ios/jdk/bench/prepare-timing.sh int "$BUILD" "$JDK" "$RUNNER_TEMP/mc" "$RUNNER_TEMP/server.jar"
       - name: Zero
         run: bash ios/jdk/bench/prepare-timing.sh zero "$BUILD" "$JDK" "$RUNNER_TEMP/mc" "$RUNNER_TEMP/server.jar"
-      - name: Zero, two at a time
-        run: bash ios/jdk/bench/prepare-timing.sh zero "$BUILD" "$JDK" "$RUNNER_TEMP/mc" "$RUNNER_TEMP/server.jar" 2
+      - name: Zero, one step at a time (as the phone runs it)
+        run: bash ios/jdk/bench/prepare-timing.sh zero "$BUILD" "$JDK" "$RUNNER_TEMP/mc" "$RUNNER_TEMP/server.jar" 1

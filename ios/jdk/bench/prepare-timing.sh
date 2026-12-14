@@ -30,14 +30,15 @@ LOG=$RUNNER_TEMP/prepare-$MODE.jsonl
 (
     peak=0
     while sleep 1; do
-        now=$(ps -C java -o rss= 2> /dev/null | awk '{s+=$1} END {print s+0}')
+        now=$(ps -eo rss=,comm= 2> /dev/null | awk '$2 == "java" {s+=$1} END {print s+0}')
         [ "$now" -gt "$peak" ] && peak=$now && echo "$peak" > "$RUNNER_TEMP/peak-$MODE"
     done
 ) &
 SAMPLER=$!
 start=$(date +%s)
 set +e
-( cd "$BUILD" && ${JOBS:+env HORIZON_PREPARE_JOBS=$JOBS} ./horizon-prepare --prepare --server-jar "$JAR" --minecraft-dir "$MC" \
+# horizon-prepare looks at JAVA_HOME and PATH before --java-home
+( cd "$BUILD" && export JAVA_HOME="$WRAP" PATH="$WRAP/bin:$PATH" && ${JOBS:+env HORIZON_PREPARE_JOBS=$JOBS} ./horizon-prepare --prepare --server-jar "$JAR" --minecraft-dir "$MC" \
     --output "$RUNNER_TEMP/prepared-$MODE" --complete --progress json --java-home "$WRAP" ) > "$LOG" 2> "$RUNNER_TEMP/prepare-$MODE.err"
 status=$?
 set -e
