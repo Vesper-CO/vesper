@@ -1,0 +1,396 @@
+// The touch controls in the iOS Simulator, without the game: VesperControlsLayout.m,
+// VesperControlsEditor.m and VesperHorizonControls.m as the app has them, with Horizon's input
+// functions recorded instead of sent. run.sh builds it and runs it twice over:
+//   VCE_STATE=test   checks: the default layout, the file (saving, reading, broken ones), the keys,
+//                    the editor (dragging, snapping, the bin, adding, reset) and the controls in
+//                    play (a custom key button, a sprint toggle, no hotbar, the editor from a menu)
+//                    with touches made up in code; prints PASS or FAIL lines, exits 1 on a failure
+//   VCE_STATE=<a state>  the screen in that state, for a screenshot (see Show below)
+#import <UIKit/UIKit.h>
+#import <objc/message.h>
+#import "VesperControlsLayout.h"
+#import "VesperControlsEditor.h"
+#import "VesperHorizonControls.h"
+#import "VesperHorizonMods.h"
+
+#pragma mark - Horizon, recorded
+
+static NSMutableArray<NSString *> *gSent;
+static BOOL gCaptured = YES;
+static void Sent(NSString *s) { if (!gSent) gSent = [NSMutableArray array]; [gSent addObject:s]; }
+
+void vesper_horizon_key(unsigned key, bool pressed) { Sent([NSString stringWithFormat:@"key %u %d", key, pressed]); }
+void vesper_horizon_mouse_button(unsigned button, bool pressed) { Sent([NSString stringWithFormat:@"mouse %u %d", button, pressed]); }
+void vesper_horizon_look(double dx, double dy) { Sent(@"look"); }
+void vesper_horizon_pointer(double x, double y) { Sent(@"pointer"); }
+void vesper_horizon_scroll(float lines) { Sent(@"scroll"); }
+bool vesper_horizon_captured(void) { return gCaptured; }
+uint8_t vesper_horizon_target(void) { return 0; }
+bool vesper_horizon_text_focused(void) { return false; }
+bool vesper_horizon_text_area(double *out) { return false; }
+
+NSString *VesperHorizonGameDir(void) {
+    NSString *dir = [NSTemporaryDirectory() stringByAppendingPathComponent:@"game"];
+    [NSFileManager.defaultManager createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
+    return dir;
+}
+NSString *VesperHorizonProfileId(void) { return @"default"; }
+
+@implementation VesperHorizonMods
++ (BOOL)isOn:(NSString *)projectId { return NO; }
+@end
+
+#pragma mark - touches made up in code
+
+@interface FakeTouch : UITouch
+@property(nonatomic) CGPoint at;
+@property(nonatomic) NSTimeInterval when;
+@end
+@implementation FakeTouch
+- (CGPoint)locationInView:(UIView *)view { return _at; }
+- (CGPoint)previousLocationInView:(UIView *)view { return _at; }
+- (NSTimeInterval)timestamp { return _when; }
+@end
+
+static FakeTouch *Down(UIView *v, CGPoint p) {
+    FakeTouch *t = [FakeTouch new];
+    t.at = p;
+    t.when = CACurrentMediaTime();
+    [v touchesBegan:[NSSet setWithObject:t] withEvent:nil];
+    return t;
+}
+static void Move(UIView *v, FakeTouch *t, CGPoint p) { t.at = p; [v touchesMoved:[NSSet setWithObject:t] withEvent:nil]; }
+static void Up(UIView *v, FakeTouch *t) { t.when = CACurrentMediaTime(); [v touchesEnded:[NSSet setWithObject:t] withEvent:nil]; }
+static void Drag(UIView *v, CGPoint from, CGPoint to) {
+    FakeTouch *t = Down(v, from);
+    for (int i = 1; i <= 10; i++) Move(v, t, CGPointMake(from.x + (to.x - from.x) * i / 10, from.y + (to.y - from.y) * i / 10));
+    Up(v, t);
+}
+static void Spin(NSTimeInterval s) { [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:s]]; }
+
+#pragma mark - checks
+
+static int gFailed;
+static void Check(BOOL ok, NSString *what) {
+    printf("%s %s\n", ok ? "PASS" : "FAIL", what.UTF8String);
+    fflush(stdout);
+    if (!ok) gFailed++;
+}
+
+static VesperControl *Find(NSArray<VesperControl *> *list, NSString *kind) {
+    for (VesperControl *c in list) if ([c.kind isEqualToString:kind]) return c;
+    return nil;
+}
+
+// The editor's private parts, reached for the checks.
+@interface VesperControlsEditor (Peek)
+@property(nonatomic) NSMutableArray<VesperControl *> *controls;
+@property(nonatomic, copy) NSString *selected;
+@property(nonatomic) BOOL isDefault;
+@property(nonatomic) UIView *canvas, *toolbar, *lineX, *inspector, *sheet;
+@property(nonatomic) UIControl *trash;
+- (void)showPalette;
+- (void)showKeys;
+- (void)add:(NSString *)kind;
+- (void)reset;
+- (void)close:(BOOL)save;
+- (void)select:(NSString *)ident;
+@end
+
+static void RunChecks(UIView *host) {
+    NSString *path = VesperControlsLayoutPath();
+    [NSFileManager.defaultManager removeItemAtPath:path error:nil];
+    CGSize screen = host.bounds.size;
+    UIEdgeInsets safe = host.safeAreaInsets;
+    printf("screen %.0f x %.0f, safe %.0f %.0f %.0f %.0f\n", screen.width, screen.height, safe.top, safe.left, safe.bottom, safe.right);
+
+    // The default layout: the controls as before the editor.
+    NSArray<VesperControl *> *def = VesperControlsDefault(screen, safe, 3);
+    NSMutableArray *kinds = [NSMutableArray array];
+    for (VesperControl *c in def) [kinds addObject:c.kind];
+    Check([kinds isEqual:(@[@"joystick", @"jump", @"sneak", @"perspective", @"chat", @"pause", @"inventory", @"hotbar"])],
+          [NSString stringWithFormat:@"default layout has today's controls: %@", [kinds componentsJoinedByString:@","]]);
+    Check(Find(def, @"sneak").toggle && !Find(def, @"jump").toggle, @"default sneak toggles, jump holds");
+    Check(Find(def, @"joystick").x < 0.3 && Find(def, @"joystick").y > 0.5, @"joystick bottom left");
+    Check(Find(def, @"jump").x > 0.8 && Find(def, @"sneak").y > Find(def, @"jump").y, @"jump above sneak, bottom right");
+    Check(fabs(Find(def, @"chat").x - 0.5) < 0.001 && Find(def, @"chat").y < 0.2, @"chat top middle");
+    CGRect bar = VesperControlsHotbarRect(screen, 3);
+    Check(Find(def, @"inventory").x * screen.width > CGRectGetMaxX(bar), @"inventory just right of the hotbar");
+
+    // No file, a broken one, one with odd values.
+    Check(VesperControlsLoad() == nil, @"no file: no saved layout");
+    [NSFileManager.defaultManager createDirectoryAtPath:path.stringByDeletingLastPathComponent withIntermediateDirectories:YES attributes:nil error:nil];
+    [@"{not json" writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:nil];
+    Check(VesperControlsLoad() == nil, @"broken file: the default");
+    [@"{\"version\":1,\"controls\":\"no\"}" writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:nil];
+    Check(VesperControlsLoad() == nil, @"wrong shape: the default");
+    NSString *odd = @"{\"version\":1,\"controls\":[{\"id\":\"a\",\"kind\":\"jump\",\"x\":2,\"y\":-1,\"size\":9,\"opacity\":0},"
+                     "{\"id\":\"a\",\"kind\":\"key\",\"x\":0.5,\"y\":0.5,\"key\":\"KeyG\",\"label\":\"GLIDE123\"},"
+                     "{\"kind\":\"rocket\",\"x\":0.1,\"y\":0.1},{\"kind\":\"joystick\",\"x\":0.2,\"y\":0.8},{\"kind\":\"joystick\",\"x\":0.3,\"y\":0.8},"
+                     "{\"kind\":\"key\",\"x\":0.4,\"y\":0.4,\"key\":\"NoSuchKey\"},{\"kind\":\"jump\",\"x\":0.6,\"y\":0.6,\"toggle\":true}]}";
+    [odd writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:nil];
+    NSArray<VesperControl *> *read = VesperControlsLoad();
+    Check(read.count == 5, [NSString stringWithFormat:@"odd file: unknown kind and second joystick left out (%lu read)", (unsigned long)read.count]);
+    VesperControl *j = read.firstObject;
+    Check(j.x == 1 && j.y == 0 && j.size == 2.5 && j.opacity == 0.1, @"odd file: values kept in range");
+    Check(![read[1].ident isEqualToString:@"a"], @"odd file: a repeated id gets a new one");
+    Check([read[1].key isEqualToString:@"KeyG"] && [read[1].label isEqualToString:@"GLIDE1"], @"key button: key kept, label cut to 6");
+    Check([read[3].key isEqualToString:@"KeyF"], @"key button with an unknown key: F");
+    Check(!read[4].toggle, @"jump can't toggle");
+
+    // Saving and reading back: the same layout, in the shared format.
+    VesperControl *k = [VesperControl kind:@"key" x:0.25 y:0.75];
+    k.key = @"F3"; k.label = @"dbg"; k.size = 1.35; k.opacity = 0.6;
+    VesperControl *sp = [VesperControl kind:@"sprint" x:0.9 y:0.4];
+    sp.toggle = YES;
+    VesperControlsSave(@[k, sp]);
+    NSDictionary *json = [NSJSONSerialization JSONObjectWithData:[NSData dataWithContentsOfFile:path] options:0 error:nil];
+    Check([json[@"version"] isEqual:@1] && [json[@"controls"] count] == 2, @"saved file: version 1, two controls");
+    NSDictionary *first = json[@"controls"][0];
+    Check([first[@"kind"] isEqual:@"key"] && [first[@"key"] isEqual:@"F3"] && [first[@"label"] isEqual:@"dbg"]
+          && [first[@"x"] doubleValue] == 0.25 && [first[@"size"] doubleValue] == 1.35 && [first[@"opacity"] doubleValue] == 0.6
+          && [first[@"toggle"] isEqual:@NO] && [first[@"id"] length] > 0, @"saved file: every field of a key button");
+    Check(json[@"controls"][1][@"key"] == nil && [json[@"controls"][1][@"toggle"] isEqual:@YES], @"saved file: no key on other kinds, toggle kept");
+    NSArray<VesperControl *> *back = VesperControlsLoad();
+    Check(back.count == 2 && [back[0].ident isEqualToString:k.ident] && back[1].toggle, @"saved file reads back the same");
+    VesperControlsSave(nil);
+    Check(![NSFileManager.defaultManager fileExistsAtPath:path], @"saving none deletes the file");
+
+    // The keys.
+    BOOL keysOk = YES;
+    for (NSString *key in VesperControlKeyNames()) if (VesperControlKeyIndex(key) < 0 || [VesperControlKeyShort(key) isEqualToString:@"?"]) keysOk = NO;
+    Check(keysOk && VesperControlKeyNames().count >= 70, [NSString stringWithFormat:@"%lu keys to pick, all known", (unsigned long)VesperControlKeyNames().count]);
+    Check(VesperControlKeyIndex(@"KeyW") == 0 && VesperControlKeyIndex(@"KeyC") == 26 && VesperControlKeyIndex(@"CapsLock") == 77, @"key table in lib.rs order");
+    NSDictionary *actions = @{@"jump": @"key:4", @"sneak": @"key:5", @"sprint": @"key:6", @"inventory": @"key:7", @"drop": @"key:8",
+                              @"pause": @"key:9", @"chat": @"key:20", @"perspective": @"key:21", @"playerlist": @"key:24",
+                              @"swap": [NSString stringWithFormat:@"key:%ld", (long)VesperControlKeyIndex(@"KeyF")], @"attack": @"mouse:0", @"use": @"mouse:1"};
+    BOOL actOk = YES;
+    for (NSString *kind in actions) if (![VesperControlAction([VesperControl kind:kind x:0 y:0]) isEqualToString:actions[kind]]) actOk = NO;
+    Check(actOk, @"each button presses its key");
+
+    // The editor: drag, snap, bin, add, reset, save.
+    VesperControlsEditor *ed = [[VesperControlsEditor alloc] initWithFrame:host.bounds overGame:NO];
+    __block BOOL closed = NO;
+    ed.onClose = ^{ closed = YES; };
+    [host addSubview:ed];
+    [ed layoutIfNeeded];
+    Check(ed.isDefault && ed.controls.count == 8, @"editor starts from the default layout");
+    VesperControl *jump = Find(ed.controls, @"jump");
+    CGPoint from = CGPointMake(jump.x * screen.width, jump.y * screen.height);
+    Drag(ed, from, CGPointMake(screen.width / 2 + 5, screen.height * 0.3));
+    Check(jump.x == 0.5, [NSString stringWithFormat:@"drag near the middle snaps to it (x %.3f)", jump.x]);
+    Check(fabs(jump.y - 0.3) < 0.01 && !ed.isDefault, @"dragged control follows the finger");
+    Drag(ed, CGPointMake(screen.width / 2, screen.height * 0.3), CGPointMake(-200, -200));
+    Check(jump.x * screen.width >= 31 && jump.y * screen.height >= 31, @"a control stays on the screen");
+    Check([ed.selected isEqualToString:jump.ident] && ed.inspector != nil, @"a dragged control is selected, its settings show");
+    FakeTouch *t = Down(ed, CGPointMake(screen.width * 0.5, screen.height * 0.82));
+    Up(ed, t);
+    Check(ed.selected == nil && ed.inspector == nil, @"a tap on nothing drops the selection");
+    VesperControl *chat = Find(ed.controls, @"chat");
+    CGPoint chatAt = CGPointMake(chat.x * screen.width, chat.y * screen.height);
+    t = Down(ed, chatAt);
+    for (int i = 1; i <= 10; i++) Move(ed, t, CGPointMake(chatAt.x, chatAt.y + i * 10));
+    Check(!ed.trash.hidden && ed.toolbar.hidden, @"while dragging: the bin shows, the toolbar hides");
+    Move(ed, t, CGPointMake(CGRectGetMidX(ed.trash.frame), CGRectGetMidY(ed.trash.frame)));
+    Check(ed.trash.highlighted, @"over the bin: it lights");
+    Up(ed, t);
+    Check(Find(ed.controls, @"chat") == nil && ed.controls.count == 7, @"dropped on the bin: removed");
+    [ed showPalette];
+    Check(ed.sheet != nil, @"Add opens the palette");
+    [ed add:@"key"];
+    VesperControl *added = ed.controls.lastObject;
+    Check([added.kind isEqualToString:@"key"] && [ed.selected isEqualToString:added.ident] && ed.sheet != nil, @"adding a key button opens the key picker");
+    [ed add:@"attack"];
+    [ed add:@"sprint"];
+    Check(ed.controls.count == 10, @"added three");
+    [ed close:YES];
+    Spin(0.4);
+    Check(closed && ed.superview == nil, @"Done closes the editor");
+    NSArray<VesperControl *> *saved = VesperControlsLoad();
+    Check(saved.count == 10 && Find(saved, @"chat") == nil && Find(saved, @"attack") != nil, @"Done saved the layout");
+
+    VesperControlsEditor *ed2 = [[VesperControlsEditor alloc] initWithFrame:host.bounds overGame:NO];
+    [host addSubview:ed2];
+    [ed2 layoutIfNeeded];
+    Check(!ed2.isDefault && ed2.controls.count == 10, @"editor opens the saved layout");
+    [ed2 reset];
+    Check(ed2.isDefault && ed2.controls.count == 8, @"Reset: the default layout");
+    [ed2 close:NO];
+    Spin(0.4);
+    Check(VesperControlsLoad().count == 10, @"Cancel leaves the saved layout");
+    ed2 = [[VesperControlsEditor alloc] initWithFrame:host.bounds overGame:NO];
+    [host addSubview:ed2];
+    [ed2 layoutIfNeeded];
+    [ed2 reset];
+    [ed2 close:YES];
+    Spin(0.4);
+    Check(![NSFileManager.defaultManager fileExistsAtPath:path], @"Reset then Done: back to no file (the default)");
+
+    // The controls in play, from a saved layout.
+    VesperControl *g = [VesperControl kind:@"key" x:0.2 y:0.3];
+    g.key = @"KeyG";
+    VesperControl *run = [VesperControl kind:@"sprint" x:0.8 y:0.3];
+    run.toggle = YES;
+    VesperControl *stick = [VesperControl kind:@"joystick" x:0.2 y:0.7];
+    VesperControlsSave(@[g, run, stick]); // no hotbar
+    UIView *game = [[UIView alloc] initWithFrame:host.bounds];
+    [host addSubview:game];
+    VesperHorizonControls *controls = [[VesperHorizonControls alloc] initWithFrame:game.bounds];
+    [game addSubview:controls];
+    [controls layoutIfNeeded];
+    [gSent removeAllObjects];
+    t = Down(controls, CGPointMake(0.2 * screen.width, 0.3 * screen.height));
+    Up(controls, t);
+    NSString *gIndex = [NSString stringWithFormat:@"%ld", (long)VesperControlKeyIndex(@"KeyG")];
+    Check([gSent isEqual:(@[[NSString stringWithFormat:@"key %@ 1", gIndex], [NSString stringWithFormat:@"key %@ 0", gIndex]])],
+          [NSString stringWithFormat:@"key button presses G: %@", [gSent componentsJoinedByString:@", "]]);
+    [gSent removeAllObjects];
+    t = Down(controls, CGPointMake(0.8 * screen.width, 0.3 * screen.height));
+    Up(controls, t);
+    Check([gSent isEqual:@[@"key 6 1"]], [NSString stringWithFormat:@"sprint toggle: down and stays (%@)", [gSent componentsJoinedByString:@", "]]);
+    [gSent removeAllObjects];
+    t = Down(controls, CGPointMake(0.2 * screen.width, 0.7 * screen.height - 30));
+    Up(controls, t);
+    Check([gSent containsObject:@"key 0 1"] && ![gSent containsObject:@"key 6 0"], @"joystick up: W, and the toggled sprint stays down");
+    [gSent removeAllObjects];
+    CGRect hb = VesperControlsHotbarRect(screen, controls.window.screen.scale);
+    t = Down(controls, CGPointMake(CGRectGetMidX(hb), CGRectGetMidY(hb)));
+    Up(controls, t);
+    Check(![gSent containsObject:@"key 14 1"], @"no hotbar in the layout: a tap there picks no slot");
+    gCaptured = NO; // a menu
+    Spin(0.5);
+    [controls layoutIfNeeded];
+    UIView *edit = nil;
+    for (UIView *v in controls.subviews) if ([v.accessibilityLabel isEqualToString:@"Edit controls"]) edit = v;
+    Check(edit && !edit.hidden, @"in a menu: the edit button shows");
+    t = Down(controls, CGPointMake(CGRectGetMidX(edit.frame), CGRectGetMidY(edit.frame)));
+    Up(controls, t);
+    VesperControlsEditor *inGame = nil;
+    for (UIView *v in game.subviews) if ([v isKindOfClass:VesperControlsEditor.class]) inGame = (VesperControlsEditor *)v;
+    Check(inGame != nil && controls.hidden, @"the edit button opens the editor over the game");
+    [inGame close:NO];
+    Spin(0.4);
+    Check(!controls.hidden, @"closing it brings the controls back");
+    [game removeFromSuperview];
+    VesperControlsSave(nil);
+
+    printf("%s: %d failed\n", gFailed ? "FAILED" : "ALL PASSED", gFailed);
+    fflush(stdout);
+    exit(gFailed ? 1 : 0);
+}
+
+#pragma mark - states to see
+
+// A stand-in for the game behind the controls: sky, ground, the hotbar.
+static UIView *FakeGame(CGRect frame) {
+    UIView *game = [[UIView alloc] initWithFrame:frame];
+    game.backgroundColor = [UIColor colorWithRed:0.47 green:0.65 blue:0.95 alpha:1];
+    UIView *ground = [[UIView alloc] initWithFrame:CGRectMake(0, frame.size.height * 0.62, frame.size.width, frame.size.height * 0.38)];
+    ground.backgroundColor = [UIColor colorWithRed:0.38 green:0.55 blue:0.25 alpha:1];
+    [game addSubview:ground];
+    UIView *bar = [[UIView alloc] initWithFrame:VesperControlsHotbarRect(frame.size, UIScreen.mainScreen.scale)];
+    bar.layer.contents = (__bridge id)VesperHotbarArt();
+    bar.layer.magnificationFilter = kCAFilterNearest;
+    [game addSubview:bar];
+    return game;
+}
+
+static NSArray<VesperControl *> *SampleLayout(void) {
+    NSMutableArray *a = [NSMutableArray array];
+    VesperControl *c;
+    [a addObject:[VesperControl kind:@"joystick" x:0.14 y:0.66]];
+    [a addObject:[VesperControl kind:@"jump" x:0.92 y:0.62]];
+    c = [VesperControl kind:@"sneak" x:0.92 y:0.84]; [a addObject:c];
+    c = [VesperControl kind:@"attack" x:0.80 y:0.50]; c.size = 0.9; [a addObject:c];
+    c = [VesperControl kind:@"use" x:0.80 y:0.74]; c.size = 0.9; [a addObject:c];
+    c = [VesperControl kind:@"sprint" x:0.30 y:0.80]; c.size = 0.75; c.opacity = 0.7; [a addObject:c];
+    c = [VesperControl kind:@"key" x:0.06 y:0.30]; c.key = @"KeyG"; c.label = @"glide"; [a addObject:c];
+    c = [VesperControl kind:@"key" x:0.06 y:0.45]; c.key = @"F3"; [a addObject:c];
+    [a addObject:[VesperControl kind:@"perspective" x:0.44 y:0.07]];
+    [a addObject:[VesperControl kind:@"chat" x:0.5 y:0.07]];
+    [a addObject:[VesperControl kind:@"pause" x:0.56 y:0.07]];
+    [a addObject:[VesperControl kind:@"playerlist" x:0.94 y:0.07]];
+    c = [VesperControl kind:@"swap" x:0.70 y:0.86]; c.size = 0.8; [a addObject:c];
+    c = [VesperControl kind:@"drop" x:0.62 y:0.86]; c.size = 0.8; [a addObject:c];
+    VesperControl *hot = [VesperControl kind:@"hotbar" x:0.5 y:0.95];
+    [a addObject:hot];
+    c = [VesperControl kind:@"inventory" x:0.73 y:0.95]; [a addObject:c];
+    return a;
+}
+
+static void Show(UIView *host, NSString *state) {
+    NSString *path = VesperControlsLayoutPath();
+    [NSFileManager.defaultManager removeItemAtPath:path error:nil];
+    if ([state hasPrefix:@"custom"] || [state hasPrefix:@"play-custom"]) VesperControlsSave(SampleLayout());
+    if ([state hasPrefix:@"play"]) {
+        UIView *game = FakeGame(host.bounds);
+        [host addSubview:game];
+        gCaptured = ![state hasSuffix:@"menu"];
+        VesperHorizonControls *controls = [[VesperHorizonControls alloc] initWithFrame:game.bounds];
+        [game addSubview:controls];
+        if ([state isEqualToString:@"play-menu-editor"]) {
+            [controls layoutIfNeeded];
+            for (UIView *v in controls.subviews) {
+                if (![v.accessibilityLabel isEqualToString:@"Edit controls"]) continue;
+                FakeTouch *t = Down(controls, CGPointMake(CGRectGetMidX(v.frame), CGRectGetMidY(v.frame)));
+                Up(controls, t);
+            }
+        }
+        return;
+    }
+    VesperControlsEditor *ed = [[VesperControlsEditor alloc] initWithFrame:host.bounds overGame:NO];
+    [host addSubview:ed];
+    [ed layoutIfNeeded];
+    CGSize s = host.bounds.size;
+    if ([state hasSuffix:@"-selected"]) {
+        for (VesperControl *c in ed.controls) if ([c.kind isEqualToString:[state hasPrefix:@"custom"] ? @"key" : @"sneak"]) { [ed select:c.ident]; break; }
+    } else if ([state hasSuffix:@"-palette"]) {
+        [ed showPalette];
+    } else if ([state hasSuffix:@"-keys"]) {
+        for (VesperControl *c in ed.controls) if ([c.kind isEqualToString:@"key"]) { [ed select:c.ident]; break; }
+        [ed showKeys];
+    } else if ([state hasSuffix:@"-drag"]) {
+        // Mid-drag: the jump button pulled near the middle, snapped, the bin showing.
+        VesperControl *jump = nil;
+        for (VesperControl *c in ed.controls) if ([c.kind isEqualToString:@"jump"]) jump = c;
+        CGPoint from = CGPointMake(jump.x * s.width, jump.y * s.height);
+        FakeTouch *t = Down(ed, from);
+        for (int i = 1; i <= 10; i++) Move(ed, t, CGPointMake(from.x + (s.width / 2 + 4 - from.x) * i / 10, from.y + (s.height * 0.45 - from.y) * i / 10));
+    }
+}
+
+#pragma mark - the app
+
+@interface SimDelegate : UIResponder <UIApplicationDelegate>
+@property(nonatomic) UIWindow *window;
+@end
+
+@interface SimRoot : UIViewController
+@end
+@implementation SimRoot
+- (UIInterfaceOrientationMask)supportedInterfaceOrientations { return UIInterfaceOrientationMaskLandscape; }
+- (BOOL)prefersStatusBarHidden { return YES; }
+@end
+
+@implementation SimDelegate
+- (BOOL)application:(UIApplication *)app didFinishLaunchingWithOptions:(NSDictionary *)options {
+    _window = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
+    _window.rootViewController = [SimRoot new];
+    _window.backgroundColor = UIColor.blackColor;
+    [_window makeKeyAndVisible];
+    NSString *state = NSProcessInfo.processInfo.environment[@"VCE_STATE"] ?: @"test";
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        UIView *root = self.window.rootViewController.view;
+        printf("window %.0f x %.0f\n", root.bounds.size.width, root.bounds.size.height);
+        if ([state isEqualToString:@"test"]) RunChecks(root);
+        else Show(root, state);
+    });
+    return YES;
+}
+@end
+
+int main(int argc, char *argv[]) {
+    @autoreleasepool {
+        return UIApplicationMain(argc, argv, nil, NSStringFromClass(SimDelegate.class));
+    }
+}

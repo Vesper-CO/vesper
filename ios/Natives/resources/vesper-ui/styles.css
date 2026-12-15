@@ -116,6 +116,7 @@ select option { background: #1a1736; }
 .hz-size span { white-space: nowrap; }
 .hz-size input { flex: 1; min-width: 0; accent-color: var(--accent); }
 .hz-size b { color: var(--text); min-width: 42px; text-align: right; font-variant-numeric: tabular-nums; }
+.hz-ctl { margin-top: 10px; }
 .hz-prof b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .btn.sm { padding: 7px 12px; font-size: 13px; border-radius: 10px; }
 .btn.wide, .btn.grow { flex: 1; width: 100%; }

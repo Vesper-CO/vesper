@@ -1,4 +1,5 @@
 #import "VesperHorizonControls.h"
+#import "VesperControlsEditor.h"
 #import "VesperHorizonProfiles.h"
 #import "VesperHorizonMods.h"
 
@@ -24,134 +25,23 @@ enum { VHLeft = 0, VHRight = 1 };
 
 typedef NS_ENUM(NSInteger, VHRole) { VHRoleNone, VHRoleStick, VHRoleLook, VHRoleButton, VHRolePoint, VHRoleScroll, VHRoleHotbar, VHRolePinch };
 
-// Sizes at the default control size (1.0), in points; the Controls size setting scales them.
-static const CGFloat kStickRadius = 62, kKnob = 54, kAction = 64, kTop = 32, kLookScale = 2.2, kTapMove = 12;
+// Sizes at the default control size (1.0), in points; the Controls size setting and each control's
+// own size in the layout (VesperControlsLayout) scale them.
+static const CGFloat kStickRadius = 62, kKnob = 54, kTop = 32, kLookScale = 2.2, kTapMove = 12;
 static const NSTimeInterval kHold = 0.32, kTap = 0.28, kDropHold = 0.45, kDropRepeat = 0.22;
-
-static NSString *const kSizeKey = @"VesperControlsSize";
-
-double VesperHorizonControlsSize(void) {
-    double v = [NSUserDefaults.standardUserDefaults doubleForKey:kSizeKey];
-    return v >= 0.6 && v <= 1.6 ? v : 1.0;
-}
-
-void VesperHorizonSetControlsSize(double size) {
-    [NSUserDefaults.standardUserDefaults setDouble:MIN(1.6, MAX(0.6, size)) forKey:kSizeKey];
-}
-
-// The buttons' glyphs: 10 x 10 pixel art, '#' drawn. Pixel art like phone Minecraft's buttons,
-// scaled up without smoothing.
-static NSDictionary<NSString *, NSArray<NSString *> *> *Glyphs(void) {
-    static NSDictionary *glyphs;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        glyphs = @{
-            @"jump": @[@"....##....", @"...####...", @"..######..", @".########.", @"....##....",
-                       @"....##....", @"....##....", @"..........", @"##########", @"##########"],
-            @"sneak": @[@"##########", @"##########", @"..........", @"....##....", @"....##....",
-                        @"....##....", @".########.", @"..######..", @"...####...", @"....##...."],
-            @"view": @[@"..........", @"...####...", @"..#....#..", @".#..##..#.", @"#..####..#",
-                       @"#..####..#", @".#..##..#.", @"..#....#..", @"...####...", @".........."],
-            @"chat": @[@"##########", @"#........#", @"#.######.#", @"#........#", @"#.####...#",
-                       @"#........#", @"##########", @"..###.....", @"..##......", @"..#......."],
-            @"menu": @[@"..........", @"##########", @"##########", @"..........", @"##########",
-                       @"##########", @"..........", @"##########", @"##########", @".........."],
-            @"back": @[@"......##..", @".....##...", @"....##....", @"...##.....", @"..##......",
-                       @"..##......", @"...##.....", @"....##....", @".....##...", @"......##.."],
-            @"more": @[@"..........", @"..........", @"..........", @"..........", @"##..##..##",
-                       @"##..##..##", @"..........", @"..........", @"..........", @".........."],
-        };
-    });
-    return glyphs;
-}
-
-// A 16 x 16 pixel button: a dark outline, a light bevel above and left, a shadow below and right
-// (the other way round while pressed), a translucent grey face and the glyph in the middle.
-static CGImageRef ButtonArt(NSString *glyph, BOOL lit) {
-    static NSMutableDictionary *cache;
-    if (!cache) cache = [NSMutableDictionary dictionary];
-    NSString *key = [NSString stringWithFormat:@"%@/%d", glyph, lit];
-    UIImage *done = cache[key];
-    if (done) return done.CGImage;
-    UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat preferredFormat];
-    format.scale = 1;
-    format.opaque = NO;
-    UIGraphicsImageRenderer *r = [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(16, 16) format:format];
-    UIImage *image = [r imageWithActions:^(UIGraphicsImageRendererContext *ctx) {
-        void (^px)(UIColor *, int, int, int, int) = ^(UIColor *c, int x, int y, int w, int h) {
-            [c setFill];
-            UIRectFill(CGRectMake(x, y, w, h));
-        };
-        px([UIColor colorWithWhite:lit ? 0.93 : 0.72 alpha:lit ? 0.80 : 0.46], 1, 1, 14, 14); // face
-        UIColor *light = [UIColor colorWithWhite:1 alpha:lit ? 0.25 : 0.55], *dark = [UIColor colorWithWhite:0 alpha:lit ? 0.35 : 0.28];
-        px(lit ? dark : light, 1, 1, 14, 1); px(lit ? dark : light, 1, 2, 1, 13);   // top, left
-        px(lit ? light : dark, 1, 14, 14, 1); px(lit ? light : dark, 14, 1, 1, 13); // bottom, right
-        UIColor *edge = [UIColor colorWithWhite:0 alpha:0.62];                      // outline
-        px(edge, 1, 0, 14, 1); px(edge, 1, 15, 14, 1); px(edge, 0, 1, 1, 14); px(edge, 15, 1, 1, 14);
-        UIColor *ink = [UIColor colorWithWhite:0.13 alpha:0.92];
-        NSArray<NSString *> *rows = Glyphs()[glyph];
-        for (int y = 0; y < (int)rows.count; y++) {
-            NSString *row = rows[y];
-            for (int x = 0; x < (int)row.length; x++) {
-                if ([row characterAtIndex:x] == '#') px(ink, 3 + x, 3 + y + (lit ? 1 : 0), 1, 1); // pressed: sinks a pixel
-            }
-        }
-    }];
-    cache[key] = image;
-    return image.CGImage;
-}
-
-// The joystick in the same pixel art as the buttons: squares with cut corners, the base 22 pixels
-// across (o outline, r light rim above and left, d shadow below and right, m see-through middle)
-// and the knob 10 (h light edge, f face, s shadow), so their pixels are the same size.
-static CGImageRef StickArt(BOOL knob) {
-    static UIImage *images[2];
-    if (images[knob]) return images[knob].CGImage;
-    NSArray<NSString *> *rows = knob ? @[
-        @".oooooooo.", @"ohhhhhhhso", @"ohffffffso", @"ohffffffso", @"ohffffffso",
-        @"ohffffffso", @"ohffffffso", @"ohffffffso", @"osssssssso", @".oooooooo.",
-    ] : @[
-        @".oooooooooooooooooooo.", @"orrrrrrrrrrrrrrrrrrrro", @"ormmmmmmmmmmmmmmmmmmdo",
-        @"ormmmmmmmmmmmmmmmmmmdo", @"ormmmmmmmmmmmmmmmmmmdo", @"ormmmmmmmmmmmmmmmmmmdo",
-        @"ormmmmmmmmmmmmmmmmmmdo", @"ormmmmmmmmmmmmmmmmmmdo", @"ormmmmmmmmmmmmmmmmmmdo",
-        @"ormmmmmmmmmmmmmmmmmmdo", @"ormmmmmmmmmmmmmmmmmmdo", @"ormmmmmmmmmmmmmmmmmmdo",
-        @"ormmmmmmmmmmmmmmmmmmdo", @"ormmmmmmmmmmmmmmmmmmdo", @"ormmmmmmmmmmmmmmmmmmdo",
-        @"ormmmmmmmmmmmmmmmmmmdo", @"ormmmmmmmmmmmmmmmmmmdo", @"ormmmmmmmmmmmmmmmmmmdo",
-        @"ormmmmmmmmmmmmmmmmmmdo", @"ormmmmmmmmmmmmmmmmmmdo", @"ordddddddddddddddddddo",
-        @".oooooooooooooooooooo.",
-    ];
-    NSDictionary<NSString *, UIColor *> *colors = @{
-        @"o": [UIColor colorWithWhite:0 alpha:0.62], @"r": [UIColor colorWithWhite:0.85 alpha:0.42],
-        @"d": [UIColor colorWithWhite:0 alpha:0.30],
-        @"m": [UIColor colorWithWhite:0.08 alpha:0.26], @"h": [UIColor colorWithWhite:1 alpha:0.62],
-        @"f": [UIColor colorWithWhite:0.75 alpha:0.66], @"s": [UIColor colorWithWhite:0.25 alpha:0.6],
-    };
-    int n = (int)rows.count;
-    UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat preferredFormat];
-    format.scale = 1;
-    format.opaque = NO;
-    UIGraphicsImageRenderer *r = [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(n, n) format:format];
-    images[knob] = [r imageWithActions:^(UIGraphicsImageRendererContext *ctx) {
-        for (int y = 0; y < n; y++) {
-            for (int x = 0; x < n; x++) {
-                UIColor *c = colors[[rows[y] substringWithRange:NSMakeRange(x, 1)]];
-                if (!c) continue;
-                [c setFill];
-                UIRectFill(CGRectMake(x, y, 1, 1));
-            }
-        }
-    }];
-    return images[knob].CGImage;
-}
 
 // A touch button in phone Minecraft's style: pixel art, square, bevelled, a dark glyph.
 @interface VHButton : UIView
 @property(nonatomic) NSString *name;   // which control
-@property(nonatomic) NSString *symbol; // its glyph (Glyphs above)
-@property(nonatomic) NSString *action; // "key:<n>", "mouse:<n>", "scroll:<±1>"
-@property(nonatomic) BOOL menu;   // also shown while a menu is open
-@property(nonatomic) BOOL toggle; // sneak: stays down until tapped again
+@property(nonatomic) NSString *symbol; // its glyph (VesperControlArt), or nil to show text
+@property(nonatomic) NSString *text;   // a key button's label
+@property(nonatomic) NSString *action; // "key:<n>", "mouse:<n>", "edit"
+@property(nonatomic) BOOL menu;   // shown while a menu is open, and only then
+@property(nonatomic) BOOL toggle; // stays down until tapped again
 @property(nonatomic) BOOL on, lit;
+@property(nonatomic) CGPoint spot; // its centre as a fraction of the screen (from the layout)
+@property(nonatomic) CGFloat side; // its side at size 1, before the size setting
+@property(nonatomic) CGFloat scale; // its size in the layout
 - (void)paint;
 @end
 
@@ -161,6 +51,7 @@ static CGImageRef StickArt(BOOL knob) {
     if (!(self = [super initWithFrame:CGRectMake(0, 0, 48, 48)])) return nil;
     _name = name;
     _symbol = symbol;
+    _scale = 1;
     self.userInteractionEnabled = NO;
     self.isAccessibilityElement = YES;
     self.accessibilityLabel = name;
@@ -185,7 +76,7 @@ static CGImageRef StickArt(BOOL knob) {
 - (void)paint {
     [CATransaction begin];
     [CATransaction setDisableActions:YES]; // a press shows at once
-    self.layer.contents = (__bridge id)ButtonArt(_symbol, _lit || _on);
+    self.layer.contents = (__bridge id)VesperControlArt(_symbol, _text, _lit || _on);
     [CATransaction commit];
 }
 
@@ -206,9 +97,17 @@ static CGImageRef StickArt(BOOL knob) {
 @interface VesperHorizonControls ()
 @property(nonatomic) NSMapTable<UITouch *, VHTouch *> *touches;
 @property(nonatomic) NSMutableArray<VHButton *> *buttons;
+@property(nonatomic) VHButton *back, *edit; // in a menu: back (Esc) and the layout editor, top left
 @property(nonatomic) UIView *stickBase, *stickKnob;
+@property(nonatomic) CGPoint stickSpot; // the joystick's centre as a fraction of the screen
+@property(nonatomic) CGFloat stickScale; // its size in the layout
+@property(nonatomic) BOOL hotbar; // the layout has the hotbar: a tap on it picks a slot
+@property(nonatomic) BOOL defaultLayout; // no saved layout: placed as before the editor, each layout pass
+@property(nonatomic) NSTimeInterval stamp; // the layout file's time when it was read
+@property(nonatomic) CFAbsoluteTime stampChecked;
+@property(nonatomic) CGRect lastHotbar;
 @property(nonatomic) NSMutableSet<NSNumber *> *stickKeys;
-@property(nonatomic) BOOL captured;
+@property(nonatomic) BOOL captured, editing;
 @property(nonatomic) NSTimer *modeTimer;
 @property(nonatomic) CGFloat size; // the Controls size setting (iPads a little larger)
 // Pinch to zoom (Vesper Zoom): the fingers' spread when the pinch began, and the zoom steps sent since.
@@ -263,30 +162,31 @@ static const CGFloat kPinchStep = 1.25;
     _touches = [NSMapTable strongToStrongObjectsMapTable];
     _buttons = [NSMutableArray array];
     _stickKeys = [NSMutableSet set];
-    _size = VesperHorizonControlsSize() * (UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad ? 1.2 : 1.0);
 
     // The joystick: a pixel ring and its knob.
-    CGFloat r = kStickRadius * _size, k = kKnob * _size;
-    _stickBase = [[UIView alloc] initWithFrame:CGRectMake(0, 0, r * 2, r * 2)];
-    _stickBase.layer.contents = (__bridge id)StickArt(NO);
+    _stickBase = [UIView new];
+    _stickBase.layer.contents = (__bridge id)VesperStickArt(NO);
     _stickBase.layer.magnificationFilter = kCAFilterNearest;
     _stickBase.userInteractionEnabled = NO;
     [self addSubview:_stickBase];
-    _stickKnob = [[UIView alloc] initWithFrame:CGRectMake(0, 0, k, k)];
-    _stickKnob.layer.contents = (__bridge id)StickArt(YES);
+    _stickKnob = [UIView new];
+    _stickKnob.layer.contents = (__bridge id)VesperStickArt(YES);
     _stickKnob.layer.magnificationFilter = kCAFilterNearest;
     _stickKnob.userInteractionEnabled = NO;
     [self addSubview:_stickKnob];
 
-    // Top, in the middle: three small buttons, close together. Bottom right: jump and sneak, nothing else. The
-    // inventory is the "…" beside the hotbar; hold a hotbar slot to drop what's in it; tap the
-    // world to use or hit, hold it to break.
-    [self button:@"View" symbol:@"view" action:[NSString stringWithFormat:@"key:%u", VHKeyF5] menu:NO toggle:NO];
-    [self button:@"Chat" symbol:@"chat" action:[NSString stringWithFormat:@"key:%u", VHKeyT] menu:NO toggle:NO];
-    [self button:@"Pause" symbol:@"menu" action:[NSString stringWithFormat:@"key:%u", VHKeyEscape] menu:YES toggle:NO];
-    [self button:@"Jump" symbol:@"jump" action:[NSString stringWithFormat:@"key:%u", VHKeySpace] menu:NO toggle:NO];
-    [self button:@"Sneak" symbol:@"sneak" action:[NSString stringWithFormat:@"key:%u", VHKeyShift] menu:NO toggle:YES];
-    [self button:@"Inventory" symbol:@"more" action:[NSString stringWithFormat:@"key:%u", VHKeyE] menu:NO toggle:NO];
+    // In a menu: back, and beside it the button that opens the layout editor.
+    _back = [[VHButton alloc] initWithName:@"Back" symbol:@"back"];
+    _back.action = [NSString stringWithFormat:@"key:%u", VHKeyEscape];
+    _back.menu = YES;
+    [self addSubview:_back];
+    _edit = [[VHButton alloc] initWithName:@"Edit controls" symbol:@"layout"];
+    _edit.action = @"edit";
+    _edit.menu = YES;
+    [self addSubview:_edit];
+
+    [self loadLayout];
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(layoutChanged) name:VesperControlsLayoutChanged object:nil];
 
     __weak typeof(self) weak = self;
     _modeTimer = [NSTimer scheduledTimerWithTimeInterval:0.2 repeats:YES block:^(NSTimer *t) {
@@ -298,15 +198,66 @@ static const CGFloat kPinchStep = 1.25;
 
 - (void)dealloc {
     [_modeTimer invalidate];
+    [NSNotificationCenter.defaultCenter removeObserver:self];
 }
 
-- (void)button:(NSString *)name symbol:(NSString *)symbol action:(NSString *)action menu:(BOOL)menu toggle:(BOOL)toggle {
-    VHButton *b = [[VHButton alloc] initWithName:name symbol:symbol];
-    b.action = action;
-    b.menu = menu;
-    b.toggle = toggle;
-    [_buttons addObject:b];
-    [self addSubview:b];
+// The layout's controls, from Documents/Horizon/controls-layout.json or the default.
+- (void)loadLayout {
+    [self releaseAll];
+    for (VHButton *b in _buttons) [b removeFromSuperview];
+    [_buttons removeAllObjects];
+    _size = VesperControlsUnit();
+    _stamp = VesperControlsLayoutStamp();
+    NSArray<VesperControl *> *saved = VesperControlsLoad();
+    _defaultLayout = saved == nil;
+    NSArray<VesperControl *> *layout = saved ?: VesperControlsDefault(self.bounds.size, self.safeAreaInsets, [self pixelScale]);
+    _hotbar = NO;
+    _stickBase.hidden = _stickKnob.hidden = YES;
+    _stickSpot = CGPointMake(-1, -1);
+    for (VesperControl *c in layout) {
+        if ([c.kind isEqualToString:@"hotbar"]) { _hotbar = YES; continue; }
+        if ([c.kind isEqualToString:@"joystick"]) {
+            _stickSpot = CGPointMake(c.x, c.y);
+            _stickScale = c.size;
+            _stickBase.alpha = _stickKnob.alpha = c.opacity;
+            continue;
+        }
+        NSString *action = VesperControlAction(c);
+        if (!action.length) continue;
+        NSString *glyph = VesperControlGlyph(c.kind);
+        VHButton *b = [[VHButton alloc] initWithName:VesperControlName(c.kind) symbol:glyph.length ? glyph : nil];
+        if (!glyph.length) {
+            b.text = VesperControlText(c);
+            b.accessibilityLabel = [NSString stringWithFormat:@"Key %@", b.text];
+            [b paint];
+        }
+        b.action = action;
+        b.toggle = c.toggle;
+        b.spot = CGPointMake(c.x, c.y);
+        b.side = VesperControlBase(c.kind);
+        b.scale = c.size;
+        b.alpha = c.opacity;
+        [_buttons addObject:b];
+        [self insertSubview:b belowSubview:_back];
+    }
+    [self refreshMode];
+    [self setNeedsLayout];
+}
+
+- (void)layoutChanged {
+    if (!_editing) [self loadLayout];
+}
+
+- (CGFloat)pixelScale {
+    return self.superview.contentScaleFactor ?: UIScreen.mainScreen.scale;
+}
+
+- (BOOL)hasStick {
+    return _stickSpot.x >= 0;
+}
+
+- (CGFloat)stickRadius {
+    return kStickRadius * _size * _stickScale;
 }
 
 - (void)paint:(VHButton *)b down:(BOOL)down {
@@ -314,82 +265,51 @@ static const CGFloat kPinchStep = 1.25;
     [b paint];
 }
 
-- (VHButton *)named:(NSString *)name {
-    for (VHButton *b in _buttons) if ([b.name isEqualToString:name]) return b;
-    return nil;
-}
-
 - (void)layoutSubviews {
     [super layoutSubviews];
+    CGSize screen = self.bounds.size;
+    if (_defaultLayout) {
+        // Placed for this screen each time, as before the editor: follows the safe area and the hotbar.
+        NSArray<VesperControl *> *layout = VesperControlsDefault(screen, self.safeAreaInsets, [self pixelScale]);
+        NSUInteger i = 0;
+        for (VesperControl *c in layout) {
+            if ([c.kind isEqualToString:@"joystick"]) { _stickSpot = CGPointMake(c.x, c.y); _stickScale = c.size; continue; }
+            if ([c.kind isEqualToString:@"hotbar"]) continue;
+            if (i < _buttons.count) { _buttons[i].spot = CGPointMake(c.x, c.y); _buttons[i].scale = c.size; }
+            i++;
+        }
+        _lastHotbar = [self hotbarRect];
+    }
     UIEdgeInsets safe = self.safeAreaInsets;
-    CGFloat w = self.bounds.size.width, h = self.bounds.size.height, u = _size;
-    CGFloat left = MAX(safe.left, 16) + 10, right = w - MAX(safe.right, 16) - 10;
-    CGFloat bottom = h - MAX(safe.bottom, 12) - 10, top = MAX(safe.top, 8) + 8;
-    CGFloat r = kStickRadius * u;
-    _stickBase.center = CGPointMake(left + r + 8 * u, bottom - r - 8 * u);
-    if (![self stickTouch]) _stickKnob.center = _stickBase.center;
-
-    // Jump above sneak, in the corner.
-    CGFloat a = kAction * u;
-    [self named:@"Sneak"].frame = CGRectMake(right - a, bottom - a, a, a);
-    [self named:@"Jump"].frame = CGRectMake(right - a, bottom - 2 * a - 10 * u, a, a);
-
-    // Three small buttons side by side at the top, in the middle; in a menu, only the back
-    // button, in the top left corner, clear of the menu's title.
-    CGFloat t = kTop * u, gap = 4 * u, x = w / 2 - (3 * t + 2 * gap) / 2;
-    NSArray *row = @[@"View", @"Chat", @"Pause"];
-    for (NSUInteger i = 0; i < row.count; i++) [self named:row[i]].frame = CGRectMake(x + i * (t + gap), top, t, t);
-    VHButton *pause = [self named:@"Pause"];
-    if (!_captured) pause.frame = CGRectMake(left, top, t, t);
-    pause.symbol = _captured ? @"menu" : @"back";
-    pause.accessibilityLabel = _captured ? @"Pause" : @"Back";
-    [self placeInventory];
-}
-
-// The inventory button is the hotbar's tenth square, just right of it, as on phone Minecraft.
-- (void)placeInventory {
-    CGRect bar = [self hotbarRect];
-    CGFloat slot = bar.size.height, gap = slot / 11;
-    CGRect f = CGRectMake(CGRectGetMaxX(bar) + gap, bar.origin.y, slot, slot);
-    VHButton *inv = [self named:@"Inventory"];
-    if (!CGRectEqualToRect(inv.frame, f)) inv.frame = f;
+    CGFloat w = screen.width, h = screen.height, u = _size;
+    for (VHButton *b in _buttons) {
+        CGFloat side = b.side * b.scale * u;
+        b.bounds = CGRectMake(0, 0, side, side);
+        b.center = CGPointMake(b.spot.x * w, b.spot.y * h);
+    }
+    if ([self hasStick]) {
+        CGFloat r = [self stickRadius], k = kKnob * u * _stickScale;
+        _stickBase.bounds = CGRectMake(0, 0, r * 2, r * 2);
+        _stickKnob.bounds = CGRectMake(0, 0, k, k);
+        _stickBase.center = CGPointMake(_stickSpot.x * w, _stickSpot.y * h);
+        if (![self stickTouch]) _stickKnob.center = _stickBase.center;
+    }
+    // In a menu: back in the top left corner, clear of the menu's title; the editor beside it.
+    CGFloat t = kTop * u, left = MAX(safe.left, 16) + 10, top = MAX(safe.top, 8) + 8;
+    _back.frame = CGRectMake(left, top, t, t);
+    _edit.frame = CGRectMake(left + t + 6 * u, top, t, t);
 }
 
 #pragma mark - hotbar
 
-// The GUI scale in the game's options (0: automatic), read again at most every 2 s.
-static NSInteger GuiScaleSetting(void) {
-    static NSInteger value;
-    static CFAbsoluteTime read;
-    CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
-    if (now - read < 2) return value;
-    read = now;
-    value = 0;
-    // The profile in use can't change while the game runs: its folder is looked up once.
-    static NSString *options;
-    if (!options) options = [VesperHorizonGameDir() stringByAppendingPathComponent:@"options.txt"];
-    NSString *text = [NSString stringWithContentsOfFile:options encoding:NSUTF8StringEncoding error:nil];
-    for (NSString *line in [text componentsSeparatedByString:@"\n"]) {
-        if ([line hasPrefix:@"guiScale:"]) { value = MAX(0, [[line substringFromIndex:9] integerValue]); break; }
-    }
-    return value;
-}
-
-// Where the game draws its hotbar, in this view's points: Minecraft's GUI scale is the largest
-// whole number (up to the setting) that keeps the screen at least 320 x 240 GUI pixels, and the
-// hotbar is 182 x 22 of them, centred at the bottom.
+// Where the game draws its hotbar, in this view's points.
 - (CGRect)hotbarRect {
-    CGFloat scale = self.superview.contentScaleFactor ?: UIScreen.mainScreen.scale;
-    CGFloat w = self.bounds.size.width, h = self.bounds.size.height;
-    CGFloat pw = w * scale, ph = h * scale;
-    NSInteger want = GuiScaleSetting(), i = 1;
-    while (i != want && i < pw && i < ph && pw / (i + 1) >= 320 && ph / (i + 1) >= 240) i++;
-    CGFloat u = i / scale; // points per GUI pixel
-    return CGRectMake(floor(w / 2 - 91 * u), h - 22 * u, 182 * u, 22 * u);
+    return VesperControlsHotbarRect(self.bounds.size, [self pixelScale]);
 }
 
 // The slot (0 to 8) under p, or -1. A little above the bar counts too.
 - (NSInteger)slotAt:(CGPoint)p {
+    if (!_hotbar) return -1;
     CGRect r = [self hotbarRect];
     if (p.x < r.origin.x || p.x >= CGRectGetMaxX(r) || p.y < r.origin.y - 8) return -1;
     return MIN(8, MAX(0, (NSInteger)floor((p.x - r.origin.x) / (r.size.width / 9))));
@@ -407,19 +327,52 @@ static NSInteger GuiScaleSetting(void) {
     BOOL captured = vesper_horizon_captured();
     BOOL changed = captured != _captured;
     _captured = captured;
-    for (VHButton *b in _buttons) b.hidden = !(captured || b.menu);
-    _stickBase.hidden = _stickKnob.hidden = !captured;
+    for (VHButton *b in _buttons) b.hidden = !captured;
+    _back.hidden = _edit.hidden = captured;
+    _stickBase.hidden = _stickKnob.hidden = !captured || ![self hasStick];
     if (changed) {
         [self releaseAll];
         [self setNeedsLayout];
     }
-    if (captured) [self placeInventory]; // follows the game's GUI scale
+    // The default layout's inventory follows the game's GUI scale.
+    if (captured && _defaultLayout && !CGRectEqualToRect([self hotbarRect], _lastHotbar)) [self setNeedsLayout];
+    // A layout changed elsewhere (the Files app, a copy from another device): read again.
+    CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
+    if (now - _stampChecked > 2) {
+        _stampChecked = now;
+        if (VesperControlsLayoutStamp() != _stamp && !_editing) [self loadLayout];
+    }
 }
 
 - (void)releaseAll {
     for (UITouch *t in [[_touches keyEnumerator] allObjects]) [self end:t cancelled:YES];
     [_touches removeAllObjects];
     [self setStickKeys:[NSSet set]];
+    // Toggled keys (sneak, sprint) go up too: a new layout or a menu starts with nothing held.
+    for (VHButton *b in _buttons) {
+        if (b.on) { b.on = NO; [self perform:b.action down:NO]; [b paint]; }
+    }
+}
+
+#pragma mark - the editor
+
+- (void)openEditor {
+    UIView *game = self.superview;
+    if (!game || _editing) return;
+    [self releaseAll];
+    _editing = YES;
+    self.hidden = YES;
+    VesperControlsEditor *editor = [[VesperControlsEditor alloc] initWithFrame:game.bounds overGame:YES];
+    editor.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    __weak typeof(self) weak = self;
+    editor.onClose = ^{
+        VesperHorizonControls *me = weak;
+        if (!me) return;
+        me.editing = NO;
+        me.hidden = NO;
+        [me loadLayout];
+    };
+    [game addSubview:editor];
 }
 
 #pragma mark - input
@@ -498,14 +451,25 @@ static NSInteger GuiScaleSetting(void) {
     return nil;
 }
 
+// A toggled button (sneak, sprint) holding this key: the joystick doesn't let it go.
+- (BOOL)keyHeldByButton:(unsigned)key {
+    NSString *action = [NSString stringWithFormat:@"key:%u", key];
+    for (VHButton *b in _buttons) if (b.on && [b.action isEqualToString:action]) return YES;
+    return NO;
+}
+
 - (void)setStickKeys:(NSSet<NSNumber *> *)keys {
-    for (NSNumber *k in [_stickKeys copy]) if (![keys containsObject:k]) { [self key:k.unsignedIntValue down:NO]; [_stickKeys removeObject:k]; }
+    for (NSNumber *k in [_stickKeys copy]) {
+        if ([keys containsObject:k]) continue;
+        if (![self keyHeldByButton:k.unsignedIntValue]) [self key:k.unsignedIntValue down:NO];
+        [_stickKeys removeObject:k];
+    }
     for (NSNumber *k in keys) if (![_stickKeys containsObject:k]) { [self key:k.unsignedIntValue down:YES]; [_stickKeys addObject:k]; }
 }
 
 - (void)moveStick:(CGPoint)p {
     CGPoint c = _stickBase.center;
-    CGFloat radius = kStickRadius * _size;
+    CGFloat radius = [self stickRadius];
     CGFloat dx = p.x - c.x, dy = p.y - c.y;
     // The knob stays inside the square base.
     _stickKnob.center = CGPointMake(c.x + MAX(-radius, MIN(radius, dx)), c.y + MAX(-radius, MIN(radius, dy)));
@@ -527,7 +491,11 @@ static NSInteger GuiScaleSetting(void) {
         s.began = t.timestamp;
         [_touches setObject:s forKey:t];
 
-        for (VHButton *b in _buttons) {
+        // The topmost button first: the last placed, then the menu's two.
+        NSMutableArray<VHButton *> *order = [[[_buttons reverseObjectEnumerator] allObjects] mutableCopy];
+        [order insertObject:_back atIndex:0];
+        [order insertObject:_edit atIndex:0];
+        for (VHButton *b in order) {
             if (b.hidden || !CGRectContainsPoint(CGRectInset(b.frame, -6, -6), p)) continue;
             s.role = VHRoleButton;
             s.button = b;
@@ -568,7 +536,7 @@ static NSInteger GuiScaleSetting(void) {
             continue;
         }
 
-        if (!_stickBase.hidden && hypot(p.x - _stickBase.center.x, p.y - _stickBase.center.y) < kStickRadius * _size * 1.6 && ![self stickTouch]) {
+        if (!_stickBase.hidden && hypot(p.x - _stickBase.center.x, p.y - _stickBase.center.y) < [self stickRadius] * 1.6 && ![self stickTouch]) {
             s.role = VHRoleStick;
             [self moveStick:p];
             continue;
@@ -666,6 +634,11 @@ static NSInteger GuiScaleSetting(void) {
         case VHRoleButton:
             if (!s.button.toggle) [self perform:s.button.action down:NO];
             [self paint:s.button down:NO];
+            if ([s.button.action isEqualToString:@"edit"] && !cancelled) {
+                [_touches removeObjectForKey:t];
+                [self openEditor];
+                return;
+            }
             break;
         case VHRoleStick:
             [self setStickKeys:[NSSet set]];

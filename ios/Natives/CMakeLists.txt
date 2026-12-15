@@ -25,6 +25,8 @@ add_executable(Vesper
   vesper/VesperShare.m
   vesper/VesperHorizonMods.m
   vesper/VesperHorizonProfiles.m
+  vesper/VesperControlsLayout.m
+  vesper/VesperControlsEditor.m
 )
 
 target_link_libraries(Vesper

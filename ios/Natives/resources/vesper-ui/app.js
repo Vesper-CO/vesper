@@ -627,6 +627,7 @@ function horizonHTML() {
     <label class="hz-size"><span>Touch controls size</span>
       <input type="range" min="60" max="160" step="5" value="${controlsSize}" data-hz-size${horizon.running ? ' disabled' : ''}>
       <b>${controlsSize}%</b></label>
+    <button class="btn sm wide hz-ctl" data-hz="controls"${horizon.running ? ' disabled' : ''}>Edit touch controls</button>
   </div>`;
 }
 // Build on this iPhone: Vesper downloads Minecraft from Mojang and runs Horizon's preparer here (VesperJavaBuild.m).
@@ -1155,6 +1156,10 @@ document.addEventListener('click', async (e) => {
       return profilesSheet();
     } else if (act === 'versions') {
       return versionsSheet();
+    } else if (act === 'controls') {
+      // A screen of its own, in landscape (VesperControlsEditor.m); also in the game, from any menu.
+      FX.haptic('light');
+      return await invoke('controls_edit');
     } else if (act === 'log') {
       const r = await invoke('horizon_log');
       return logSheet('Horizon log', r.text);
@@ -1283,6 +1288,7 @@ async function mockInvoke(cmd, args) {
   if (cmd === 'horizon_versions') return { resources: mockInvoke.noRes ? null : { version: '26.3', size: 1.52e9 }, packed: false, build: mockInvoke.noBuild ? 0 : 9.1e7 };
   if (cmd === 'horizon_delete_resources') { mockInvoke.noRes = true; return mockInvoke('horizon_status'); }
   if (cmd === 'build_delete_files') { mockInvoke.noBuild = true; return {}; }
+  if (cmd === 'controls_edit') { toast('The touch controls editor opens here in the app.'); return {}; }
   if (cmd === 'controls_size') { if (args?.size) mockInvoke.cs = args.size; return { size: mockInvoke.cs || 1 }; }
   if (cmd.startsWith('profiles_')) {
     const st = (mockInvoke.pf ||= { current: 'default', profiles: [{ id: 'default', name: 'Default', worlds: 3, mods: 2 }, { id: 'a1b2c3d4', name: 'Skyblock', worlds: 1, mods: 0 }] });

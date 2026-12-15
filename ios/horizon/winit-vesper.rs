@@ -186,15 +186,35 @@ fn send(event: WindowEvent) {
 
 fn logical(code: KeyCode) -> (Key, Option<&'static str>) {
     let letter = |s: &'static str| (Key::Character(s.into()), Some(s));
+    let named = |k: NamedKey| (Key::Named(k), None::<&'static str>);
     match code {
         KeyCode::KeyA => letter("a"),
+        KeyCode::KeyB => letter("b"),
         KeyCode::KeyC => letter("c"),
         KeyCode::KeyD => letter("d"),
         KeyCode::KeyE => letter("e"),
+        KeyCode::KeyF => letter("f"),
+        KeyCode::KeyG => letter("g"),
+        KeyCode::KeyH => letter("h"),
+        KeyCode::KeyI => letter("i"),
+        KeyCode::KeyJ => letter("j"),
+        KeyCode::KeyK => letter("k"),
+        KeyCode::KeyL => letter("l"),
+        KeyCode::KeyM => letter("m"),
+        KeyCode::KeyN => letter("n"),
+        KeyCode::KeyO => letter("o"),
+        KeyCode::KeyP => letter("p"),
         KeyCode::KeyQ => letter("q"),
+        KeyCode::KeyR => letter("r"),
         KeyCode::KeyS => letter("s"),
         KeyCode::KeyT => letter("t"),
+        KeyCode::KeyU => letter("u"),
+        KeyCode::KeyV => letter("v"),
         KeyCode::KeyW => letter("w"),
+        KeyCode::KeyX => letter("x"),
+        KeyCode::KeyY => letter("y"),
+        KeyCode::KeyZ => letter("z"),
+        KeyCode::Digit0 => letter("0"),
         KeyCode::Digit1 => letter("1"),
         KeyCode::Digit2 => letter("2"),
         KeyCode::Digit3 => letter("3"),
@@ -205,16 +225,47 @@ fn logical(code: KeyCode) -> (Key, Option<&'static str>) {
         KeyCode::Digit8 => letter("8"),
         KeyCode::Digit9 => letter("9"),
         KeyCode::Slash => letter("/"),
+        KeyCode::Minus => letter("-"),
+        KeyCode::Equal => letter("="),
+        KeyCode::BracketLeft => letter("["),
+        KeyCode::BracketRight => letter("]"),
+        KeyCode::Backquote => letter("`"),
+        KeyCode::Comma => letter(","),
+        KeyCode::Period => letter("."),
+        KeyCode::Semicolon => letter(";"),
+        KeyCode::Quote => letter("'"),
+        KeyCode::Backslash => letter("\\"),
         KeyCode::Space => (Key::Named(NamedKey::Space), Some(" ")),
-        KeyCode::ShiftLeft => (Key::Named(NamedKey::Shift), None),
-        KeyCode::ControlLeft => (Key::Named(NamedKey::Control), None),
-        KeyCode::Escape => (Key::Named(NamedKey::Escape), None),
         KeyCode::Enter => (Key::Named(NamedKey::Enter), Some("\r")),
-        KeyCode::Tab => (Key::Named(NamedKey::Tab), None),
-        KeyCode::Backspace => (Key::Named(NamedKey::Backspace), None),
-        KeyCode::F1 => (Key::Named(NamedKey::F1), None),
-        KeyCode::F3 => (Key::Named(NamedKey::F3), None),
-        KeyCode::F5 => (Key::Named(NamedKey::F5), None),
+        KeyCode::ShiftLeft => named(NamedKey::Shift),
+        KeyCode::ControlLeft => named(NamedKey::Control),
+        KeyCode::AltLeft => named(NamedKey::Alt),
+        KeyCode::Escape => named(NamedKey::Escape),
+        KeyCode::Tab => named(NamedKey::Tab),
+        KeyCode::Backspace => named(NamedKey::Backspace),
+        KeyCode::Delete => named(NamedKey::Delete),
+        KeyCode::Insert => named(NamedKey::Insert),
+        KeyCode::Home => named(NamedKey::Home),
+        KeyCode::End => named(NamedKey::End),
+        KeyCode::PageUp => named(NamedKey::PageUp),
+        KeyCode::PageDown => named(NamedKey::PageDown),
+        KeyCode::CapsLock => named(NamedKey::CapsLock),
+        KeyCode::ArrowUp => named(NamedKey::ArrowUp),
+        KeyCode::ArrowDown => named(NamedKey::ArrowDown),
+        KeyCode::ArrowLeft => named(NamedKey::ArrowLeft),
+        KeyCode::ArrowRight => named(NamedKey::ArrowRight),
+        KeyCode::F1 => named(NamedKey::F1),
+        KeyCode::F2 => named(NamedKey::F2),
+        KeyCode::F3 => named(NamedKey::F3),
+        KeyCode::F4 => named(NamedKey::F4),
+        KeyCode::F5 => named(NamedKey::F5),
+        KeyCode::F6 => named(NamedKey::F6),
+        KeyCode::F7 => named(NamedKey::F7),
+        KeyCode::F8 => named(NamedKey::F8),
+        KeyCode::F9 => named(NamedKey::F9),
+        KeyCode::F10 => named(NamedKey::F10),
+        KeyCode::F11 => named(NamedKey::F11),
+        KeyCode::F12 => named(NamedKey::F12),
         _ => (Key::Unidentified(NativeKey::Unidentified), None),
     }
 }
@@ -223,7 +274,7 @@ fn logical(code: KeyCode) -> (Key, Option<&'static str>) {
 pub fn key(code: KeyCode, pressed: bool) {
     let (logical_key, text) = logical(code);
     let location = match code {
-        KeyCode::ShiftLeft | KeyCode::ControlLeft => KeyLocation::Left,
+        KeyCode::ShiftLeft | KeyCode::ControlLeft | KeyCode::AltLeft => KeyLocation::Left,
         _ => KeyLocation::Standard,
     };
     send(WindowEvent::KeyboardInput {
@@ -239,11 +290,12 @@ pub fn key(code: KeyCode, pressed: bool) {
         },
         is_synthetic: false,
     });
-    // A keyboard also reports Shift and Control as modifiers. Horizon lets sneak and sprint go
+    // A keyboard also reports Shift, Control and Alt as modifiers. Horizon lets sneak and sprint go
     // when the modifiers say Shift or Control is up, so the Sneak button must report them too.
     let bit = match code {
         KeyCode::ShiftLeft => ModifiersState::SHIFT,
         KeyCode::ControlLeft => ModifiersState::CONTROL,
+        KeyCode::AltLeft => ModifiersState::ALT,
         _ => return,
     };
     let mut state = MODIFIERS.get();

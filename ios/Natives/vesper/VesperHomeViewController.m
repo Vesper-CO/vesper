@@ -7,6 +7,7 @@
 #import "VesperHorizonProfiles.h"
 #import "VesperHorizon.h"
 #import "VesperHorizonControls.h"
+#import "VesperControlsEditor.h"
 #import "VesperAccount.h"
 #import "VesperShare.h"
 #if VESPER_JAVA
@@ -314,6 +315,9 @@ static NSError *VError(NSString *msg) {
         NSNumber *size = [a[@"size"] isKindOfClass:NSNumber.class] ? a[@"size"] : nil;
         if (size) VesperHorizonSetControlsSize(size.doubleValue);
         reply(@{@"size": @(VesperHorizonControlsSize())}, nil);
+    } else if ([cmd isEqualToString:@"controls_edit"]) {
+        [self presentViewController:[VesperControlsEditorController new] animated:YES completion:nil];
+        reply(@{}, nil);
     } else if ([cmd isEqualToString:@"horizon_tune"]) {
         NSString *r = VesperHorizonTuneSettings();
         if (![r hasPrefix:@"ok:"]) return reply(nil, r);

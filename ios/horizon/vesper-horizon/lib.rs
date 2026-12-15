@@ -134,8 +134,9 @@ use winit::event::MouseButton;
 use winit::keyboard::KeyCode;
 use winit::platform::ios::vesper as input;
 
-/// The keys the controls press, by index; VesperHorizon.h's VesperHorizonKey has the same order.
-const KEYS: [KeyCode; 27] = [
+/// The keys the controls press, by index; VesperControlsLayout.m's KeyTable has the same order (and the
+/// first 27, VesperHorizonControls.m's VHKey). New keys go at the end.
+const KEYS: [KeyCode; 78] = [
     KeyCode::KeyW,
     KeyCode::KeyA,
     KeyCode::KeyS,
@@ -164,6 +165,58 @@ const KEYS: [KeyCode; 27] = [
     KeyCode::Backspace,
     // Vesper Zoom's key (vesper-mods/vesper_zoom): the touch controls hold it while two fingers pinch.
     KeyCode::KeyC,
+    // The keys a custom key button in the layout editor can press.
+    KeyCode::KeyB,
+    KeyCode::KeyF,
+    KeyCode::KeyG,
+    KeyCode::KeyH,
+    KeyCode::KeyI,
+    KeyCode::KeyJ,
+    KeyCode::KeyK,
+    KeyCode::KeyL,
+    KeyCode::KeyM,
+    KeyCode::KeyN,
+    KeyCode::KeyO,
+    KeyCode::KeyP,
+    KeyCode::KeyR,
+    KeyCode::KeyU,
+    KeyCode::KeyV,
+    KeyCode::KeyX,
+    KeyCode::KeyY,
+    KeyCode::KeyZ,
+    KeyCode::Digit0,
+    KeyCode::F1,
+    KeyCode::F2,
+    KeyCode::F4,
+    KeyCode::F6,
+    KeyCode::F7,
+    KeyCode::F8,
+    KeyCode::F9,
+    KeyCode::F10,
+    KeyCode::F11,
+    KeyCode::F12,
+    KeyCode::AltLeft,
+    KeyCode::ArrowUp,
+    KeyCode::ArrowDown,
+    KeyCode::ArrowLeft,
+    KeyCode::ArrowRight,
+    KeyCode::Minus,
+    KeyCode::Equal,
+    KeyCode::BracketLeft,
+    KeyCode::BracketRight,
+    KeyCode::Backquote,
+    KeyCode::Comma,
+    KeyCode::Period,
+    KeyCode::Semicolon,
+    KeyCode::Quote,
+    KeyCode::Backslash,
+    KeyCode::Delete,
+    KeyCode::Home,
+    KeyCode::End,
+    KeyCode::PageUp,
+    KeyCode::PageDown,
+    KeyCode::Insert,
+    KeyCode::CapsLock,
 ];
 
 /// Play after Quit Game: the game takes the main run loop back from Vesper's page.

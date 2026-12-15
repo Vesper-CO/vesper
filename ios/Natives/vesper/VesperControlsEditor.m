@@ -1,0 +1,922 @@
+#import "VesperControlsEditor.h"
+#import "VesperControlsLayout.h"
+
+// A control within this many points of a middle line snaps to it.
+static const CGFloat kSnap = 8;
+
+#pragma mark - pixel drawing
+
+// Text in the pixel font, p points a font pixel, with a shadow one pixel down and right.
+static void DrawPixelText(NSString *text, CGPoint at, CGFloat p, UIColor *color, BOOL shadow) {
+    CGContextRef ctx = UIGraphicsGetCurrentContext();
+    CGContextSetInterpolationQuality(ctx, kCGInterpolationNone);
+    if (shadow) {
+        UIImage *dark = VesperPixelText(text, [UIColor colorWithWhite:0.15 alpha:0.9]);
+        [dark drawInRect:CGRectMake(at.x + p, at.y + p, dark.size.width * p, dark.size.height * p)];
+    }
+    UIImage *img = VesperPixelText(text, color);
+    [img drawInRect:CGRectMake(at.x, at.y, img.size.width * p, img.size.height * p)];
+}
+
+static CGFloat PixelTextWidth(NSString *text, CGFloat p) { return MAX(0, (CGFloat)text.length * 4 - 1) * p; }
+
+// A bevelled box in pixels of p points: an outline with cut corners, a light edge above and left,
+// a dark one below and right (the other way round when sunk), the face in between.
+static void DrawPixelBox(CGRect r, CGFloat p, UIColor *face, BOOL sunk) {
+    CGFloat x = r.origin.x, y = r.origin.y, w = r.size.width, h = r.size.height;
+    [[UIColor colorWithWhite:0 alpha:0.85] setFill];
+    UIRectFill(CGRectMake(x + p, y, w - 2 * p, h));
+    UIRectFill(CGRectMake(x, y + p, w, h - 2 * p));
+    [face setFill];
+    UIRectFill(CGRectMake(x + p, y + p, w - 2 * p, h - 2 * p));
+    UIColor *light = [UIColor colorWithWhite:1 alpha:0.35], *dark = [UIColor colorWithWhite:0 alpha:0.35];
+    [(sunk ? dark : light) setFill];
+    UIRectFill(CGRectMake(x + p, y + p, w - 2 * p, p));
+    UIRectFill(CGRectMake(x + p, y + 2 * p, p, h - 3 * p));
+    [(sunk ? light : dark) setFill];
+    UIRectFill(CGRectMake(x + p, y + h - 2 * p, w - 2 * p, p));
+    UIRectFill(CGRectMake(x + w - 2 * p, y + p, p, h - 3 * p));
+}
+
+#pragma mark - widgets
+
+typedef NS_ENUM(NSInteger, VCEStyle) { VCEStylePlain, VCEStyleGo, VCEStyleDanger, VCEStyleOn };
+
+// A button in the game's style: grey, bevelled, pixel text.
+@interface VCEButton : UIControl
+@property(nonatomic, copy) NSString *title;
+@property(nonatomic) VCEStyle style;
+@property(nonatomic, copy) void (^tap)(void);
+@end
+
+@implementation VCEButton
+
++ (instancetype)title:(NSString *)title style:(VCEStyle)style tap:(void (^)(void))tap {
+    VCEButton *b = [[self alloc] initWithFrame:CGRectZero];
+    b.title = title;
+    b.style = style;
+    b.tap = tap;
+    b.opaque = NO;
+    b.backgroundColor = UIColor.clearColor;
+    b.contentMode = UIViewContentModeRedraw;
+    b.isAccessibilityElement = YES;
+    b.accessibilityTraits = UIAccessibilityTraitButton;
+    b.accessibilityLabel = title.capitalizedString;
+    [b addTarget:b action:@selector(fire) forControlEvents:UIControlEventTouchUpInside];
+    return b;
+}
+
+- (void)fire { if (self.tap) self.tap(); }
+- (void)setTitle:(NSString *)title { _title = title.copy; self.accessibilityLabel = title.capitalizedString; [self setNeedsDisplay]; }
+- (void)setHighlighted:(BOOL)h { [super setHighlighted:h]; [self setNeedsDisplay]; }
+- (void)setEnabled:(BOOL)e { [super setEnabled:e]; self.alpha = e ? 1 : 0.4; }
+- (CGFloat)widthFor:(CGFloat)p { return PixelTextWidth(_title, p) + 12 * p; }
+
+- (void)drawRect:(CGRect)rect {
+    CGFloat p = floor(self.bounds.size.height / 12);
+    UIColor *face;
+    switch (_style) {
+        case VCEStyleGo: face = [UIColor colorWithRed:0.22 green:0.52 blue:0.24 alpha:0.95]; break;
+        case VCEStyleDanger: face = [UIColor colorWithRed:0.62 green:0.18 blue:0.16 alpha:0.95]; break;
+        case VCEStyleOn: face = [UIColor colorWithRed:0.25 green:0.42 blue:0.70 alpha:0.95]; break;
+        default: face = [UIColor colorWithWhite:0.42 alpha:0.95]; break;
+    }
+    if (self.highlighted) face = [face colorWithAlphaComponent:0.6];
+    CGRect box = CGRectMake(0, (self.bounds.size.height - 12 * p) / 2, self.bounds.size.width, 12 * p);
+    DrawPixelBox(box, p, face, self.highlighted);
+    CGFloat tx = floor((self.bounds.size.width - PixelTextWidth(_title, p)) / 2 / p) * p;
+    DrawPixelText(_title, CGPointMake(tx, box.origin.y + 3.5 * p + (self.highlighted ? p : 0) - p / 2), p, UIColor.whiteColor, YES);
+}
+
+@end
+
+// Pixel text on its own.
+@interface VCELabel : UIView
+@property(nonatomic, copy) NSString *text;
+@property(nonatomic) CGFloat px;
+@property(nonatomic) UIColor *color;
+@end
+
+@implementation VCELabel
+
++ (instancetype)text:(NSString *)text px:(CGFloat)px {
+    VCELabel *l = [[self alloc] initWithFrame:CGRectZero];
+    l.text = text;
+    l.px = px;
+    l.color = UIColor.whiteColor;
+    l.opaque = NO;
+    l.backgroundColor = UIColor.clearColor;
+    l.userInteractionEnabled = NO;
+    l.isAccessibilityElement = YES;
+    return l;
+}
+
+- (void)setText:(NSString *)text { _text = text.copy; self.accessibilityLabel = text.capitalizedString; [self setNeedsDisplay]; }
+- (CGSize)fit { return CGSizeMake(PixelTextWidth(_text, _px) + _px, 6 * _px); }
+- (void)drawRect:(CGRect)rect { DrawPixelText(_text, CGPointZero, _px, _color, YES); }
+
+@end
+
+// A slider in pixels: a sunk track, the part up to the value lit, a raised knob.
+@interface VCESlider : UIControl
+@property(nonatomic) CGFloat value, minimum, maximum;
+@end
+
+@implementation VCESlider
+
+- (instancetype)initWithFrame:(CGRect)frame {
+    if (!(self = [super initWithFrame:frame])) return nil;
+    self.opaque = NO;
+    self.backgroundColor = UIColor.clearColor;
+    self.contentMode = UIViewContentModeRedraw;
+    self.isAccessibilityElement = YES;
+    self.accessibilityTraits = UIAccessibilityTraitAdjustable;
+    return self;
+}
+
+- (CGFloat)p { return 3; }
+- (CGFloat)fraction { return _maximum > _minimum ? (_value - _minimum) / (_maximum - _minimum) : 0; }
+- (void)setValue:(CGFloat)value { _value = MIN(_maximum, MAX(_minimum, value)); [self setNeedsDisplay]; }
+
+- (void)drawRect:(CGRect)rect {
+    CGFloat p = self.p, w = self.bounds.size.width, h = self.bounds.size.height, knob = 4 * p;
+    CGRect track = CGRectMake(0, floor((h - 4 * p) / 2), w, 4 * p);
+    DrawPixelBox(track, p, [UIColor colorWithWhite:0.1 alpha:0.9], YES);
+    CGFloat x = round((w - knob) * self.fraction / p) * p;
+    [[UIColor colorWithRed:0.45 green:0.75 blue:0.45 alpha:0.9] setFill];
+    UIRectFill(CGRectMake(p * 2, track.origin.y + p * 2 - p / 2, MAX(0, x - p), p));
+    DrawPixelBox(CGRectMake(x, floor((h - 10 * p) / 2), knob, 10 * p), p, [UIColor colorWithWhite:0.72 alpha:1], NO);
+}
+
+- (void)follow:(UITouch *)touch {
+    CGFloat knob = 4 * self.p, x = [touch locationInView:self].x - knob / 2;
+    self.value = _minimum + (_maximum - _minimum) * MIN(1, MAX(0, x / MAX(1, self.bounds.size.width - knob)));
+    [self sendActionsForControlEvents:UIControlEventValueChanged];
+}
+
+- (BOOL)beginTrackingWithTouch:(UITouch *)touch withEvent:(UIEvent *)event { [self follow:touch]; return YES; }
+- (BOOL)continueTrackingWithTouch:(UITouch *)touch withEvent:(UIEvent *)event { [self follow:touch]; return YES; }
+
+- (void)accessibilityIncrement { self.value += (_maximum - _minimum) / 10; [self sendActionsForControlEvents:UIControlEventValueChanged]; }
+- (void)accessibilityDecrement { self.value -= (_maximum - _minimum) / 10; [self sendActionsForControlEvents:UIControlEventValueChanged]; }
+
+@end
+
+// A dark panel with a pixel border.
+@interface VCEPanel : UIView
+@end
+
+@implementation VCEPanel
+
+- (instancetype)initWithFrame:(CGRect)frame {
+    if (!(self = [super initWithFrame:frame])) return nil;
+    self.opaque = NO;
+    self.backgroundColor = UIColor.clearColor;
+    self.contentMode = UIViewContentModeRedraw;
+    return self;
+}
+
+- (void)drawRect:(CGRect)rect { DrawPixelBox(self.bounds, 3, [UIColor colorWithWhite:0.1 alpha:0.9], NO); }
+
+// A touch on the panel itself stays here: it doesn't reach the editor and drop the selection.
+- (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {}
+- (void)touchesMoved:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {}
+- (void)touchesEnded:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {}
+- (void)touchesCancelled:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {}
+
+@end
+
+// A tile in the Add palette or the key picker: the control's art and its name under it.
+@interface VCETile : UIControl
+@property(nonatomic) UIView *art;
+@property(nonatomic) VCELabel *name;
+@property(nonatomic, copy) void (^tap)(void);
+@end
+
+@implementation VCETile
+
+- (instancetype)initWithArt:(CGImageRef)art aspect:(CGFloat)aspect name:(NSString *)name tap:(void (^)(void))tap {
+    if (!(self = [super initWithFrame:CGRectZero])) return nil;
+    _art = [UIView new];
+    _art.userInteractionEnabled = NO;
+    _art.layer.contents = (__bridge id)art;
+    _art.layer.magnificationFilter = kCAFilterNearest;
+    _art.bounds = CGRectMake(0, 0, 44 * MIN(2, aspect), 44 * MIN(2, aspect) / aspect);
+    [self addSubview:_art];
+    if (name) {
+        _name = [VCELabel text:name px:2];
+        [self addSubview:_name];
+    }
+    _tap = tap;
+    self.isAccessibilityElement = YES;
+    self.accessibilityTraits = UIAccessibilityTraitButton;
+    self.accessibilityLabel = name.capitalizedString;
+    [self addTarget:self action:@selector(fire) forControlEvents:UIControlEventTouchUpInside];
+    return self;
+}
+
+- (void)fire { if (self.tap) self.tap(); }
+- (void)setHighlighted:(BOOL)h { [super setHighlighted:h]; _art.alpha = h ? 0.6 : 1; }
+
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    CGFloat w = self.bounds.size.width, h = self.bounds.size.height;
+    CGSize n = _name ? _name.fit : CGSizeZero;
+    CGFloat top = (h - _art.bounds.size.height - (n.height ? n.height + 6 : 0)) / 2;
+    _art.center = CGPointMake(w / 2, top + _art.bounds.size.height / 2);
+    _name.frame = CGRectMake(round((w - n.width) / 2), CGRectGetMaxY(_art.frame) + 6, n.width, n.height);
+}
+
+@end
+
+#pragma mark - the controls as the editor shows them
+
+@interface VCEItem : UIView
+@property(nonatomic) VesperControl *control;
+@property(nonatomic) UIView *knob;     // the joystick's
+@property(nonatomic) VCELabel *note;   // the hotbar's
+@property(nonatomic) BOOL selected;
+@end
+
+@implementation VCEItem
+
+- (instancetype)initWithControl:(VesperControl *)c {
+    if (!(self = [super initWithFrame:CGRectZero])) return nil;
+    _control = c;
+    self.userInteractionEnabled = NO;
+    self.layer.magnificationFilter = kCAFilterNearest;
+    self.isAccessibilityElement = YES;
+    [self refresh];
+    return self;
+}
+
+- (void)refresh {
+    VesperControl *c = _control;
+    self.accessibilityLabel = VesperControlName(c.kind);
+    if ([c.kind isEqualToString:@"joystick"]) {
+        self.layer.contents = (__bridge id)VesperStickArt(NO);
+        if (!_knob) {
+            _knob = [UIView new];
+            _knob.layer.contents = (__bridge id)VesperStickArt(YES);
+            _knob.layer.magnificationFilter = kCAFilterNearest;
+            [self addSubview:_knob];
+        }
+    } else if ([c.kind isEqualToString:@"hotbar"]) {
+        self.layer.contents = nil;
+        self.backgroundColor = [UIColor colorWithRed:0.4 green:0.8 blue:1 alpha:0.18];
+        if (!_note) {
+            _note = [VCELabel text:@"tap slots" px:2];
+            [self addSubview:_note];
+        }
+    } else {
+        NSString *glyph = VesperControlGlyph(c.kind);
+        self.layer.contents = (__bridge id)VesperControlArt(glyph.length ? glyph : nil, VesperControlText(c), NO);
+    }
+    self.alpha = [c.kind isEqualToString:@"hotbar"] ? 1 : MAX(0.25, c.opacity);
+    [self setNeedsLayout];
+}
+
+- (void)setSelected:(BOOL)selected {
+    _selected = selected;
+    self.layer.borderColor = [UIColor colorWithRed:1 green:0.9 blue:0.3 alpha:1].CGColor;
+    self.layer.borderWidth = selected ? 2 : ([_control.kind isEqualToString:@"hotbar"] ? 1 : 0);
+    if (!selected && [_control.kind isEqualToString:@"hotbar"]) self.layer.borderColor = [UIColor colorWithRed:0.4 green:0.8 blue:1 alpha:0.7].CGColor;
+}
+
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    CGFloat w = self.bounds.size.width, h = self.bounds.size.height;
+    if (_knob) {
+        CGFloat k = w * 54 / 124;
+        _knob.frame = CGRectMake((w - k) / 2, (h - k) / 2, k, k);
+    }
+    if (_note) {
+        CGSize n = _note.fit;
+        _note.frame = CGRectMake(round((w - n.width) / 2), -n.height - 4, n.width, n.height);
+    }
+}
+
+@end
+
+#pragma mark - the editor
+
+@interface VesperControlsEditor ()
+@property(nonatomic) BOOL overGame;
+@property(nonatomic) UIView *canvas;          // landscape, turned if the screen is not
+@property(nonatomic) UIImageView *world;      // the drawn game behind (not over the game)
+@property(nonatomic) UIView *hotbarArt;       // the game's hotbar, drawn (not over the game)
+@property(nonatomic) CAShapeLayer *grid;
+@property(nonatomic) UIView *lineX, *lineY;   // the middle lines
+@property(nonatomic) NSMutableArray<VesperControl *> *controls;
+@property(nonatomic) NSMutableDictionary<NSString *, VCEItem *> *items;
+@property(nonatomic) BOOL isDefault;          // the default layout, untouched: Done deletes the file
+@property(nonatomic, copy) NSString *selected;
+@property(nonatomic) CGSize laidOut;
+// dragging
+@property(nonatomic, weak) UITouch *dragTouch;
+@property(nonatomic) CGPoint dragOffset, dragStart;
+@property(nonatomic) BOOL dragMoved;
+@property(nonatomic) VCEButton *trash;
+// panels
+@property(nonatomic) UIView *toolbar;
+@property(nonatomic) VCEPanel *inspector, *sheet;
+@property(nonatomic) UIScrollView *sheetScroll;
+@end
+
+@implementation VesperControlsEditor
+
+- (instancetype)initWithFrame:(CGRect)frame overGame:(BOOL)overGame {
+    if (!(self = [super initWithFrame:frame])) return nil;
+    _overGame = overGame;
+    _items = [NSMutableDictionary dictionary];
+    self.multipleTouchEnabled = NO;
+    self.backgroundColor = overGame ? [UIColor colorWithWhite:0 alpha:0.45] : UIColor.blackColor;
+
+    _canvas = [[UIView alloc] initWithFrame:self.bounds];
+    [self addSubview:_canvas];
+    if (!overGame) {
+        _world = [UIImageView new];
+        _world.layer.magnificationFilter = kCAFilterNearest;
+        [_canvas addSubview:_world];
+        UIView *dim = [UIView new];
+        dim.backgroundColor = [UIColor colorWithWhite:0 alpha:0.32];
+        dim.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        dim.tag = 7;
+        [_canvas addSubview:dim];
+        _hotbarArt = [UIView new];
+        _hotbarArt.layer.contents = (__bridge id)VesperHotbarArt();
+        _hotbarArt.layer.magnificationFilter = kCAFilterNearest;
+        [_canvas addSubview:_hotbarArt];
+    }
+    _grid = [CAShapeLayer layer];
+    _grid.strokeColor = [UIColor colorWithWhite:1 alpha:0.07].CGColor;
+    _grid.lineWidth = 1;
+    _grid.fillColor = nil;
+    [_canvas.layer addSublayer:_grid];
+    _lineX = [UIView new];
+    _lineY = [UIView new];
+    for (UIView *line in @[_lineX, _lineY]) {
+        line.userInteractionEnabled = NO;
+        [_canvas addSubview:line];
+    }
+    [self lightLines:NO y:NO];
+
+    __weak typeof(self) weak = self;
+    _trash = [VCEButton title:@"bin" style:VCEStyleDanger tap:nil];
+    _trash.userInteractionEnabled = NO;
+    _trash.hidden = YES;
+
+    _toolbar = [UIView new];
+    NSArray *tools = @[
+        [VCEButton title:@"cancel" style:VCEStylePlain tap:^{ [weak close:NO]; }],
+        [VCEButton title:@"reset" style:VCEStylePlain tap:^{ [weak reset]; }],
+        [VCEButton title:@"+ add" style:VCEStylePlain tap:^{ [weak showPalette]; }],
+        [VCEButton title:@"done" style:VCEStyleGo tap:^{ [weak close:YES]; }],
+    ];
+    for (VCEButton *b in tools) [_toolbar addSubview:b];
+    [_canvas addSubview:_toolbar];
+    [_canvas addSubview:_trash];
+
+    NSArray<VesperControl *> *saved = VesperControlsLoad();
+    _controls = [NSMutableArray array];
+    for (VesperControl *c in saved) [_controls addObject:[c copy]];
+    _isDefault = saved == nil; // filled in at the first layout pass, when the screen's size is known
+    return self;
+}
+
+#pragma mark layout
+
+- (CGSize)screen { return _canvas.bounds.size; }
+- (CGFloat)pixelScale { return self.window.screen.scale ?: UIScreen.mainScreen.scale; }
+
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    // Always landscape: a portrait screen (an iPhone that didn't turn) gets the canvas turned.
+    CGSize s = self.bounds.size;
+    BOOL turn = s.height > s.width;
+    _canvas.transform = CGAffineTransformIdentity;
+    _canvas.bounds = CGRectMake(0, 0, turn ? s.height : s.width, turn ? s.width : s.height);
+    _canvas.center = CGPointMake(s.width / 2, s.height / 2);
+    if (turn) _canvas.transform = CGAffineTransformMakeRotation(M_PI_2);
+    if (!CGSizeEqualToSize(_laidOut, _canvas.bounds.size)) {
+        _laidOut = _canvas.bounds.size;
+        if (_isDefault) [self loadDefault];
+        [self drawBackground];
+        [self rebuild];
+    }
+}
+
+- (UIEdgeInsets)safe {
+    UIEdgeInsets i = self.safeAreaInsets;
+    // Turned a quarter clockwise: the canvas's top is the screen's right, its left the screen's top.
+    if (self.bounds.size.height > self.bounds.size.width) return UIEdgeInsetsMake(i.right, i.top, i.left, i.bottom);
+    return i;
+}
+
+- (void)loadDefault {
+    _controls = [NSMutableArray array];
+    for (VesperControl *c in VesperControlsDefault(self.screen, self.safe, self.pixelScale)) [_controls addObject:c];
+    _isDefault = YES;
+}
+
+- (void)drawBackground {
+    CGSize s = self.screen;
+    CGFloat cell = s.width / 24;
+    UIBezierPath *path = [UIBezierPath bezierPath];
+    for (CGFloat x = fmod(s.width / 2, cell); x < s.width; x += cell) { [path moveToPoint:CGPointMake(x, 0)]; [path addLineToPoint:CGPointMake(x, s.height)]; }
+    for (CGFloat y = fmod(s.height / 2, cell); y < s.height; y += cell) { [path moveToPoint:CGPointMake(0, y)]; [path addLineToPoint:CGPointMake(s.width, y)]; }
+    _grid.frame = CGRectMake(0, 0, s.width, s.height);
+    _grid.path = path.CGPath;
+    _lineX.frame = CGRectMake(floor(s.width / 2), 0, 1, s.height);
+    _lineY.frame = CGRectMake(0, floor(s.height / 2), s.width, 1);
+    if (_world) {
+        _world.frame = CGRectMake(0, 0, s.width, s.height);
+        _world.image = [self worldFor:s];
+        [_canvas viewWithTag:7].frame = _world.frame;
+        _hotbarArt.frame = VesperControlsHotbarRect(s, self.pixelScale);
+    }
+}
+
+// A little landscape in pixels, the same each time: sky, a cloud or two, grassy hills, dirt.
+- (UIImage *)worldFor:(CGSize)s {
+    int w = 120, h = MAX(40, (int)round(120 * s.height / MAX(1, s.width)));
+    UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat preferredFormat];
+    format.scale = 1;
+    format.opaque = YES;
+    return [[[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(w, h) format:format] imageWithActions:^(UIGraphicsImageRendererContext *ctx) {
+        uint32_t seed = 7;
+        float (^rnd)(void) = ^float { seed = seed * 1664525u + 1013904223u; return (seed >> 8) / 16777216.0f; };
+        for (int y = 0; y < h; y++) {
+            CGFloat t = (CGFloat)y / h;
+            [[UIColor colorWithRed:0.42 + 0.3 * t green:0.62 + 0.22 * t blue:0.98 alpha:1] setFill];
+            UIRectFill(CGRectMake(0, y, w, 1));
+        }
+        [[UIColor colorWithWhite:1 alpha:0.9] setFill];
+        UIRectFill(CGRectMake(14, 8, 16, 3)); UIRectFill(CGRectMake(18, 6, 8, 2));
+        UIRectFill(CGRectMake(70, 12, 20, 3)); UIRectFill(CGRectMake(76, 10, 9, 2));
+        for (int x = 0; x < w; x++) {
+            int top = (int)(h * 0.62 + 3 * sin(x / 9.0) + 2 * sin(x / 4.3 + 1));
+            for (int y = top; y < h; y++) {
+                float n = rnd();
+                UIColor *c;
+                if (y - top < 2) c = n < 0.2 ? [UIColor colorWithRed:0.30 green:0.52 blue:0.18 alpha:1] : [UIColor colorWithRed:0.38 green:0.64 blue:0.24 alpha:1];
+                else if (y - top > 12 && n < 0.05) c = [UIColor colorWithWhite:0.5 alpha:1];
+                else c = n < 0.25 ? [UIColor colorWithRed:0.40 green:0.27 blue:0.16 alpha:1] : [UIColor colorWithRed:0.47 green:0.33 blue:0.20 alpha:1];
+                [c setFill];
+                UIRectFill(CGRectMake(x, y, 1, 1));
+            }
+        }
+    }];
+}
+
+- (CGFloat)unit { return VesperControlsUnit(); }
+
+- (CGRect)frameOf:(VesperControl *)c {
+    CGSize s = self.screen;
+    if ([c.kind isEqualToString:@"hotbar"]) return VesperControlsHotbarRect(s, self.pixelScale);
+    CGFloat side = VesperControlBase(c.kind) * c.size * self.unit;
+    return CGRectMake(c.x * s.width - side / 2, c.y * s.height - side / 2, side, side);
+}
+
+- (void)rebuild {
+    for (VCEItem *item in _items.allValues) [item removeFromSuperview];
+    [_items removeAllObjects];
+    for (VesperControl *c in _controls) {
+        VCEItem *item = [[VCEItem alloc] initWithControl:c];
+        item.frame = [self frameOf:c];
+        item.selected = [c.ident isEqualToString:_selected];
+        _items[c.ident] = item;
+        [_canvas insertSubview:item belowSubview:_toolbar];
+    }
+    if (_selected && !_items[_selected]) _selected = nil;
+    [self layoutTools];
+    [self showInspector];
+}
+
+- (void)layoutTools {
+    CGSize s = self.screen;
+    CGFloat p = 3, x = 0, gap = 8, h = 12 * p;
+    for (VCEButton *b in _toolbar.subviews) {
+        CGFloat w = [b widthFor:p];
+        b.frame = CGRectMake(x, 0, w, h);
+        x += w + gap;
+    }
+    _toolbar.frame = CGRectMake(round((s.width - (x - gap)) / 2), round(s.height / 2 - h / 2), x - gap, h);
+    CGRect bar = VesperControlsHotbarRect(s, self.pixelScale);
+    CGFloat tw = [_trash widthFor:p];
+    _trash.frame = CGRectMake(round((s.width - tw) / 2), CGRectGetMinY(bar) - h - 12, tw, h);
+}
+
+- (void)lightLines:(BOOL)x y:(BOOL)y {
+    UIColor *dim = [UIColor colorWithWhite:1 alpha:0.18], *lit = [UIColor colorWithRed:1 green:0.9 blue:0.3 alpha:0.95];
+    _lineX.backgroundColor = x ? lit : dim;
+    _lineY.backgroundColor = y ? lit : dim;
+}
+
+- (VesperControl *)control:(NSString *)ident {
+    for (VesperControl *c in _controls) if ([c.ident isEqualToString:ident]) return c;
+    return nil;
+}
+
+- (void)changed {
+    _isDefault = NO;
+}
+
+#pragma mark touches: select and drag
+
+- (VesperControl *)controlAt:(CGPoint)p {
+    for (VesperControl *c in _controls.reverseObjectEnumerator) {
+        if ([c.kind isEqualToString:@"hotbar"]) continue;
+        if (CGRectContainsPoint(CGRectInset([self frameOf:c], -6, -6), p)) return c;
+    }
+    for (VesperControl *c in _controls) { // the hotbar last: buttons near it come first
+        if ([c.kind isEqualToString:@"hotbar"] && CGRectContainsPoint(CGRectInset([self frameOf:c], -2, -4), p)) return c;
+    }
+    return nil;
+}
+
+- (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+    UITouch *t = touches.anyObject;
+    if (_dragTouch || _sheet) return;
+    CGPoint p = [t locationInView:_canvas];
+    VesperControl *c = [self controlAt:p];
+    [self select:c.ident];
+    if (!c) return;
+    _dragTouch = t;
+    _dragStart = p;
+    _dragMoved = NO;
+    CGSize s = self.screen;
+    _dragOffset = CGPointMake(p.x - c.x * s.width, p.y - c.y * s.height);
+}
+
+- (void)touchesMoved:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+    if (!_dragTouch || ![touches containsObject:_dragTouch]) return;
+    VesperControl *c = [self control:_selected];
+    if (!c) return;
+    CGPoint p = [_dragTouch locationInView:_canvas];
+    if (!_dragMoved && hypot(p.x - _dragStart.x, p.y - _dragStart.y) < 6) return;
+    if (!_dragMoved) {
+        _dragMoved = YES;
+        _inspector.hidden = YES;
+        _toolbar.hidden = YES;
+        _trash.hidden = NO;
+        [_canvas bringSubviewToFront:_trash];
+    }
+    BOOL overBin = CGRectContainsPoint(CGRectInset(_trash.frame, -16, -16), p);
+    _trash.highlighted = overBin;
+    _items[c.ident].alpha = overBin ? 0.35 : MAX(0.25, c.opacity);
+    if ([c.kind isEqualToString:@"hotbar"]) return; // where the game draws it: it doesn't move
+    CGSize s = self.screen;
+    CGRect f = [self frameOf:c];
+    CGFloat hw = f.size.width / 2, hh = f.size.height / 2;
+    CGFloat cx = MIN(s.width - hw, MAX(hw, p.x - _dragOffset.x)), cy = MIN(s.height - hh, MAX(hh, p.y - _dragOffset.y));
+    BOOL snapX = fabs(cx - s.width / 2) < kSnap, snapY = fabs(cy - s.height / 2) < kSnap;
+    if (snapX) cx = s.width / 2;
+    if (snapY) cy = s.height / 2;
+    [self lightLines:snapX y:snapY];
+    c.x = cx / s.width;
+    c.y = cy / s.height;
+    _items[c.ident].frame = [self frameOf:c];
+    [self changed];
+}
+
+- (void)touchesEnded:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event { [self endDrag:touches cancelled:NO]; }
+- (void)touchesCancelled:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event { [self endDrag:touches cancelled:YES]; }
+
+- (void)endDrag:(NSSet<UITouch *> *)touches cancelled:(BOOL)cancelled {
+    if (!_dragTouch || ![touches containsObject:_dragTouch]) return;
+    BOOL moved = _dragMoved;
+    BOOL bin = moved && !cancelled && _trash.highlighted;
+    _dragTouch = nil;
+    _dragMoved = NO;
+    _trash.hidden = YES;
+    _trash.highlighted = NO;
+    _toolbar.hidden = NO;
+    [self lightLines:NO y:NO];
+    if (bin) { [self removeSelected]; return; }
+    VesperControl *c = [self control:_selected];
+    if (c) _items[c.ident].alpha = [c.kind isEqualToString:@"hotbar"] ? 1 : MAX(0.25, c.opacity);
+    [self showInspector];
+}
+
+- (void)select:(NSString *)ident {
+    _selected = ident;
+    for (NSString *key in _items) _items[key].selected = [key isEqualToString:ident];
+    [self showInspector];
+}
+
+- (void)removeSelected {
+    VesperControl *c = [self control:_selected];
+    if (!c) return;
+    [_controls removeObject:c];
+    [_items[c.ident] removeFromSuperview];
+    [_items removeObjectForKey:c.ident];
+    _selected = nil;
+    [self changed];
+    [self showInspector];
+    [[UIImpactFeedbackGenerator.alloc initWithStyle:UIImpactFeedbackStyleMedium] impactOccurred];
+}
+
+#pragma mark the selected control's settings
+
+- (void)showInspector {
+    [_inspector removeFromSuperview];
+    _inspector = nil;
+    VesperControl *c = [self control:_selected];
+    if (!c || _sheet) return;
+    __weak typeof(self) weak = self;
+    VCEPanel *panel = [VCEPanel new];
+    CGFloat pad = 14, width = 330, y = pad, p = 3;
+    VCELabel *title = [VCELabel text:VesperControlName(c.kind) px:3];
+    CGSize ts = title.fit;
+    title.frame = CGRectMake(pad, y, ts.width, ts.height);
+    [panel addSubview:title];
+    y += ts.height + 10;
+
+    BOOL hotbar = [c.kind isEqualToString:@"hotbar"];
+    if (hotbar) {
+        for (NSString *line in @[@"stays where the game", @"draws it. remove it and", @"a tap there is a tap", @"on the world."]) {
+            VCELabel *l = [VCELabel text:line px:2];
+            CGSize ls = l.fit;
+            l.frame = CGRectMake(pad, y, ls.width, ls.height);
+            [panel addSubview:l];
+            y += ls.height + 4;
+        }
+        y += 6;
+    } else {
+        y = [self slider:@"size" panel:panel y:y width:width value:c.size min:0.4 max:2.5 pad:pad change:^(CGFloat v) {
+            VesperControl *cc = [weak control:weak.selected];
+            cc.size = round(v * 20) / 20;
+            weak.items[cc.ident].frame = [weak frameOf:cc];
+            [weak changed];
+            return [NSString stringWithFormat:@"%d%%", (int)round(cc.size * 100)];
+        }];
+        y = [self slider:@"opacity" panel:panel y:y width:width value:c.opacity min:0.1 max:1 pad:pad change:^(CGFloat v) {
+            VesperControl *cc = [weak control:weak.selected];
+            cc.opacity = round(v * 20) / 20;
+            weak.items[cc.ident].alpha = MAX(0.25, cc.opacity);
+            [weak changed];
+            return [NSString stringWithFormat:@"%d%%", (int)round(cc.opacity * 100)];
+        }];
+    }
+
+    NSMutableArray<VCEButton *> *row = [NSMutableArray array];
+    if (VesperControlCanToggle(c.kind)) {
+        [row addObject:[VCEButton title:c.toggle ? @"toggle" : @"hold" style:c.toggle ? VCEStyleOn : VCEStylePlain tap:^{
+            VesperControl *cc = [weak control:weak.selected];
+            cc.toggle = !cc.toggle;
+            [weak changed];
+            [weak showInspector];
+        }]];
+    }
+    if ([c.kind isEqualToString:@"key"]) {
+        [row addObject:[VCEButton title:[@"key " stringByAppendingString:VesperControlKeyShort(c.key)] style:VCEStylePlain tap:^{ [weak showKeys]; }]];
+        [row addObject:[VCEButton title:@"label" style:VCEStylePlain tap:^{ [weak askLabel]; }]];
+    }
+    [row addObject:[VCEButton title:@"remove" style:VCEStyleDanger tap:^{ [weak removeSelected]; }]];
+    CGFloat x = pad;
+    for (VCEButton *b in row) {
+        CGFloat w = [b widthFor:p];
+        if (x + w > width - pad && x > pad) { x = pad; y += 12 * p + 8; }
+        b.frame = CGRectMake(x, y, w, 12 * p);
+        [panel addSubview:b];
+        x += w + 8;
+    }
+    y += 12 * p + pad;
+
+    // Above the toolbar if the control is in the lower half of the screen, below it otherwise.
+    CGSize s = self.screen;
+    CGRect bar = _toolbar.frame;
+    CGFloat top = c.y > 0.5 || hotbar ? CGRectGetMinY(bar) - 10 - y : CGRectGetMaxY(bar) + 10;
+    top = MIN(s.height - y - 4, MAX(4, top));
+    panel.frame = CGRectMake(round((s.width - width) / 2), round(top), width, y);
+    _inspector = panel;
+    [_canvas addSubview:panel];
+}
+
+- (CGFloat)slider:(NSString *)name panel:(UIView *)panel y:(CGFloat)y width:(CGFloat)width value:(CGFloat)value
+              min:(CGFloat)min max:(CGFloat)max pad:(CGFloat)pad change:(NSString *(^)(CGFloat))change {
+    VCELabel *label = [VCELabel text:name px:2];
+    CGSize ls = label.fit;
+    label.frame = CGRectMake(pad, y + 12, ls.width, ls.height);
+    [panel addSubview:label];
+    VCELabel *shown = [VCELabel text:@"" px:2];
+    VCESlider *slider = [[VCESlider alloc] initWithFrame:CGRectMake(pad + 72, y, width - 2 * pad - 72 - 52, 36)];
+    slider.minimum = min;
+    slider.maximum = max;
+    slider.value = value;
+    slider.accessibilityLabel = name.capitalizedString;
+    [panel addSubview:slider];
+    void (^show)(NSString *) = ^(NSString *text) {
+        shown.text = text;
+        slider.accessibilityValue = text;
+        CGSize ss = shown.fit;
+        shown.frame = CGRectMake(width - pad - ss.width, y + 12, ss.width, ss.height);
+    };
+    show(change(value));
+    [panel addSubview:shown];
+    __weak VCESlider *weakSlider = slider;
+    [slider addAction:[UIAction actionWithHandler:^(UIAction *a) { show(change(weakSlider.value)); }] forControlEvents:UIControlEventValueChanged];
+    return y + 40;
+}
+
+- (void)askLabel {
+    VesperControl *c = [self control:_selected];
+    if (!c) return;
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Button label"
+        message:@"Up to 6 letters, numbers or signs. Leave it empty to show the key." preferredStyle:UIAlertControllerStyleAlert];
+    [alert addTextFieldWithConfigurationHandler:^(UITextField *field) {
+        field.text = c.label;
+        field.placeholder = VesperControlKeyShort(c.key);
+        field.autocapitalizationType = UITextAutocapitalizationTypeAllCharacters;
+        field.autocorrectionType = UITextAutocorrectionTypeNo;
+    }];
+    __weak typeof(self) weak = self;
+    [alert addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"Save" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+        NSString *text = [alert.textFields.firstObject.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet].uppercaseString;
+        c.label = [text substringToIndex:MIN(6, text.length)];
+        [weak.items[c.ident] refresh];
+        [weak changed];
+    }]];
+    [self.presenter presentViewController:alert animated:YES completion:nil];
+}
+
+- (UIViewController *)presenter {
+    UIViewController *vc = self.window.rootViewController;
+    while (vc.presentedViewController) vc = vc.presentedViewController;
+    return vc;
+}
+
+#pragma mark sheets: Add, keys
+
+- (void)closeSheet {
+    [_sheet removeFromSuperview];
+    _sheet = nil;
+    _toolbar.hidden = NO;
+    [self showInspector];
+}
+
+// A panel over the middle of the screen with a title, a close button and a grid of tiles.
+- (void)sheet:(NSString *)title tiles:(NSArray<VCETile *> *)tiles tile:(CGSize)tile {
+    [self closeSheet];
+    [_inspector removeFromSuperview];
+    _inspector = nil;
+    _toolbar.hidden = YES;
+    CGSize s = self.screen;
+    UIEdgeInsets safe = self.safe;
+    CGFloat w = MIN(s.width - MAX(safe.left, safe.right) * 2 - 24, 640), h = s.height - safe.top - safe.bottom - 24;
+    VCEPanel *panel = [[VCEPanel alloc] initWithFrame:CGRectMake(round((s.width - w) / 2), round((s.height - h) / 2), w, h)];
+    VCELabel *t = [VCELabel text:title px:3];
+    CGSize ts = t.fit;
+    t.frame = CGRectMake(16, 16, ts.width, ts.height);
+    [panel addSubview:t];
+    __weak typeof(self) weak = self;
+    VCEButton *close = [VCEButton title:@"close" style:VCEStylePlain tap:^{ [weak closeSheet]; }];
+    CGFloat cw = [close widthFor:3];
+    close.frame = CGRectMake(w - cw - 10, 8, cw, 36);
+    [panel addSubview:close];
+    UIScrollView *scroll = [[UIScrollView alloc] initWithFrame:CGRectMake(8, 52, w - 16, h - 60)];
+    scroll.indicatorStyle = UIScrollViewIndicatorStyleWhite;
+    NSInteger cols = MAX(1, (NSInteger)floor((w - 16) / tile.width));
+    CGFloat cellW = (w - 16) / cols;
+    for (NSUInteger i = 0; i < tiles.count; i++) {
+        tiles[i].frame = CGRectMake((i % cols) * cellW, (i / cols) * tile.height, cellW, tile.height);
+        [scroll addSubview:tiles[i]];
+    }
+    scroll.contentSize = CGSizeMake(w - 16, ceil((CGFloat)tiles.count / cols) * tile.height);
+    [panel addSubview:scroll];
+    _sheet = panel;
+    _sheetScroll = scroll;
+    [_canvas addSubview:panel];
+}
+
+- (void)showPalette {
+    __weak typeof(self) weak = self;
+    NSMutableArray<VCETile *> *tiles = [NSMutableArray array];
+    for (NSString *kind in VesperControlKinds()) {
+        CGImageRef art; CGFloat aspect = 1;
+        if ([kind isEqualToString:@"joystick"]) art = VesperStickArt(NO);
+        else if ([kind isEqualToString:@"hotbar"]) { art = VesperHotbarArt(); aspect = 182.0 / 22; }
+        else if ([kind isEqualToString:@"key"]) art = VesperControlArt(nil, @"KEY", NO);
+        else art = VesperControlArt(VesperControlGlyph(kind), nil, NO);
+        VCETile *tile = [[VCETile alloc] initWithArt:art aspect:aspect name:VesperControlName(kind) tap:^{ [weak add:kind]; }];
+        BOOL taken = NO;
+        if (VesperControlSingle(kind)) for (VesperControl *c in _controls) if ([c.kind isEqualToString:kind]) taken = YES;
+        tile.enabled = !taken;
+        tile.alpha = taken ? 0.3 : 1;
+        [tiles addObject:tile];
+    }
+    [self sheet:@"add a control" tiles:tiles tile:CGSizeMake(112, 92)];
+}
+
+- (void)add:(NSString *)kind {
+    CGSize s = self.screen;
+    // Put in a free spot near the middle, above the toolbar: a little to one side for each one there.
+    CGFloat x = 0.5, y = 0.32;
+    for (int tries = 0; tries < 8; tries++) {
+        BOOL clash = NO;
+        for (VesperControl *c in _controls) if (fabs(c.x - x) * s.width < 30 && fabs(c.y - y) * s.height < 30) clash = YES;
+        if (!clash) break;
+        x += (tries % 2 ? -1 : 1) * (tries / 2 + 1) * 0.07;
+    }
+    VesperControl *c = [VesperControl kind:kind x:x y:y];
+    if ([kind isEqualToString:@"hotbar"]) {
+        CGRect bar = VesperControlsHotbarRect(s, self.pixelScale);
+        c.x = CGRectGetMidX(bar) / s.width;
+        c.y = CGRectGetMidY(bar) / s.height;
+    }
+    [_controls addObject:c];
+    [self changed];
+    _selected = c.ident;
+    [self closeSheet];
+    [self rebuild];
+    if ([kind isEqualToString:@"key"]) [self showKeys];
+}
+
+- (void)showKeys {
+    __weak typeof(self) weak = self;
+    VesperControl *c = [self control:_selected];
+    NSMutableArray<VCETile *> *tiles = [NSMutableArray array];
+    for (NSString *key in VesperControlKeyNames()) {
+        VCETile *tile = [[VCETile alloc] initWithArt:VesperControlArt(nil, VesperControlKeyShort(key), [key isEqualToString:c.key])
+                                              aspect:1 name:nil tap:^{
+            VesperControl *cc = [weak control:weak.selected];
+            cc.key = key;
+            [weak.items[cc.ident] refresh];
+            [weak changed];
+            [weak closeSheet];
+        }];
+        tile.accessibilityLabel = key;
+        [tiles addObject:tile];
+    }
+    [self sheet:@"pick a key" tiles:tiles tile:CGSizeMake(60, 58)];
+}
+
+#pragma mark reset, done, cancel
+
+- (void)reset {
+    _selected = nil;
+    [self loadDefault];
+    [self rebuild];
+}
+
+- (void)close:(BOOL)save {
+    if (save) VesperControlsSave(_isDefault ? nil : _controls);
+    void (^done)(void) = self.onClose;
+    [UIView animateWithDuration:0.15 animations:^{ self.alpha = 0; } completion:^(BOOL finished) {
+        [self removeFromSuperview];
+        if (done) done();
+    }];
+}
+
+@end
+
+#pragma mark - the screen for the Java tab
+
+@implementation VesperControlsEditorController
+
+- (instancetype)init {
+    if (!(self = [super initWithNibName:nil bundle:nil])) return nil;
+    self.modalPresentationStyle = UIModalPresentationFullScreen;
+    self.modalTransitionStyle = UIModalTransitionStyleCrossDissolve;
+    return self;
+}
+
+- (void)loadView {
+    VesperControlsEditor *editor = [[VesperControlsEditor alloc] initWithFrame:UIScreen.mainScreen.bounds overGame:NO];
+    __weak typeof(self) weak = self;
+    editor.onClose = ^{
+        UIViewController *presenter = weak.presentingViewController;
+        [weak dismissViewControllerAnimated:NO completion:^{
+            // Back to the page the right way up.
+            if (@available(iOS 16.0, *)) {
+                [presenter setNeedsUpdateOfSupportedInterfaceOrientations];
+                UIWindowScene *scene = presenter.view.window.windowScene;
+                if (scene && UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPhone) {
+                    [scene requestGeometryUpdateWithPreferences:[[UIWindowSceneGeometryPreferencesIOS alloc]
+                        initWithInterfaceOrientations:UIInterfaceOrientationMaskPortrait] errorHandler:nil];
+                }
+            }
+        }];
+    };
+    self.view = editor;
+}
+
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated];
+    if (@available(iOS 16.0, *)) {
+        [self setNeedsUpdateOfSupportedInterfaceOrientations];
+        UIWindowScene *scene = self.view.window.windowScene ?: self.presentingViewController.view.window.windowScene;
+        [scene requestGeometryUpdateWithPreferences:[[UIWindowSceneGeometryPreferencesIOS alloc]
+            initWithInterfaceOrientations:UIInterfaceOrientationMaskLandscape] errorHandler:nil];
+    }
+}
+
+- (UIInterfaceOrientationMask)supportedInterfaceOrientations { return UIInterfaceOrientationMaskLandscape; }
+- (UIInterfaceOrientation)preferredInterfaceOrientationForPresentation { return UIInterfaceOrientationLandscapeRight; }
+- (BOOL)prefersStatusBarHidden { return YES; }
+- (BOOL)prefersHomeIndicatorAutoHidden { return YES; }
+- (UIRectEdge)preferredScreenEdgesDeferringSystemGestures { return UIRectEdgeAll; }
+
+@end

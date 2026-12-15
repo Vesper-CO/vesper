@@ -1,0 +1,36 @@
+# The touch controls and their layout editor in the iOS Simulator, without the game
+# (ios/tools/controls-sim): checks with made-up touches, and a screenshot of each screen.
+name: iOS touch controls (simulator)
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'ios/Natives/vesper/VesperControls*'
+      - 'ios/Natives/vesper/VesperHorizonControls*'
+      - 'ios/tools/controls-sim/**'
+      - '.github/workflows/ios-controls-sim.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-controls-sim-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  simulator:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Checks and screenshots
+        run: bash ios/tools/controls-sim/run.sh "$RUNNER_TEMP/controls-sim"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: controls-sim
+          path: |
+            ${{ runner.temp }}/controls-sim/checks.txt
+            ${{ runner.temp }}/controls-sim/shots
+          if-no-files-found: warn
