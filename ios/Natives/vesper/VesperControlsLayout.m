@@ -46,7 +46,7 @@ static const Kind kKinds[] = {
     {"perspective", "View (F5)", "view", 32, NO},
     {"playerlist", "Player list", "list", 32, NO},
     {"hotbar", "Hotbar", "", 0, NO},
-    {"key", "Key", "", 48, NO},
+    {"key", "Key", "", 48, YES},
 };
 
 static const Kind *KindOf(NSString *kind) {
@@ -242,7 +242,9 @@ NSArray<VesperControl *> *VesperControlsLoad(void) {
         c.opacity = Number(d[@"opacity"], 1, 0.1, 1);
         if ([d[@"toggle"] isKindOfClass:NSNumber.class]) c.toggle = VesperControlCanToggle(kind) && [d[@"toggle"] boolValue];
         if ([kind isEqualToString:@"key"]) {
-            if ([d[@"key"] isKindOfClass:NSString.class] && VesperControlKeyIndex(d[@"key"]) >= 0) c.key = d[@"key"];
+            // A key this Vesper can't press (from a newer one): left out, as Android does.
+            if (![d[@"key"] isKindOfClass:NSString.class] || VesperControlKeyIndex(d[@"key"]) < 0) continue;
+            c.key = d[@"key"];
             if ([d[@"label"] isKindOfClass:NSString.class]) c.label = [d[@"label"] substringToIndex:MIN(6, [d[@"label"] length])];
         }
         [ids addObject:c.ident];

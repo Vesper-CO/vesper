@@ -130,13 +130,13 @@ static void RunChecks(UIView *host) {
                      "{\"kind\":\"key\",\"x\":0.4,\"y\":0.4,\"key\":\"NoSuchKey\"},{\"kind\":\"jump\",\"x\":0.6,\"y\":0.6,\"toggle\":true}]}";
     [odd writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:nil];
     NSArray<VesperControl *> *read = VesperControlsLoad();
-    Check(read.count == 5, [NSString stringWithFormat:@"odd file: unknown kind and second joystick left out (%lu read)", (unsigned long)read.count]);
+    Check(read.count == 4, [NSString stringWithFormat:@"odd file: unknown kind, unknown key and second joystick left out (%lu read)", (unsigned long)read.count]);
     VesperControl *j = read.firstObject;
     Check(j.x == 1 && j.y == 0 && j.size == 2.5 && j.opacity == 0.1, @"odd file: values kept in range");
     Check(![read[1].ident isEqualToString:@"a"], @"odd file: a repeated id gets a new one");
     Check([read[1].key isEqualToString:@"KeyG"] && [read[1].label isEqualToString:@"GLIDE1"], @"key button: key kept, label cut to 6");
-    Check([read[3].key isEqualToString:@"KeyF"], @"key button with an unknown key: F");
-    Check(!read[4].toggle, @"jump can't toggle");
+    Check([read[2].kind isEqualToString:@"joystick"] && !read[3].toggle, @"jump can't toggle");
+    Check(VesperControlCanToggle(@"key") && VesperControlCanToggle(@"sprint") && !VesperControlCanToggle(@"use"), @"keys, sneak and sprint can toggle");
     Check(VesperControlsScreenGestures(), @"no screenGestures in the file: on");
     Check([VesperControlName(@"attack") isEqualToString:@"Attack / break"] && [VesperControlName(@"use") isEqualToString:@"Use / interact"], @"palette names attack and use clearly");
 

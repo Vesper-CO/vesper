@@ -6,7 +6,7 @@
 //   {"version":1,"controls":[{"id","kind","x","y","size","opacity","toggle","key","label"}]}
 // x and y are the control's centre as a fraction of the screen's width and height; size multiplies
 // the control's own size (and the Touch controls size setting); opacity 0.1 to 1; toggle (sneak,
-// sprint) keeps it down until tapped again; key and label only for kind "key", key a W3C
+// sprint, a key button) keeps it down until tapped again; key and label only for kind "key", key a W3C
 // KeyboardEvent.code name ("KeyF", "Digit0", "F3", "Space"...). The hotbar is where the game draws
 // it: its x and y are kept but not used, and without it a tap on the hotbar is a tap on the world.
 // A missing or broken file is the default layout: the controls as they were before the editor.
