@@ -164,6 +164,23 @@ public final class CallbackBridge {
             case 340: return KeyEvent.KEYCODE_SHIFT_LEFT;
             case 341: return KeyEvent.KEYCODE_CTRL_LEFT;
             case 342: return KeyEvent.KEYCODE_ALT_LEFT;
+            case 39: return KeyEvent.KEYCODE_APOSTROPHE;
+            case 44: return KeyEvent.KEYCODE_COMMA;
+            case 45: return KeyEvent.KEYCODE_MINUS;
+            case 46: return KeyEvent.KEYCODE_PERIOD;
+            case 59: return KeyEvent.KEYCODE_SEMICOLON;
+            case 61: return KeyEvent.KEYCODE_EQUALS;
+            case 91: return KeyEvent.KEYCODE_LEFT_BRACKET;
+            case 92: return KeyEvent.KEYCODE_BACKSLASH;
+            case 93: return KeyEvent.KEYCODE_RIGHT_BRACKET;
+            case 96: return KeyEvent.KEYCODE_GRAVE;
+            case 260: return KeyEvent.KEYCODE_INSERT;
+            case 261: return KeyEvent.KEYCODE_FORWARD_DEL;
+            case 266: return KeyEvent.KEYCODE_PAGE_UP;
+            case 267: return KeyEvent.KEYCODE_PAGE_DOWN;
+            case 268: return KeyEvent.KEYCODE_MOVE_HOME;
+            case 269: return KeyEvent.KEYCODE_MOVE_END;
+            case 280: return KeyEvent.KEYCODE_CAPS_LOCK;
             default: return 0;
         }
     }

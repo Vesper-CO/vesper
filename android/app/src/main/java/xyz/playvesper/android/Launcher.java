@@ -299,6 +299,9 @@ final class Launcher {
             case "controls_size":
                 if (a.has("size")) return new JSONObject().put("size", Game.setControlsSize(app, a.getDouble("size")));
                 return new JSONObject().put("size", Game.controlsSize(app));
+            case "controls_edit":
+                activity.runOnUiThread(() -> activity.startActivity(new android.content.Intent(activity, ControlsEditor.class)));
+                return null;
             case "graphics_api":
                 if (a.has("api")) return new JSONObject().put("api", Game.setGraphics(app, a.getString("api")));
                 return new JSONObject().put("api", Game.graphics(app));

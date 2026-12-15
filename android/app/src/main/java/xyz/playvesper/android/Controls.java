@@ -2,9 +2,7 @@ package xyz.playvesper.android;
 
 import android.app.Activity;
 import android.content.Context;
-import android.graphics.Bitmap;
 import android.graphics.Canvas;
-import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
@@ -27,35 +25,35 @@ import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputMethodManager;
 
 import java.io.File;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 
 /**
- * Vesper's touch controls for Horizon, the same layout as Vesper for iOS (VesperHorizonControls.m): a joystick
- * bottom left (pushed past its edge: sprint), jump and sneak bottom right, view, chat and pause at the top, the
- * inventory beside the hotbar. Tap the world to use or hit, hold it to break, drag to look; tap a hotbar slot to
- * pick it, hold it to drop. In menus a finger points and clicks, a second finger scrolls.
+ * Vesper's touch controls, the same as Vesper for iOS (VesperHorizonControls.m), for Horizon and the Java engine.
+ * Where the controls are and which there are is the player's layout (TouchLayout, made in ControlsEditor); by
+ * default a joystick bottom left (pushed past its edge: sprint), jump and sneak bottom right, view, chat and pause
+ * at the top, the inventory beside the hotbar. Tap the world to use or hit, hold it to break, drag to look; tap a
+ * hotbar slot to pick it, hold it to drop. In menus a finger points and clicks, a second finger scrolls, and the
+ * top corners have Back, Edit controls and (for the Java engine's menus) the keyboard.
  *
  * It lives in a window of its own over the game's (NativeActivity hands its own window's input to the game), and
  * sends keys and the mouse through Horizon's JNI calls, as a keyboard and mouse would.
  */
 final class Controls extends View {
-    // Sizes at the default control size (1.0), in dp; the Controls size setting scales them.
-    private static final float STICK_RADIUS = 62, KNOB = 54, ACTION = 64, TOP = 32, LOOK_SCALE = 2.2f, TAP_MOVE = 12;
+    // Sizes at the default control size (1.0), in dp; the Controls size setting scales them (and each control's
+    // own size in the layout).
+    private static final float KNOB = 54f / 124, TOP = 32, LOOK_SCALE = 2.2f, TAP_MOVE = 12;
     private static final long HOLD = 320, TAP = 280, DROP_HOLD = 450, DROP_REPEAT = 220;
 
     private enum Role { NONE, STICK, LOOK, BUTTON, POINT, SCROLL, HOTBAR }
 
+    /** A control on the screen: one of the layout's, or one of the menus' own (Back, Edit, Keyboard). */
     private static final class Button {
-        final String name, action;
-        String symbol;
+        final String name, action, symbol;
         final boolean menu, toggle;
+        TouchLayout.Item item; // null for the menus' own
         boolean on, lit, hidden;
         final RectF frame = new RectF();
 
@@ -65,6 +63,22 @@ final class Controls extends View {
             this.action = action;
             this.menu = menu;
             this.toggle = toggle;
+        }
+
+        static Button of(TouchLayout.Item it) {
+            TouchLayout.Kind k = TouchLayout.kind(it.kind);
+            String action;
+            if ("key".equals(it.kind)) action = "key:" + TouchLayout.Keys.index(it.key);
+            else if (k.mouse >= 0) action = "mouse:" + k.mouse;
+            else if (k.key >= 0) action = "key:" + k.key;
+            else action = "none:0";
+            Button b = new Button(it.id, k.glyph, action, false, it.toggle);
+            b.item = it;
+            return b;
+        }
+
+        boolean isKind(String kind) {
+            return item != null && kind.equals(item.kind);
         }
     }
 
@@ -85,7 +99,17 @@ final class Controls extends View {
     private final float dp, size;
     private final String optionsPath;
     private final SparseArray<Touch> touches = new SparseArray<>();
+    // The layout's controls, then the menus' own.
     private final List<Button> buttons = new ArrayList<>();
+    private final List<Button> menuButtons = new ArrayList<>();
+    private final File layoutFile;
+    private long layoutStamp = -1;
+    private int ticks;
+    private boolean defaultLayout;
+    private Button stick; // the layout's joystick, if it has one
+    private boolean hotbarOn;
+    // Tap the world to use, hold it to attack (off when someone plays with the Attack and Use buttons).
+    private boolean screenGestures = true;
     private final Set<Integer> stickKeys = new HashSet<>();
     private final Paint pixels = new Paint();
     // What's been typed since the keyboard came up: drawn above it, since it covers the game's text box.
@@ -93,6 +117,7 @@ final class Controls extends View {
     private final Paint stripPaint = new Paint(), typedPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Runnable overlayFocusOff = () -> input.overlayFocus(false);
     private final float[] stickCenter = new float[2], knobCenter = new float[2];
+    private float stickRadius;
     private boolean captured, attached, textWanted, keyboardShown;
     private int guiScale;
     private long guiScaleRead;
@@ -100,6 +125,8 @@ final class Controls extends View {
     private final Runnable modeTick = new Runnable() {
         @Override
         public void run() {
+            // The editor saved a new layout: use it now.
+            if (++ticks % 5 == 0 && stamp() != layoutStamp) loadLayout();
             refreshMode();
             ui.postDelayed(this, 200);
         }
@@ -144,16 +171,55 @@ final class Controls extends View {
             lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
         }
 
-        // Top, in the middle: three small buttons. Bottom right: jump and sneak. The inventory is the "…"
-        // beside the hotbar.
-        buttons.add(new Button("View", "view", "key:" + GameInput.K_F5, false, false));
-        buttons.add(new Button("Chat", "chat", "key:" + GameInput.K_T, false, false));
-        buttons.add(new Button("Pause", "menu", "key:" + GameInput.K_ESCAPE, true, false));
-        buttons.add(new Button("Jump", "jump", "key:" + GameInput.K_SPACE, false, false));
-        buttons.add(new Button("Sneak", "sneak", "key:" + GameInput.K_SHIFT, false, true));
-        buttons.add(new Button("Inventory", "more", "key:" + GameInput.K_E, false, false));
-        // In menus, for a game that doesn't say when a text field has the focus (the Java engine).
-        buttons.add(new Button("Keyboard", "chat", "keyboard:0", true, false));
+        // The menus' own, in the top corners: Back (Escape), Edit controls, and, for a game that doesn't say when
+        // a text field has the focus (the Java engine), the keyboard.
+        menuButtons.add(new Button("Back", "back", "key:" + GameInput.K_ESCAPE, true, false));
+        menuButtons.add(new Button("Edit", "edit", "edit:0", true, false));
+        menuButtons.add(new Button("Keyboard", "chat", "keyboard:0", true, false));
+        layoutFile = TouchLayout.file(activity);
+        loadLayout();
+    }
+
+    private long stamp() {
+        return layoutFile.isFile() ? layoutFile.lastModified() ^ layoutFile.length() : 0;
+    }
+
+    /** The player's layout (or the default one, placed for this screen in layout()). */
+    private void loadLayout() {
+        layoutStamp = stamp();
+        List<TouchLayout.Item> items = TouchLayout.read(layoutFile);
+        screenGestures = TouchLayout.screenGestures(layoutFile);
+        defaultLayout = items == null;
+        if (defaultLayout) {
+            if (getWidth() == 0) {
+                setButtons(new ArrayList<>());
+                return;
+            }
+            items = TouchLayout.defaults(screen());
+        }
+        setButtons(items);
+        if (getWidth() > 0) layout();
+    }
+
+    private void setButtons(List<TouchLayout.Item> items) {
+        // Same controls (the default layout placed again): keep what's held and toggled.
+        boolean same = items.size() == buttons.size();
+        for (int i = 0; same && i < items.size(); i++) same = items.get(i).id.equals(buttons.get(i).name);
+        if (same) {
+            for (int i = 0; i < items.size(); i++) buttons.get(i).item = items.get(i);
+            return;
+        }
+        releaseAll();
+        for (Button b : buttons) if (b.on) perform(b.action, false);
+        buttons.clear();
+        stick = null;
+        hotbarOn = false;
+        for (TouchLayout.Item it : items) {
+            Button b = Button.of(it);
+            buttons.add(b);
+            if (it.kind.equals("joystick")) stick = b;
+            if (it.kind.equals("hotbar")) hotbarOn = true;
+        }
     }
 
     private static boolean isTablet(Context c) {
@@ -173,7 +239,7 @@ final class Controls extends View {
     }
 
     private Button named(String name) {
-        for (Button b : buttons) if (b.name.equals(name)) return b;
+        for (Button b : menuButtons) if (b.name.equals(name)) return b;
         return null;
     }
 
@@ -189,36 +255,37 @@ final class Controls extends View {
         return r;
     }
 
+    private TouchLayout.Screen screen() {
+        return new TouchLayout.Screen(getWidth(), getHeight(), dp, size * dp, safe(), hotbarRect());
+    }
+
     private void layout() {
-        float w = getWidth(), h = getHeight(), u = size * dp;
-        Rect safe = safe();
-        float left = Math.max(safe.left, 16 * dp) + 10 * dp, right = w - Math.max(safe.right, 16 * dp) - 10 * dp;
-        float bottom = h - Math.max(safe.bottom, 12 * dp) - 10 * dp, top = Math.max(safe.top, 8 * dp) + 8 * dp;
-        float r = STICK_RADIUS * u;
-        stickCenter[0] = left + r + 8 * u;
-        stickCenter[1] = bottom - r - 8 * u;
-        if (stickTouch() == null) {
-            knobCenter[0] = stickCenter[0];
-            knobCenter[1] = stickCenter[1];
+        if (getWidth() == 0) return;
+        TouchLayout.Screen s = screen();
+        // The default layout follows the screen (and the inventory the game's GUI scale).
+        if (defaultLayout) setButtons(TouchLayout.defaults(s));
+        for (Button b : buttons) b.frame.set(s.frame(b.item));
+        if (stick != null) {
+            stickCenter[0] = stick.frame.centerX();
+            stickCenter[1] = stick.frame.centerY();
+            stickRadius = stick.frame.width() / 2;
+            if (stickTouch() == null) {
+                knobCenter[0] = stickCenter[0];
+                knobCenter[1] = stickCenter[1];
+            }
         }
-        float a = ACTION * u;
-        named("Sneak").frame.set(right - a, bottom - a, right, bottom);
-        named("Jump").frame.set(right - a, bottom - 2 * a - 10 * u, right, bottom - a - 10 * u);
-        float t = TOP * u, gap = 4 * u, x = w / 2 - (3 * t + 2 * gap) / 2;
-        String[] row = {"View", "Chat", "Pause"};
-        for (int i = 0; i < row.length; i++) named(row[i]).frame.set(x + i * (t + gap), top, x + i * (t + gap) + t, top + t);
-        Button pause = named("Pause");
-        if (!captured) pause.frame.set(left, top, left + t, top + t);
-        named("Keyboard").frame.set(right - t, top, right, top + t);
-        pause.symbol = captured ? "menu" : "back";
-        RectF bar = hotbarRect();
-        float slot = bar.height(), g = slot / 11;
-        named("Inventory").frame.set(bar.right + g, bar.top, bar.right + g + slot, bar.top + slot);
+        float t = TOP * s.u, left = s.left(), right = s.right(), top = s.top();
+        named("Back").frame.set(left, top, left + t, top + t);
+        Button keyboard = named("Keyboard");
+        keyboard.frame.set(right - t, top, right, top + t);
+        float editRight = keyboard.hidden ? right : right - t - 8 * s.u;
+        named("Edit").frame.set(editRight - t, top, editRight, top + t);
     }
 
     @Override
     protected void onSizeChanged(int w, int h, int ow, int oh) {
         super.onSizeChanged(w, h, ow, oh);
+        if (defaultLayout && buttons.isEmpty()) loadLayout();
         layout();
     }
 
@@ -229,17 +296,7 @@ final class Controls extends View {
         long now = SystemClock.uptimeMillis();
         if (now - guiScaleRead < 2000 || optionsPath == null) return guiScale;
         guiScaleRead = now;
-        guiScale = 0;
-        try {
-            String text = new String(Files.readAllBytes(new File(optionsPath).toPath()), StandardCharsets.UTF_8);
-            for (String line : text.split("\n")) {
-                if (line.startsWith("guiScale:")) {
-                    guiScale = Math.max(0, Integer.parseInt(line.substring(9).trim()));
-                    break;
-                }
-            }
-        } catch (Exception ignored) {
-        }
+        guiScale = TouchLayout.guiScale(optionsPath);
         return guiScale;
     }
 
@@ -249,11 +306,7 @@ final class Controls extends View {
      * 320 x 240 GUI pixels, and the hotbar is 182 x 22 of them, centred at the bottom.
      */
     private RectF hotbarRect() {
-        float w = getWidth(), h = getHeight();
-        int want = guiScaleSetting(), i = 1;
-        while (i != want && w / (i + 1) >= 320 && h / (i + 1) >= 240) i++;
-        float left = (float) Math.floor(w / 2 - 91 * i);
-        return new RectF(left, h - 22 * i, left + 182 * i, h);
+        return TouchLayout.hotbar(getWidth(), getHeight(), guiScaleSetting());
     }
 
     private int slotAt(float x, float y) {
@@ -274,13 +327,14 @@ final class Controls extends View {
         boolean now = input.captured();
         boolean changed = now != captured;
         captured = now;
-        for (Button b : buttons) b.hidden = !(captured || b.menu);
+        for (Button b : buttons) b.hidden = !captured || b.isKind("joystick") || b.isKind("hotbar");
+        for (Button b : menuButtons) b.hidden = captured;
         named("Keyboard").hidden = captured || !(input instanceof JavaInput) || !((JavaInput) input).keyboardButton();
         if (changed) {
             releaseAll();
             layout();
         }
-        if (captured) layout(); // the inventory follows the game's GUI scale
+        layout(); // the inventory follows the game's GUI scale, Edit the keyboard button
         boolean wants = input.textFocused();
         if (wants && !textWanted) showKeyboard();
         else if (!wants && textWanted) hideKeyboard();
@@ -303,6 +357,9 @@ final class Controls extends View {
             case "key": input.key(n, down); break;
             case "mouse": input.mouseButton(n, down); break;
             case "scroll": if (down) input.scroll(n); break;
+            case "edit":
+                if (down) openEditor();
+                break;
             case "keyboard":
                 if (down && input instanceof JavaInput) {
                     ((JavaInput) input).wantKeyboard(true);
@@ -312,6 +369,20 @@ final class Controls extends View {
                 break;
             default: break;
         }
+    }
+
+    /** The controls editor, over the game; the layout it saves is used as soon as it's back. */
+    private void openEditor() {
+        ui.post(() -> {
+            releaseAll();
+            try {
+                activity.startActivity(new android.content.Intent(activity, ControlsEditor.class)
+                        .putExtra(ControlsEditor.EXTRA_SIZE, (double) size / (isTablet(activity) ? 1.2f : 1f))
+                        .putExtra(ControlsEditor.EXTRA_OPTIONS, optionsPath));
+            } catch (RuntimeException e) {
+                System.err.println("Vesper: couldn't open the controls editor: " + e);
+            }
+        });
     }
 
     private final int[] here = new int[2], game = new int[2];
@@ -381,7 +452,7 @@ final class Controls extends View {
     }
 
     private void moveStick(float x, float y) {
-        float radius = STICK_RADIUS * size * dp;
+        float radius = stickRadius;
         float dx = x - stickCenter[0], dy = y - stickCenter[1];
         // The knob stays inside the square base.
         knobCenter[0] = stickCenter[0] + Math.max(-radius, Math.min(radius, dx));
@@ -404,7 +475,9 @@ final class Controls extends View {
         touches.put(id, s);
 
         float pad = 6 * dp;
-        for (Button b : buttons) {
+        List<Button> all = new ArrayList<>(menuButtons);
+        for (int i = buttons.size() - 1; i >= 0; i--) all.add(buttons.get(i)); // the one drawn on top first
+        for (Button b : all) {
             if (b.hidden || !(x >= b.frame.left - pad && x <= b.frame.right + pad && y >= b.frame.top - pad && y <= b.frame.bottom + pad)) continue;
             s.role = Role.BUTTON;
             s.button = b;
@@ -419,7 +492,7 @@ final class Controls extends View {
             return;
         }
 
-        int slot = captured ? slotAt(x, y) : -1;
+        int slot = captured && hotbarOn ? slotAt(x, y) : -1;
         if (slot >= 0) {
             s.role = Role.HOTBAR;
             selectSlot(slot);
@@ -447,8 +520,7 @@ final class Controls extends View {
             return;
         }
 
-        float r = STICK_RADIUS * size * dp;
-        if (Math.hypot(x - stickCenter[0], y - stickCenter[1]) < r * 1.6f && stickTouch() == null) {
+        if (stick != null && Math.hypot(x - stickCenter[0], y - stickCenter[1]) < stickRadius * 1.6f && stickTouch() == null) {
             s.role = Role.STICK;
             moveStick(x, y);
             return;
@@ -456,7 +528,7 @@ final class Controls extends View {
 
         s.role = Role.LOOK;
         s.holdTask = () -> {
-            if (s.role != Role.LOOK || Math.hypot(s.lastX - s.startX, s.lastY - s.startY) > TAP_MOVE * dp) return;
+            if (!screenGestures || s.role != Role.LOOK || Math.hypot(s.lastX - s.startX, s.lastY - s.startY) > TAP_MOVE * dp) return;
             s.holding = true; // held still: break
             input.mouseButton(GameInput.LEFT, true);
         };
@@ -516,7 +588,7 @@ final class Controls extends View {
             case LOOK:
                 if (s.holding) {
                     input.mouseButton(GameInput.LEFT, false);
-                } else if (!cancelled && SystemClock.uptimeMillis() - s.began < TAP
+                } else if (screenGestures && !cancelled && SystemClock.uptimeMillis() - s.began < TAP
                         && Math.hypot(s.lastX - s.startX, s.lastY - s.startY) <= TAP_MOVE * dp) {
                     // A quick tap, as on phone Minecraft: hit a mob, use or place on anything else.
                     int button = input.target() == 2 ? GameInput.LEFT : GameInput.RIGHT;
@@ -766,125 +838,35 @@ final class Controls extends View {
         return super.onKeyDown(keyCode, event);
     }
 
-    // ---------- drawing: pixel art, like phone Minecraft's buttons ----------
-
-    private static final Map<String, String[]> GLYPHS = new HashMap<>();
-
-    static {
-        GLYPHS.put("jump", new String[]{"....##....", "...####...", "..######..", ".########.", "....##....",
-                "....##....", "....##....", "..........", "##########", "##########"});
-        GLYPHS.put("sneak", new String[]{"##########", "##########", "..........", "....##....", "....##....",
-                "....##....", ".########.", "..######..", "...####...", "....##...."});
-        GLYPHS.put("view", new String[]{"..........", "...####...", "..#....#..", ".#..##..#.", "#..####..#",
-                "#..####..#", ".#..##..#.", "..#....#..", "...####...", ".........."});
-        GLYPHS.put("chat", new String[]{"##########", "#........#", "#.######.#", "#........#", "#.####...#",
-                "#........#", "##########", "..###.....", "..##......", "..#......."});
-        GLYPHS.put("menu", new String[]{"..........", "##########", "##########", "..........", "##########",
-                "##########", "..........", "##########", "##########", ".........."});
-        GLYPHS.put("back", new String[]{"......##..", ".....##...", "....##....", "...##.....", "..##......",
-                "..##......", "...##.....", "....##....", ".....##...", "......##.."});
-        GLYPHS.put("more", new String[]{"..........", "..........", "..........", "..........", "##..##..##",
-                "##..##..##", "..........", "..........", "..........", ".........."});
-    }
-
-    private static int white(float w, float a) {
-        int v = Math.round(w * 255);
-        return Color.argb(Math.round(a * 255), v, v, v);
-    }
-
-    private final Map<String, Bitmap> art = new HashMap<>();
-
-    /** A 16 x 16 pixel button: outline, bevel (reversed while pressed), translucent face, the glyph. */
-    private Bitmap buttonArt(String glyph, boolean lit) {
-        String key = glyph + "/" + lit;
-        Bitmap done = art.get(key);
-        if (done != null) return done;
-        Bitmap b = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888);
-        Canvas c = new Canvas(b);
-        Paint p = new Paint();
-        java.util.function.BiConsumer<Integer, int[]> px = (color, r) -> {
-            p.setColor(color);
-            c.drawRect(r[0], r[1], r[0] + r[2], r[1] + r[3], p);
-        };
-        px.accept(white(lit ? 0.93f : 0.72f, lit ? 0.80f : 0.46f), new int[]{1, 1, 14, 14});
-        int light = white(1, lit ? 0.25f : 0.55f), dark = white(0, lit ? 0.35f : 0.28f);
-        px.accept(lit ? dark : light, new int[]{1, 1, 14, 1});
-        px.accept(lit ? dark : light, new int[]{1, 2, 1, 13});
-        px.accept(lit ? light : dark, new int[]{1, 14, 14, 1});
-        px.accept(lit ? light : dark, new int[]{14, 1, 1, 13});
-        int edge = white(0, 0.62f);
-        px.accept(edge, new int[]{1, 0, 14, 1});
-        px.accept(edge, new int[]{1, 15, 14, 1});
-        px.accept(edge, new int[]{0, 1, 1, 14});
-        px.accept(edge, new int[]{15, 1, 1, 14});
-        String[] rows = GLYPHS.get(glyph);
-        int ink = white(0.13f, 0.92f);
-        for (int y = 0; rows != null && y < rows.length; y++) {
-            for (int x = 0; x < rows[y].length(); x++) {
-                if (rows[y].charAt(x) == '#') b.setPixel(3 + x, 3 + y + (lit ? 1 : 0), ink); // pressed: sinks a pixel
-            }
-        }
-        art.put(key, b);
-        return b;
-    }
-
-    /** The joystick in the same pixel art: the base 22 pixels across, the knob 10. */
-    private Bitmap stickArt(boolean knob) {
-        String key = knob ? "knob" : "base";
-        Bitmap done = art.get(key);
-        if (done != null) return done;
-        // Squares with cut corners, like the buttons (and Vesper for iOS): the base 22 pixels across
-        // (o outline, r light rim above and left, d shadow below and right, m see-through middle), the
-        // knob 10 (h light edge, f face, s shadow), so their pixels are the same size.
-        String[] rows = knob ? new String[]{
-                ".oooooooo.", "ohhhhhhhso", "ohffffffso", "ohffffffso", "ohffffffso",
-                "ohffffffso", "ohffffffso", "ohffffffso", "osssssssso", ".oooooooo.",
-        } : new String[]{
-                ".oooooooooooooooooooo.", "orrrrrrrrrrrrrrrrrrrro", "ormmmmmmmmmmmmmmmmmmdo",
-                "ormmmmmmmmmmmmmmmmmmdo", "ormmmmmmmmmmmmmmmmmmdo", "ormmmmmmmmmmmmmmmmmmdo",
-                "ormmmmmmmmmmmmmmmmmmdo", "ormmmmmmmmmmmmmmmmmmdo", "ormmmmmmmmmmmmmmmmmmdo",
-                "ormmmmmmmmmmmmmmmmmmdo", "ormmmmmmmmmmmmmmmmmmdo", "ormmmmmmmmmmmmmmmmmmdo",
-                "ormmmmmmmmmmmmmmmmmmdo", "ormmmmmmmmmmmmmmmmmmdo", "ormmmmmmmmmmmmmmmmmmdo",
-                "ormmmmmmmmmmmmmmmmmmdo", "ormmmmmmmmmmmmmmmmmmdo", "ormmmmmmmmmmmmmmmmmmdo",
-                "ormmmmmmmmmmmmmmmmmmdo", "ormmmmmmmmmmmmmmmmmmdo", "ordddddddddddddddddddo",
-                ".oooooooooooooooooooo.",
-        };
-        Map<Character, Integer> colors = new HashMap<>();
-        colors.put('o', white(0, 0.62f));
-        colors.put('r', white(0.85f, 0.42f));
-        colors.put('d', white(0, 0.30f));
-        colors.put('m', white(0.08f, 0.26f));
-        colors.put('h', white(1, 0.62f));
-        colors.put('f', white(0.75f, 0.66f));
-        colors.put('s', white(0.25f, 0.6f));
-        int n = rows.length;
-        Bitmap b = Bitmap.createBitmap(n, n, Bitmap.Config.ARGB_8888);
-        for (int y = 0; y < n; y++) {
-            for (int x = 0; x < n; x++) {
-                Integer c = colors.get(rows[y].charAt(x));
-                if (c != null) b.setPixel(x, y, c);
-            }
-        }
-        art.put(key, b);
-        return b;
-    }
+    // ---------- drawing: pixel art (ControlArt), like phone Minecraft's buttons ----------
 
     private final RectF dst = new RectF();
 
     @Override
     protected void onDraw(Canvas canvas) {
-        if (captured) {
-            float r = STICK_RADIUS * size * dp, k = KNOB * size * dp / 2;
+        if (captured && stick != null) {
+            pixels.setAlpha(Math.round(stick.item.opacity * 255));
+            float r = stickRadius, k = KNOB * stickRadius;
             dst.set(stickCenter[0] - r, stickCenter[1] - r, stickCenter[0] + r, stickCenter[1] + r);
-            canvas.drawBitmap(stickArt(false), null, dst, pixels);
+            canvas.drawBitmap(ControlArt.stick(false), null, dst, pixels);
             dst.set(knobCenter[0] - k, knobCenter[1] - k, knobCenter[0] + k, knobCenter[1] + k);
-            canvas.drawBitmap(stickArt(true), null, dst, pixels);
+            canvas.drawBitmap(ControlArt.stick(true), null, dst, pixels);
         }
         for (Button b : buttons) {
             if (b.hidden) continue;
-            canvas.drawBitmap(buttonArt(b.symbol, b.lit || b.on), null, b.frame, pixels);
+            pixels.setAlpha(Math.round(b.item.opacity * 255));
+            if (b.isKind("key")) ControlArt.key(canvas, b.frame, label(b.item), b.lit || b.on, pixels);
+            else canvas.drawBitmap(ControlArt.button(b.symbol, b.lit || b.on), null, b.frame, pixels);
+        }
+        pixels.setAlpha(255);
+        for (Button b : menuButtons) {
+            if (!b.hidden) canvas.drawBitmap(ControlArt.button(b.symbol, b.lit || b.on), null, b.frame, pixels);
         }
         if (keyboardShown) drawTyped(canvas);
+    }
+
+    static String label(TouchLayout.Item it) {
+        return it.label != null && !it.label.isEmpty() ? it.label : TouchLayout.Keys.shortName(it.key);
     }
 
     /** What's being typed, in a strip near the top: the keyboard covers the game's chat line and text boxes. */
