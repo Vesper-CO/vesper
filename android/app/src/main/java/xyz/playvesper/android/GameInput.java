@@ -2,7 +2,8 @@ package xyz.playvesper.android;
 
 /** What the touch controls (Controls) send to the game and ask it, for either engine. Called on the UI thread. */
 interface GameInput {
-    // The same order as Horizon's KEYS (vesper-horizon-android/lib.rs).
+    // The same order as Horizon's KEYS (vesper-horizon-android/lib.rs); the rest of them (27 to 70: the other
+    // letters, 0, F keys, arrows, Alt and punctuation, for custom buttons) by name in TouchLayout.Keys.
     int K_W = 0, K_A = 1, K_S = 2, K_D = 3, K_SPACE = 4, K_SHIFT = 5, K_CTRL = 6, K_E = 7, K_Q = 8,
             K_ESCAPE = 9, K_1 = 10, K_ENTER = 19, K_T = 20, K_F5 = 21, K_SLASH = 22, K_F3 = 23, K_TAB = 24,
             K_BACKSPACE = 25, K_C = 26;

@@ -205,8 +205,8 @@ pub extern "system" fn Java_xyz_playvesper_android_Horizon_prepare<'l>(
     vesper_android_glue::set_args(args.into_iter().map(OsString::from).collect());
 }
 
-/// The keys the controls press, by index; Controls.java's K_ constants have the same order.
-const KEYS: [KeyCode; 27] = [
+/// The keys the controls press, by index; GameInput.java's K_ constants and TouchLayout.Keys have the same order.
+const KEYS: [KeyCode; 71] = [
     KeyCode::KeyW,
     KeyCode::KeyA,
     KeyCode::KeyS,
@@ -235,6 +235,51 @@ const KEYS: [KeyCode; 27] = [
     KeyCode::Backspace,
     // Vesper Zoom's key: the touch controls hold it while two fingers pinch.
     KeyCode::KeyC,
+    // For custom buttons in the touch controls' layout (TouchLayout.Keys names them, in this order).
+    KeyCode::KeyB,
+    KeyCode::KeyF,
+    KeyCode::KeyG,
+    KeyCode::KeyH,
+    KeyCode::KeyI,
+    KeyCode::KeyJ,
+    KeyCode::KeyK,
+    KeyCode::KeyL,
+    KeyCode::KeyM,
+    KeyCode::KeyN,
+    KeyCode::KeyO,
+    KeyCode::KeyP,
+    KeyCode::KeyR,
+    KeyCode::KeyU,
+    KeyCode::KeyV,
+    KeyCode::KeyX,
+    KeyCode::KeyY,
+    KeyCode::KeyZ,
+    KeyCode::Digit0,
+    KeyCode::F1,
+    KeyCode::F2,
+    KeyCode::F4,
+    KeyCode::F6,
+    KeyCode::F7,
+    KeyCode::F8,
+    KeyCode::F9,
+    KeyCode::F10,
+    KeyCode::F11,
+    KeyCode::F12,
+    KeyCode::ArrowUp,
+    KeyCode::ArrowDown,
+    KeyCode::ArrowLeft,
+    KeyCode::ArrowRight,
+    KeyCode::AltLeft,
+    KeyCode::Minus,
+    KeyCode::Equal,
+    KeyCode::Comma,
+    KeyCode::Period,
+    KeyCode::Semicolon,
+    KeyCode::BracketLeft,
+    KeyCode::BracketRight,
+    KeyCode::Backquote,
+    KeyCode::Quote,
+    KeyCode::Backslash,
 ];
 
 #[unsafe(no_mangle)]

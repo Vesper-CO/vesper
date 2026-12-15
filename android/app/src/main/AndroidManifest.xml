@@ -67,6 +67,16 @@
             android:resizeableActivity="false"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density|fontScale|layoutDirection|locale|mcc|mnc|touchscreen|colorMode" />
 
+        <!-- The touch controls editor (landscape, like the game), from the launcher or over the game. -->
+        <activity
+            android:name=".ControlsEditor"
+            android:exported="false"
+            android:label="Touch controls"
+            android:screenOrientation="sensorLandscape"
+            android:theme="@style/Vesper.Game"
+            android:windowSoftInputMode="adjustNothing"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density" />
+
         <!-- Set up on this phone: downloads Minecraft from Mojang and prepares Java Edition's resources. -->
         <service
             android:name=".PrepareService"

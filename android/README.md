@@ -4,8 +4,8 @@ Minecraft on Android phones and tablets, from the [Vesper](https://github.com/Ve
 
 - **Java Edition** (test builds): runs on [Horizon](https://github.com/horizon-rust/horizon), Minecraft: Java
   Edition rewritten in Rust, as native code in the app: the game needs no Java runtime. It draws with **Vulkan**,
-  and with **OpenGL ES** where Vulkan doesn't work (or by choice, under Java › Graphics). It has touch controls,
-  and uses resources prepared from your own Minecraft: Java Edition, on the phone or on a computer. Sign in with Microsoft to play online
+  and with **OpenGL ES** where Vulkan doesn't work (or by choice, under Java › Graphics). It has touch controls you can
+  rearrange (Java › Edit touch controls, or the pencil in the game's menus), and uses resources prepared from your own Minecraft: Java Edition, on the phone or on a computer. Sign in with Microsoft to play online
   as yourself (the same device-code sign-in as desktop and iOS Vesper), or play offline.
   Java › **Engine** switches to **Java**: Mojang's own game in a JVM on the phone, in the version you pick
   (releases or snapshots, like desktop Vesper's picker). It lists only the versions it can run: 1.18 and later,
@@ -52,7 +52,8 @@ each came from.
 - `app/`: the Android app (Java; its one library is XZ for Java). `MainActivity` shows the launcher page (`assets/vesper-ui`, Vesper
   for iOS's page with `android.js` for its native calls, answered by `Launcher`). `GameActivity` is a
   NativeActivity in a process of its own (`:game`) that runs Horizon; `Controls` draws the touch controls in a
-  window over it and sends their keys and mouse through `Horizon` (JNI). `ShareClient` is Get from computer;
+  window over it and sends their keys and mouse through `Horizon` (JNI); where they go comes from `TouchLayout`
+  (`controls-layout.json`, edited in `ControlsEditor`, drawn with `ControlArt`). `ShareClient` is Get from computer;
   `Prepare` (run by the foreground service `PrepareService`) is Set up on this phone. The Java engine:
   `JavaEngine` (versions, downloads, deleting, Fabric and Quilt, the JVM's launch), `JavaMods` (the Modrinth and
   CurseForge mod library) and `JavaGameActivity` (in `:game` too), with `JavaInput` turning the controls into

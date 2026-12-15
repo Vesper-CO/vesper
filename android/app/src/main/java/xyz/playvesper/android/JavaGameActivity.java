@@ -180,6 +180,11 @@ public class JavaGameActivity extends Activity implements SurfaceHolder.Callback
             } else {
                 SDLSurface.setNativeSurface(h.getSurface());
             }
+        } else if (CallbackBridge.windowWidth != 0) {
+            // Back from another screen (the controls editor, home): the old surface is gone, so the game draws on
+            // the new one (the GL bridge switches to it at its next frame).
+            h.setFixedSize(CallbackBridge.windowWidth, CallbackBridge.windowHeight);
+            JREUtils.setupBridgeWindow(h.getSurface());
         }
         synchronized (surfaceLock) {
             holder = h;

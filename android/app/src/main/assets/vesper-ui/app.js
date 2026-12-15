@@ -637,6 +637,7 @@ function javaHTML(j) {
     <label class="hz-size"><span>Touch controls size</span>
       <input type="range" min="60" max="160" step="5" value="${controlsSize}" data-hz-size${busy ? ' disabled' : ''}>
       <b>${controlsSize}%</b></label>
+    <button class="btn sm wide" data-hz="controls">Edit touch controls</button>
   </div>`;
 }
 // The version picker: like desktop Vesper's (Releases, Snapshots), with only the versions this build runs, and the
@@ -750,6 +751,7 @@ function rustHTML() {
     <label class="hz-size"><span>Touch controls size</span>
       <input type="range" min="60" max="160" step="5" value="${controlsSize}" data-hz-size${horizon.running ? ' disabled' : ''}>
       <b>${controlsSize}%</b></label>
+    <button class="btn sm wide" data-hz="controls">Edit touch controls</button>
     <label class="hz-gfx"><span>Graphics</span>
       <select data-hz-gfx${horizon.running ? ' disabled' : ''}>
         ${[['auto', 'Vulkan (OpenGL ES if needed)'], ['vulkan', 'Vulkan only'], ['opengl', 'OpenGL ES']].map(([v, t]) => `<option value="${v}"${(horizon.graphics || 'auto') === v ? ' selected' : ''}>${t}</option>`).join('')}
@@ -1439,6 +1441,9 @@ document.addEventListener('click', async (e) => {
     } else if (act === 'prep-cancel') {
       b.disabled = true;
       return await invoke('prepare_cancel');
+    } else if (act === 'controls') {
+      FX.haptic('light');
+      return await invoke('controls_edit');
     } else if (act === 'tune') {
       const r = await invoke('horizon_tune');
       FX.haptic('success');

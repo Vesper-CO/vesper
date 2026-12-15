@@ -8,8 +8,7 @@ import org.lwjgl.glfw.CallbackBridge;
  */
 final class JavaInput implements GameInput {
     // GLFW's key codes for GameInput's keys, in its order.
-    private static final int[] GLFW = {87, 65, 83, 68, 32, 340, 341, 69, 81, 256, 49, 50, 51, 52, 53, 54, 55, 56, 57,
-            257, 84, 294, 47, 292, 258, 259, 67};
+    private static final int[] GLFW = TouchLayout.Keys.glfwByIndex();
     private static final int MOD_SHIFT = 1, MOD_CONTROL = 2;
 
     /** Game pixels per pixel of the game's view (the game may draw at a lower resolution than the screen). */
