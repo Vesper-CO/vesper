@@ -206,7 +206,7 @@ pub extern "system" fn Java_xyz_playvesper_android_Horizon_prepare<'l>(
 }
 
 /// The keys the controls press, by index; GameInput.java's K_ constants and TouchLayout.Keys have the same order.
-const KEYS: [KeyCode; 71] = [
+const KEYS: [KeyCode; 78] = [
     KeyCode::KeyW,
     KeyCode::KeyA,
     KeyCode::KeyS,
@@ -280,6 +280,13 @@ const KEYS: [KeyCode; 71] = [
     KeyCode::Backquote,
     KeyCode::Quote,
     KeyCode::Backslash,
+    KeyCode::Delete,
+    KeyCode::Insert,
+    KeyCode::Home,
+    KeyCode::End,
+    KeyCode::PageUp,
+    KeyCode::PageDown,
+    KeyCode::CapsLock,
 ];
 
 #[unsafe(no_mangle)]

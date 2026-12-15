@@ -66,10 +66,11 @@ public final class ControlsEditor extends Activity {
     private File file;
     private List<TouchLayout.Item> items;
     // The default layout, not moved since: saved as no file, so it keeps following the screen.
-    private boolean pristine, dirty;
+    private boolean pristine, dirty, screenGestures;
     private TouchLayout.Item selected;
     private EditorView stage;
     private LinearLayout toolbar, panel;
+    private Switch gestures;
     private FrameLayout palette;
 
     @Override
@@ -83,6 +84,7 @@ public final class ControlsEditor extends Activity {
         file = TouchLayout.file(this);
         items = TouchLayout.read(file);
         pristine = items == null;
+        screenGestures = TouchLayout.screenGestures(file);
 
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         if (Build.VERSION.SDK_INT >= 28) {
@@ -106,6 +108,24 @@ public final class ControlsEditor extends Activity {
         toolbar.addView(chip("Done", true, v -> done()));
         FrameLayout.LayoutParams tl = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL | Gravity.TOP);
         root.addView(toolbar, tl);
+
+        // Under the toolbar: whether the screen itself attacks and uses, for people who'd rather use the buttons.
+        gestures = new Switch(this);
+        gestures.setText("Tap and hold the screen to attack and use");
+        gestures.setTextColor(Color.WHITE);
+        gestures.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        gestures.setChecked(screenGestures);
+        gestures.setSwitchPadding(px(10));
+        gestures.setPadding(px(14), px(4), px(10), px(4));
+        gestures.setBackground(box(PANEL, px(12)));
+        gestures.setThumbTintList(new ColorStateList(new int[][]{{android.R.attr.state_checked}, {}}, new int[]{ACCENT, 0xFFCFCBE6}));
+        gestures.setTrackTintList(new ColorStateList(new int[][]{{android.R.attr.state_checked}, {}}, new int[]{0x998B7CFF, 0x55FFFFFF}));
+        gestures.setOnCheckedChangeListener((b, on) -> {
+            if (on == screenGestures) return;
+            screenGestures = on;
+            changed();
+        });
+        root.addView(gestures, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL | Gravity.TOP));
 
         panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
@@ -171,11 +191,11 @@ public final class ControlsEditor extends Activity {
 
     private void done() {
         try {
-            if (pristine) {
+            if (pristine && screenGestures) {
                 //noinspection ResultOfMethodCallIgnored
                 file.delete();
             } else {
-                TouchLayout.write(file, items);
+                TouchLayout.write(file, items, screenGestures);
             }
             finish();
         } catch (Exception e) {
@@ -203,6 +223,7 @@ public final class ControlsEditor extends Activity {
                 .setPositiveButton("Reset", (d, w) -> {
                     items = TouchLayout.defaults(screen());
                     select(null);
+                    gestures.setChecked(true);
                     changed();
                     pristine = true;
                 })
@@ -212,12 +233,13 @@ public final class ControlsEditor extends Activity {
 
     private TouchLayout.Item add(String kind) {
         TouchLayout.Screen s = screen();
-        TouchLayout.Item it = TouchLayout.at(s, kind, s.w / 2, s.h / 2, 1);
+        // Below the toolbar and the screen taps switch.
+        TouchLayout.Item it = TouchLayout.at(s, kind, s.w / 2, s.h * 0.7f, 1);
         it.id = TouchLayout.newId(items, kind);
         // Not on top of one already in the middle.
         for (int n = 0; n < 8 && occupied(it); n++) it.x += 0.06f;
         if ("key".equals(kind)) {
-            it.key = "R";
+            it.key = "KeyF";
             it.label = "";
         }
         if ("hotbar".equals(kind)) {
@@ -277,10 +299,14 @@ public final class ControlsEditor extends Activity {
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) toolbar.getLayoutParams();
         lp.topMargin = Math.round(stage.getHeight() * 0.30f);
         toolbar.setLayoutParams(lp);
+        FrameLayout.LayoutParams g = (FrameLayout.LayoutParams) gestures.getLayoutParams();
+        g.topMargin = lp.topMargin + px(56);
+        gestures.setLayoutParams(g);
     }
 
     private void chromeVisible(boolean on) {
         toolbar.setVisibility(on ? View.VISIBLE : View.INVISIBLE);
+        gestures.setVisibility(on ? View.VISIBLE : View.INVISIBLE);
         ((View) panel.getParent()).setVisibility(on && selected != null ? View.VISIBLE : View.INVISIBLE);
     }
 
@@ -330,7 +356,9 @@ public final class ControlsEditor extends Activity {
         if ("key".equals(it.kind)) {
             panel.addView(label("Key", 13, false, 0xFFBDB8D6));
             Spinner keys = new Spinner(this, Spinner.MODE_DIALOG);
-            ArrayAdapter<String> adapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, TouchLayout.Keys.NAMES);
+            List<String> shown = new ArrayList<>();
+            for (String name : TouchLayout.Keys.NAMES) shown.add(TouchLayout.Keys.displayName(name));
+            ArrayAdapter<String> adapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, shown);
             adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
             keys.setAdapter(adapter);
             keys.setSelection(Math.max(0, TouchLayout.Keys.NAMES.indexOf(it.key)));
@@ -355,7 +383,7 @@ public final class ControlsEditor extends Activity {
             text.setTextColor(Color.WHITE);
             text.setHint(TouchLayout.Keys.shortName(it.key));
             text.setHintTextColor(0x66FFFFFF);
-            text.setFilters(new InputFilter[]{new InputFilter.LengthFilter(4)});
+            text.setFilters(new InputFilter[]{new InputFilter.LengthFilter(TouchLayout.LABEL)});
             text.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
             text.setImeOptions(EditorInfo.IME_ACTION_DONE | EditorInfo.IME_FLAG_NO_EXTRACT_UI | EditorInfo.IME_FLAG_NO_FULLSCREEN);
             text.addTextChangedListener(new TextWatcher() {

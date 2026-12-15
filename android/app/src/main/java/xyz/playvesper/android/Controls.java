@@ -108,6 +108,8 @@ final class Controls extends View {
     private boolean defaultLayout;
     private Button stick; // the layout's joystick, if it has one
     private boolean hotbarOn;
+    // Tap the world to use, hold it to attack (off when someone plays with the Attack and Use buttons).
+    private boolean screenGestures = true;
     private final Set<Integer> stickKeys = new HashSet<>();
     private final Paint pixels = new Paint();
     // What's been typed since the keyboard came up: drawn above it, since it covers the game's text box.
@@ -186,6 +188,7 @@ final class Controls extends View {
     private void loadLayout() {
         layoutStamp = stamp();
         List<TouchLayout.Item> items = TouchLayout.read(layoutFile);
+        screenGestures = TouchLayout.screenGestures(layoutFile);
         defaultLayout = items == null;
         if (defaultLayout) {
             if (getWidth() == 0) {
@@ -525,7 +528,7 @@ final class Controls extends View {
 
         s.role = Role.LOOK;
         s.holdTask = () -> {
-            if (s.role != Role.LOOK || Math.hypot(s.lastX - s.startX, s.lastY - s.startY) > TAP_MOVE * dp) return;
+            if (!screenGestures || s.role != Role.LOOK || Math.hypot(s.lastX - s.startX, s.lastY - s.startY) > TAP_MOVE * dp) return;
             s.holding = true; // held still: break
             input.mouseButton(GameInput.LEFT, true);
         };
@@ -585,7 +588,7 @@ final class Controls extends View {
             case LOOK:
                 if (s.holding) {
                     input.mouseButton(GameInput.LEFT, false);
-                } else if (!cancelled && SystemClock.uptimeMillis() - s.began < TAP
+                } else if (screenGestures && !cancelled && SystemClock.uptimeMillis() - s.began < TAP
                         && Math.hypot(s.lastX - s.startX, s.lastY - s.startY) <= TAP_MOVE * dp) {
                     // A quick tap, as on phone Minecraft: hit a mob, use or place on anything else.
                     int button = input.target() == 2 ? GameInput.LEFT : GameInput.RIGHT;

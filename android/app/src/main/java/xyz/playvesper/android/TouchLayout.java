@@ -17,7 +17,7 @@ import java.util.Map;
 
 /**
  * The touch controls' layout, the same file as Vesper for iOS: controls-layout.json in the app's files folder,
- * {"version":1,"controls":[{id, kind, x, y, size, opacity, toggle, key, label}]}, x and y the control's centre as a
+ * {"version":1,"screenGestures":true,"controls":[{id, kind, x, y, size, opacity, toggle, key, label}]}, x and y the control's centre as a
  * fraction of the screen. No file (or one that doesn't read) means the default layout, worked out for the screen
  * as the controls always were. The Controls editor (ControlsEditor) writes it; the game (Controls) reads it again
  * whenever it changes. The format is in the shared notes as touch-layout.md.
@@ -50,6 +50,8 @@ final class TouchLayout {
     }
 
     static final float ACTION = 64, SMALL = 32, KEY = 48, STICK = 124;
+    /** A custom button's label, at most (as on iOS). */
+    static final int LABEL = 6;
     static final Map<String, Kind> KINDS = new LinkedHashMap<>();
 
     private static void kind(String id, String name, String glyph, float base, int key, int mouse, boolean canToggle, boolean toggle, boolean single) {
@@ -61,14 +63,14 @@ final class TouchLayout {
         kind("jump", "Jump", "jump", ACTION, GameInput.K_SPACE, -1, false, false, false);
         kind("sneak", "Sneak", "sneak", ACTION, GameInput.K_SHIFT, -1, true, true, false);
         kind("sprint", "Sprint", "sprint", ACTION, GameInput.K_CTRL, -1, true, false, false);
-        kind("attack", "Attack", "attack", ACTION, -1, GameInput.LEFT, false, false, false);
-        kind("use", "Use", "use", ACTION, -1, GameInput.RIGHT, false, false, false);
+        kind("attack", "Attack / break", "attack", ACTION, -1, GameInput.LEFT, false, false, false);
+        kind("use", "Use / interact", "use", ACTION, -1, GameInput.RIGHT, false, false, false);
         kind("inventory", "Inventory", "more", SMALL, GameInput.K_E, -1, false, false, false);
-        kind("drop", "Drop", "drop", SMALL, GameInput.K_Q, -1, false, false, false);
+        kind("drop", "Drop", "drop", KEY, GameInput.K_Q, -1, false, false, false);
         kind("chat", "Chat", "chat", SMALL, GameInput.K_T, -1, false, false, false);
         kind("pause", "Pause", "menu", SMALL, GameInput.K_ESCAPE, -1, false, false, false);
         kind("perspective", "Perspective (F5)", "view", SMALL, GameInput.K_F5, -1, false, false, false);
-        kind("swap", "Swap hands", "swap", SMALL, Keys.index("F"), -1, false, false, false);
+        kind("swap", "Swap hands", "swap", KEY, Keys.index("KeyF"), -1, false, false, false);
         kind("playerlist", "Player list", "players", SMALL, GameInput.K_TAB, -1, false, false, false);
         kind("hotbar", "Hotbar", "hotbar", 0, -1, -1, false, false, true);
         kind("key", "Custom key", "key", KEY, -1, -1, true, false, false);
@@ -82,6 +84,8 @@ final class TouchLayout {
 
     /** Key names, their GameInput key (Horizon's KEYS order) and GLFW code (the Java engine). */
     static final class Keys {
+        /** How many GameInput keys there are (Horizon's KEYS has as many). */
+        static final int COUNT = 78;
         static final List<String> NAMES = new ArrayList<>();
         private static final Map<String, int[]> BY_NAME = new LinkedHashMap<>();
 
@@ -91,6 +95,7 @@ final class TouchLayout {
         }
 
         static {
+            // W3C KeyboardEvent.code names, as iOS uses: the order is the editor's list.
             String later = "BFGHIJKLMNOPRUVXYZ";
             for (char c = 'A'; c <= 'Z'; c++) {
                 int index;
@@ -105,74 +110,117 @@ final class TouchLayout {
                     case 'C': index = GameInput.K_C; break;
                     default: index = 27 + later.indexOf(c);
                 }
-                k(String.valueOf(c), index, c);
+                k("Key" + c, index, c);
             }
-            k("0", 45, 48);
-            for (int i = 1; i <= 9; i++) k(String.valueOf(i), GameInput.K_1 + i - 1, 48 + i);
+            for (int i = 1; i <= 9; i++) k("Digit" + i, GameInput.K_1 + i - 1, 48 + i);
+            k("Digit0", 45, 48);
             int[] fIndex = {46, 47, 23, 48, 21, 49, 50, 51, 52, 53, 54, 55};
             for (int i = 1; i <= 12; i++) k("F" + i, fIndex[i - 1], 289 + i);
-            k("SPACE", GameInput.K_SPACE, 32);
-            k("SHIFT", GameInput.K_SHIFT, 340);
-            k("CTRL", GameInput.K_CTRL, 341);
-            k("ALT", 60, 342);
-            k("ESCAPE", GameInput.K_ESCAPE, 256);
-            k("ENTER", GameInput.K_ENTER, 257);
-            k("TAB", GameInput.K_TAB, 258);
-            k("BACKSPACE", GameInput.K_BACKSPACE, 259);
-            k("UP", 56, 265);
-            k("DOWN", 57, 264);
-            k("LEFT", 58, 263);
-            k("RIGHT", 59, 262);
-            k("SLASH", GameInput.K_SLASH, 47);
-            k("MINUS", 61, 45);
-            k("EQUAL", 62, 61);
-            k("COMMA", 63, 44);
-            k("PERIOD", 64, 46);
-            k("SEMICOLON", 65, 59);
-            k("LBRACKET", 66, 91);
-            k("RBRACKET", 67, 93);
-            k("GRAVE", 68, 96);
-            k("APOSTROPHE", 69, 39);
-            k("BACKSLASH", 70, 92);
+            k("Space", GameInput.K_SPACE, 32);
+            k("ShiftLeft", GameInput.K_SHIFT, 340);
+            k("ControlLeft", GameInput.K_CTRL, 341);
+            k("AltLeft", 60, 342);
+            k("Tab", GameInput.K_TAB, 258);
+            k("Escape", GameInput.K_ESCAPE, 256);
+            k("Enter", GameInput.K_ENTER, 257);
+            k("Backspace", GameInput.K_BACKSPACE, 259);
+            k("ArrowUp", 56, 265);
+            k("ArrowDown", 57, 264);
+            k("ArrowLeft", 58, 263);
+            k("ArrowRight", 59, 262);
+            k("Minus", 61, 45);
+            k("Equal", 62, 61);
+            k("BracketLeft", 66, 91);
+            k("BracketRight", 67, 93);
+            k("Semicolon", 65, 59);
+            k("Quote", 69, 39);
+            k("Comma", 63, 44);
+            k("Period", 64, 46);
+            k("Slash", GameInput.K_SLASH, 47);
+            k("Backslash", 70, 92);
+            k("Backquote", 68, 96);
+            k("Delete", 71, 261);
+            k("Insert", 72, 260);
+            k("Home", 73, 268);
+            k("End", 74, 269);
+            k("PageUp", 75, 266);
+            k("PageDown", 76, 267);
+            k("CapsLock", 77, 280);
         }
 
         /** A key's GameInput index, or -1. */
         static int index(String name) {
-            int[] k = name == null ? null : BY_NAME.get(name.toUpperCase(java.util.Locale.ROOT));
+            int[] k = name == null ? null : BY_NAME.get(name);
             return k == null ? -1 : k[0];
         }
 
         /** GLFW's code for each GameInput key, by index (JavaInput). */
         static int[] glfwByIndex() {
-            int[] out = new int[71];
+            int[] out = new int[COUNT];
             for (int[] k : BY_NAME.values()) out[k[0]] = k[1];
             return out;
         }
 
+        /** A key's name for people, in the editor's key picker. */
+        static String displayName(String name) {
+            if (name.startsWith("Key") && name.length() == 4) return name.substring(3);
+            if (name.startsWith("Digit")) return name.substring(5);
+            switch (name) {
+                case "ShiftLeft": return "Shift";
+                case "ControlLeft": return "Ctrl";
+                case "AltLeft": return "Alt";
+                case "ArrowUp": return "Arrow up";
+                case "ArrowDown": return "Arrow down";
+                case "ArrowLeft": return "Arrow left";
+                case "ArrowRight": return "Arrow right";
+                case "PageUp": return "Page up";
+                case "PageDown": return "Page down";
+                case "CapsLock": return "Caps lock";
+                case "Minus": case "Equal": case "BracketLeft": case "BracketRight": case "Semicolon": case "Quote":
+                case "Comma": case "Period": case "Slash": case "Backslash": case "Backquote":
+                    return shortName(name) + "  (" + name + ")";
+                default: return name;
+            }
+        }
+
         /** Short text for a key on a button. */
         static String shortName(String name) {
+            if (name == null) return "?";
+            if (name.startsWith("Key") && name.length() == 4) return name.substring(3);
+            if (name.startsWith("Digit")) return name.substring(5);
+            if (name.matches("F\\d{1,2}")) return name;
             switch (name) {
-                case "SPACE": return "SPC";
-                case "SHIFT": return "SHF";
-                case "ESCAPE": return "ESC";
-                case "ENTER": return "ENT";
-                case "BACKSPACE": return "BKS";
-                case "PERIOD": return ".";
-                case "COMMA": return ",";
-                case "MINUS": return "-";
-                case "EQUAL": return "=";
-                case "SEMICOLON": return ";";
-                case "LBRACKET": return "[";
-                case "RBRACKET": return "]";
-                case "GRAVE": return "`";
-                case "APOSTROPHE": return "'";
-                case "BACKSLASH": return "\\";
-                case "SLASH": return "/";
-                case "UP": return "↑";
-                case "DOWN": return "↓";
-                case "LEFT": return "←";
-                case "RIGHT": return "→";
-                default: return name.length() > 3 ? name.substring(0, 3) : name;
+                case "Space": return "SPC";
+                case "ShiftLeft": return "SHF";
+                case "ControlLeft": return "CTL";
+                case "AltLeft": return "ALT";
+                case "Tab": return "TAB";
+                case "Escape": return "ESC";
+                case "Enter": return "ENT";
+                case "Backspace": return "BKS";
+                case "ArrowUp": return "UP";
+                case "ArrowDown": return "DN";
+                case "ArrowLeft": return "LT";
+                case "ArrowRight": return "RT";
+                case "Minus": return "-";
+                case "Equal": return "=";
+                case "BracketLeft": return "[";
+                case "BracketRight": return "]";
+                case "Semicolon": return ";";
+                case "Quote": return "'";
+                case "Comma": return ",";
+                case "Period": return ".";
+                case "Slash": return "/";
+                case "Backslash": return "\\";
+                case "Backquote": return "`";
+                case "Delete": return "DEL";
+                case "Insert": return "INS";
+                case "Home": return "HOM";
+                case "End": return "END";
+                case "PageUp": return "PGU";
+                case "PageDown": return "PGD";
+                case "CapsLock": return "CAP";
+                default: return "?";
             }
         }
     }
@@ -219,11 +267,12 @@ final class TouchLayout {
                 it.id = j.optString("id", it.kind + i);
                 it.x = clamp((float) j.optDouble("x", 0.5), 0, 1);
                 it.y = clamp((float) j.optDouble("y", 0.5), 0, 1);
-                it.size = clamp((float) j.optDouble("size", 1), 0.4f, 3);
+                it.size = clamp((float) j.optDouble("size", 1), 0.4f, 2.5f);
                 it.opacity = clamp((float) j.optDouble("opacity", 1), 0.1f, 1);
                 it.toggle = k.canToggle && j.optBoolean("toggle", k.toggleByDefault);
                 it.key = j.optString("key", "");
                 it.label = j.optString("label", "");
+                if (it.label.length() > LABEL) it.label = it.label.substring(0, LABEL);
                 if ("key".equals(it.kind) && Keys.index(it.key) < 0) continue;
                 out.add(it);
             }
@@ -233,7 +282,17 @@ final class TouchLayout {
         }
     }
 
-    static void write(File f, List<Item> items) throws Exception {
+    /** Whether tapping and holding the screen uses and attacks ("screenGestures", on unless the file says not). */
+    static boolean screenGestures(File f) {
+        if (!f.isFile()) return true;
+        try {
+            return new JSONObject(new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8)).optBoolean("screenGestures", true);
+        } catch (Exception e) {
+            return true;
+        }
+    }
+
+    static void write(File f, List<Item> items, boolean screenGestures) throws Exception {
         JSONArray a = new JSONArray();
         for (Item it : items) {
             JSONObject j = new JSONObject().put("id", it.id).put("kind", it.kind)
@@ -242,7 +301,7 @@ final class TouchLayout {
             if ("key".equals(it.kind)) j.put("key", it.key).put("label", it.label);
             a.put(j);
         }
-        String text = new JSONObject().put("version", 1).put("controls", a).toString(1);
+        String text = new JSONObject().put("version", 1).put("screenGestures", screenGestures).put("controls", a).toString(1);
         File part = new File(f.getPath() + ".part");
         Files.write(part.toPath(), text.getBytes(StandardCharsets.UTF_8));
         if (!part.renameTo(f)) throw new Exception("Couldn't save the controls.");
