@@ -62,7 +62,7 @@ async function openChangelog() {
   $('#whats-new .dot').hidden = true;
   const entry = (c, open) => {
     const next = cur && newer(c.version, cur), here = c.version === cur;
-    return `<details class="log-entry" ${open ? 'open' : ''}><summary><span class="ver">${esc(c.version)}</span><span class="grow"><b>${esc(c.title)}</b>
+    return `<details class="log-entry" ${open ? 'open' : ''}><summary><span class="log-ver">${esc(c.version)}</span><span class="grow"><b>${esc(c.title)}</b>
       <small class="muted">${next ? 'Coming next' : esc(fmtDate(c.date))}</small></span>${here ? '<span class="chip accent">You have this</span>' : next ? '<span class="chip">Coming next</span>' : ''}</summary>
       <ul>${c.items.map((t) => `<li>${esc(t)}</li>`).join('')}</ul></details>`;
   };
