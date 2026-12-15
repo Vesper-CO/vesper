@@ -451,7 +451,7 @@ typedef NS_ENUM(NSInteger, VCEStyle) { VCEStylePlain, VCEStyleGo, VCEStyleDanger
     format.scale = 1;
     format.opaque = YES;
     return [[[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(w, h) format:format] imageWithActions:^(UIGraphicsImageRendererContext *ctx) {
-        uint32_t seed = 7;
+        __block uint32_t seed = 7;
         float (^rnd)(void) = ^float { seed = seed * 1664525u + 1013904223u; return (seed >> 8) / 16777216.0f; };
         for (int y = 0; y < h; y++) {
             CGFloat t = (CGFloat)y / h;
