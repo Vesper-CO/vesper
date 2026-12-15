@@ -906,11 +906,12 @@ typedef NS_ENUM(NSInteger, VCEStyle) { VCEStylePlain, VCEStyleGo, VCEStyleDanger
     self.onClose = nil;
     self.userInteractionEnabled = NO;
     [UIView animateWithDuration:0.15 animations:^{ self.alpha = 0; }];
-    // Gone after the fade whether or not the animation reports back (a hidden window may not).
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.16 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+    // Gone after the fade, by a run loop timer: in the game the main queue doesn't run (the game runs
+    // its own run loop), and an animation's completion may not come in a window that isn't shown.
+    [NSTimer scheduledTimerWithTimeInterval:0.16 repeats:NO block:^(NSTimer *t) {
         [self removeFromSuperview];
         if (done) done();
-    });
+    }];
 }
 
 @end
