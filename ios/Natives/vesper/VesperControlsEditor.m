@@ -514,7 +514,7 @@ typedef NS_ENUM(NSInteger, VCEStyle) { VCEStylePlain, VCEStyleGo, VCEStyleDanger
     _toolbar.frame = CGRectMake(round((s.width - width) / 2), round(s.height / 2 - h / 2), width, 2 * h + gap);
     CGRect bar = VesperControlsHotbarRect(s, self.pixelScale);
     CGFloat tw = [_trash widthFor:p];
-    _trash.frame = CGRectMake(round((s.width - tw) / 2), CGRectGetMinY(bar) - h - 12, tw, h);
+    _trash.frame = CGRectMake(round((s.width - tw) / 2), CGRectGetMinY(bar) - h - 30, tw, h); // above the hotbar's note
 }
 
 - (void)lightLines:(BOOL)x y:(BOOL)y {
@@ -647,8 +647,10 @@ typedef NS_ENUM(NSInteger, VCEStyle) { VCEStylePlain, VCEStyleGo, VCEStyleDanger
 - (void)showInspector {
     [_inspector removeFromSuperview];
     _inspector = nil;
+    if (_sheet) return;
+    if (!_dragMoved) _toolbar.hidden = NO;
     VesperControl *c = [self control:_selected];
-    if (!c || _sheet) return;
+    if (!c) return;
     __weak typeof(self) weak = self;
     VCEPanel *panel = [VCEPanel new];
     CGFloat pad = 14, width = 330, y = pad, p = 3;
@@ -699,6 +701,7 @@ typedef NS_ENUM(NSInteger, VCEStyle) { VCEStylePlain, VCEStyleGo, VCEStyleDanger
         [row addObject:[VCEButton title:@"label" style:VCEStylePlain tap:^{ [weak askLabel]; }]];
     }
     [row addObject:[VCEButton title:@"remove" style:VCEStyleDanger tap:^{ [weak removeSelected]; }]];
+    [row addObject:[VCEButton title:@"ok" style:VCEStylePlain tap:^{ [weak select:nil]; }]];
     CGFloat x = pad;
     for (VCEButton *b in row) {
         CGFloat w = [b widthFor:p];
@@ -709,10 +712,21 @@ typedef NS_ENUM(NSInteger, VCEStyle) { VCEStylePlain, VCEStyleGo, VCEStyleDanger
     }
     y += 12 * p + pad;
 
-    // Above the toolbar if the control is in the lower half of the screen, below it otherwise.
+    // Above the toolbar if the control is in the lower half of the screen, below it otherwise; the
+    // other side if it doesn't fit there; and with no room on either, the toolbar steps aside (it
+    // comes back with the selection gone) and the panel goes where it doesn't cover the control.
     CGSize s = self.screen;
     CGRect bar = _toolbar.frame;
-    CGFloat top = c.y > 0.5 || hotbar ? CGRectGetMinY(bar) - 10 - y : CGRectGetMaxY(bar) + 10;
+    CGFloat above = CGRectGetMinY(bar) - 10 - y, below = CGRectGetMaxY(bar) + 10, top;
+    BOOL fitsAbove = above >= 4, fitsBelow = below + y <= s.height - 4, wantAbove = c.y > 0.5 || hotbar;
+    if (wantAbove ? fitsAbove : fitsBelow) top = wantAbove ? above : below;
+    else if (wantAbove ? fitsBelow : fitsAbove) top = wantAbove ? below : above;
+    else {
+        _toolbar.hidden = YES;
+        CGRect f = [self frameOf:c];
+        top = (s.height - y) / 2;
+        if (top < CGRectGetMaxY(f) + 8 && top + y > CGRectGetMinY(f) - 8) top = wantAbove ? CGRectGetMinY(f) - 8 - y : CGRectGetMaxY(f) + 8;
+    }
     top = MIN(s.height - y - 4, MAX(4, top));
     panel.frame = CGRectMake(round((s.width - width) / 2), round(top), width, y);
     _inspector = panel;
@@ -889,10 +903,14 @@ typedef NS_ENUM(NSInteger, VCEStyle) { VCEStylePlain, VCEStyleGo, VCEStyleDanger
 - (void)close:(BOOL)save {
     if (save) VesperControlsSave(_isDefault && _gestures ? nil : _controls, _gestures);
     void (^done)(void) = self.onClose;
-    [UIView animateWithDuration:0.15 animations:^{ self.alpha = 0; } completion:^(BOOL finished) {
+    self.onClose = nil;
+    self.userInteractionEnabled = NO;
+    [UIView animateWithDuration:0.15 animations:^{ self.alpha = 0; }];
+    // Gone after the fade whether or not the animation reports back (a hidden window may not).
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.16 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         [self removeFromSuperview];
         if (done) done();
-    }];
+    });
 }
 
 @end

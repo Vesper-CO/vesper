@@ -268,6 +268,7 @@ static void RunChecks(UIView *host) {
     VesperControl *use = [VesperControl kind:@"use" x:0.6 y:0.6];
     VesperControlsSave(@[atk, use], NO);
     [controls layoutIfNeeded];
+    Spin(0.2); // the tap's release from before
     [gSent removeAllObjects];
     t = Down(controls, CGPointMake(0.6 * screen.width, 0.3 * screen.height));
     Spin(0.6);
@@ -332,8 +333,8 @@ static NSArray<VesperControl *> *SampleLayout(void) {
     c = [VesperControl kind:@"attack" x:0.80 y:0.50]; c.size = 0.9; [a addObject:c];
     c = [VesperControl kind:@"use" x:0.80 y:0.74]; c.size = 0.9; [a addObject:c];
     c = [VesperControl kind:@"sprint" x:0.30 y:0.80]; c.size = 0.75; c.opacity = 0.7; [a addObject:c];
-    c = [VesperControl kind:@"key" x:0.06 y:0.30]; c.key = @"KeyG"; c.label = @"glide"; [a addObject:c];
-    c = [VesperControl kind:@"key" x:0.06 y:0.45]; c.key = @"F3"; [a addObject:c];
+    c = [VesperControl kind:@"key" x:0.12 y:0.30]; c.key = @"KeyG"; c.label = @"glide"; [a addObject:c];
+    c = [VesperControl kind:@"key" x:0.12 y:0.45]; c.key = @"F3"; [a addObject:c];
     [a addObject:[VesperControl kind:@"perspective" x:0.44 y:0.07]];
     [a addObject:[VesperControl kind:@"chat" x:0.5 y:0.07]];
     [a addObject:[VesperControl kind:@"pause" x:0.56 y:0.07]];
@@ -353,7 +354,7 @@ static void Show(UIView *host, NSString *state) {
     if ([state hasPrefix:@"play"]) {
         UIView *game = FakeGame(host.bounds);
         [host addSubview:game];
-        gCaptured = ![state hasSuffix:@"menu"];
+        gCaptured = ![state containsString:@"menu"];
         VesperHorizonControls *controls = [[VesperHorizonControls alloc] initWithFrame:game.bounds];
         [game addSubview:controls];
         if ([state isEqualToString:@"play-menu-editor"]) {
@@ -377,6 +378,9 @@ static void Show(UIView *host, NSString *state) {
     } else if ([state hasSuffix:@"-keys"]) {
         for (VesperControl *c in ed.controls) if ([c.kind isEqualToString:@"key"]) { [ed select:c.ident]; break; }
         [ed showKeys];
+    } else if ([state hasSuffix:@"-gestures-off"]) {
+        // The switch under the toolbar, turned off.
+        for (UIView *v in ed.toolbar.subviews) if ([v.accessibilityLabel hasPrefix:@"Tap and hold"]) [(UIControl *)v sendActionsForControlEvents:UIControlEventTouchUpInside];
     } else if ([state hasSuffix:@"-drag"]) {
         // Mid-drag: the jump button pulled near the middle, snapped, the bin showing.
         VesperControl *jump = nil;
