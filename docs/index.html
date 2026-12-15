@@ -382,7 +382,7 @@
 
       <div class="grid two">
         <div class="card"><div class="ico"><svg viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="3"/><path d="M11 18h2"/></svg></div><h3>Java Edition on your phone</h3>
-          <p>Minecraft’s title screen, Singleplayer, Multiplayer and Options, as on a computer. Its game files come from your own copy of Minecraft: Vesper on your computer prepares them, and <b>Settings › Phone › Send to phone</b> sends them over Wi-Fi.</p></div>
+          <p>Minecraft’s title screen, Singleplayer, Multiplayer and Options, as on a computer. No computer needed: signed in with your Microsoft account, Vesper downloads Minecraft from Mojang and sets it up on the phone. On Android you can also play Mojang’s own Java Edition, with Fabric and Quilt mods.</p></div>
         <div class="card"><div class="ico"><svg viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="M15 9h6M18 6v6"/></svg></div><h3>Touch controls</h3>
           <p>A joystick to move, jump and sneak buttons, a tap to use or hit and a hold to break, in the pixel style of phone Minecraft, with a size setting for your screen.</p></div>
         <div class="card"><div class="ico"><svg viewBox="0 0 24 24"><path d="M21 8l-9-5-9 5v8l9 5 9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/></svg></div><h3>Mods made for touch</h3>
@@ -431,19 +431,19 @@
         <li class="reveal"><span>Download <b>Vesper-<i>version</i>.ipa</b> (the button above, on your computer or your iPhone). It is unsigned, so you install it with a sideloading tool.</span></li>
         <li class="reveal"><span>With <b>Sideloadly</b> on Windows or macOS: connect your iPhone or iPad, drop the .ipa into Sideloadly and start it. AltStore, SideStore and similar tools work too.</span></li>
         <li class="reveal"><span>On the device, trust the app in <b>Settings › General › VPN &amp; Device Management</b>. On iOS 16 or newer, turn on <b>Settings › Privacy &amp; Security › Developer Mode</b> if iOS asks.</span></li>
-        <li class="reveal"><span>For Java Edition, open Vesper on your computer, play a Rust instance once, then use <b>Settings › Phone › Send to phone</b> and <b>Get from computer</b> in the app. Bedrock packs need nothing else. The <a href="#guide">phone guide</a> has every step.</span></li>
+        <li class="reveal"><span>For Java Edition, sign in with Microsoft in the app and tap <b>Build on this iPhone</b> in the Java tab. Vesper downloads Minecraft from Mojang and sets it up on the device. Bedrock packs need nothing else. The <a href="#guide">phone guide</a> has every step.</span></li>
       </ol>
       <ol class="steps" data-os-steps="android" hidden>
         <li class="reveal"><span>On your phone, download <b>Vesper-<i>version</i>.apk</b>. It needs a 64-bit phone or tablet with Android 8 or newer.</span></li>
         <li class="reveal"><span>Open the download. Android asks you to allow installs from your browser: tap <b>Settings</b>, turn on <b>Allow from this source</b>, go back and tap <b>Install</b>.</span></li>
-        <li class="reveal"><span>For Java Edition, open Vesper on your computer, play a Rust instance once, then use <b>Settings › Phone › Send to phone</b> and <b>Get from computer</b> in the app. Bedrock packs need nothing else. The <a href="#guide">phone guide</a> has every step.</span></li>
+        <li class="reveal"><span>For Java Edition, sign in with Microsoft in the app, pick the <b>Rust</b> or <b>Java</b> engine in the Java tab and let Vesper download Minecraft from Mojang. Bedrock packs need nothing else. The <a href="#guide">phone guide</a> has every step.</span></li>
       </ol>
       <div class="note reveal"><b>You need to own Minecraft: Java Edition.</b> Vesper has no offline or cracked mode.</div>
     </section>
 
     <section id="guide">
       <div class="reveal"><div class="kicker">Phone guide</div><h2>Java Edition on your phone, step by step.</h2>
-        <p class="sub">Your phone gets Minecraft’s game files from Vesper on your computer, so you set up both. Pick your phone and follow one step at a time.</p></div>
+        <p class="sub">Vesper sets Java Edition up on the phone itself: it downloads Minecraft from Mojang with your own account, so you don’t need a computer for the game. Pick your phone and follow one step at a time.</p></div>
       <div class="os-tabs reveal" role="tablist" aria-label="Your phone"><span class="os-pill" aria-hidden="true"></span>
         <button type="button" role="tab" data-guide-tab="ios" aria-selected="true">iPhone &amp; iPad</button>
         <button type="button" role="tab" data-guide-tab="android" aria-selected="false">Android</button>
@@ -452,15 +452,9 @@
       <div class="guide glass reveal" data-guide="ios" aria-live="polite">
         <div class="guide-top"><span class="guide-count" data-guide-count>Step 1 of 6</span><div class="guide-dots" data-guide-dots></div></div>
         <div class="guide-step">
-          <h3>Download both versions of Vesper</h3>
-          <p>You need Vesper on your <b>computer</b> (Windows, macOS or Linux) and the <b>iPhone and iPad app</b>, a file called <b>Vesper-<i>version</i>.ipa</b>. Download the .ipa on your computer: that’s where you install it from.</p>
-          <div class="row-dl"><a class="btn primary" data-computer-link href="https://github.com/Vesper-CO/vesper/releases/latest">Vesper for computers</a><a class="btn" data-ipa-link href="https://github.com/Vesper-CO/vesper/releases/latest">iPhone &amp; iPad app (.ipa)</a></div>
-        </div>
-        <div class="guide-step" hidden>
-          <h3>Get Minecraft ready on your computer</h3>
-          <p>Install and open Vesper on your computer, then:</p>
-          <ul><li>Go to <b>Accounts</b> and sign in with the Microsoft account that owns Minecraft: Java Edition.</li>
-            <li>Create an instance with the <b>Rust</b> loader at <b>26.3</b> and press <b>Play</b> once. This prepares the game files your phone needs. You can close the game when it reaches the title screen.</li></ul>
+          <h3>Download the app</h3>
+          <p>The iPhone and iPad app is a file called <b>Vesper-<i>version</i>.ipa</b>. Download it where your sideloading tool runs: on your computer for Sideloadly, or on the device for eSign, KSign or SideStore.</p>
+          <div class="row-dl"><a class="btn primary" data-ipa-link href="https://github.com/Vesper-CO/vesper/releases/latest">iPhone &amp; iPad app (.ipa)</a></div>
         </div>
         <div class="guide-step" hidden>
           <h3>Install the app on your iPhone or iPad</h3>
@@ -468,23 +462,33 @@
           <ul><li>Plug your iPhone or iPad into your computer and open Sideloadly.</li>
             <li>Drag the .ipa into Sideloadly, enter your Apple ID and press <b>Start</b>.</li>
             <li>On the device, open <b>Settings › General › VPN &amp; Device Management</b> and trust your Apple ID. On iOS 16 or newer, turn on <b>Settings › Privacy &amp; Security › Developer Mode</b> if iOS asks.</li></ul>
-          <p class="tip">With a free Apple ID the app stops opening after 7 days. Install it again with Sideloadly to renew it; your worlds stay.</p>
+          <p class="tip">With a free Apple ID the app stops opening after 7 days. Install it again to renew it; your worlds stay.</p>
         </div>
         <div class="guide-step" hidden>
           <h3>Sign in on your iPhone</h3>
-          <p>Open Vesper on your iPhone or iPad and sign in with the <b>same Microsoft account</b> you used on your computer.</p>
+          <p>Open Vesper, switch to <b>Java</b> and sign in with the Microsoft account that owns <b>Minecraft: Java Edition</b>. Vesper only downloads the game for an account that owns it.</p>
         </div>
         <div class="guide-step" hidden>
-          <h3>Send the game files to your phone</h3>
-          <p class="tip"><b>Your computer and your phone must be on the same Wi-Fi.</b></p>
-          <ul><li>On your <b>computer</b>, in Vesper, open <b>Settings › Phone</b> and click <b>Send to phone</b>. It shows a code.</li>
-            <li>On your <b>iPhone</b>, in Vesper’s Java tab, tap <b>Get from computer</b>, pick your computer and type in the code. If iOS asks to find devices on your network, allow it.</li></ul>
+          <h3>Build the game on your iPhone</h3>
+          <p>In Vesper’s Java tab, tap <b>Build on this iPhone</b>. Vesper downloads Minecraft from Mojang and builds the game files on the device.</p>
+          <ul><li>It takes a while the first time. Keep Vesper open, on Wi-Fi and ideally charging.</li>
+            <li>Music and other languages keep downloading after it’s done, so you can start playing sooner.</li></ul>
+          <p class="tip">You only do this once per Minecraft version.</p>
         </div>
         <div class="guide-step" hidden>
-          <h3>Wait for the transfer, then play</h3>
-          <p>Keep Vesper open on both until the transfer finishes. It takes a few minutes. Then tap <b>Play</b>.</p>
-          <p>You can add mods too. Not many are made for phones yet, but some work.</p>
-          <p class="tip">That’s it. You only send the game files once; send them again after a big Minecraft update.</p>
+          <h3>Optional: send it from your computer</h3>
+          <p>Have Vesper on a computer? It builds the files much faster, and sends them over Wi-Fi instead.</p>
+          <ul><li>On your <b>computer</b>, play a <b>Rust</b> instance at 26.3 once, then open <b>Settings › Phone</b> and click <b>Send to phone</b>. It shows a code.</li>
+            <li>On your <b>iPhone</b>, in Vesper’s Java tab, tap <b>Get from computer</b>, pick your computer and type in the code. Both must be on the same Wi-Fi.</li></ul>
+          <div class="row-dl"><a class="btn" data-computer-link href="https://github.com/Vesper-CO/vesper/releases/latest">Vesper for computers</a></div>
+        </div>
+        <div class="guide-step" hidden>
+          <h3>Play</h3>
+          <p>When it’s ready, tap <b>Play</b>.</p>
+          <ul><li>Move with the stick on the left, and drag anywhere on the right to look around.</li>
+            <li>Hold on a block to break it, tap to use or place.</li>
+            <li>Turn Vesper’s touch mods on or off per profile.</li></ul>
+          <p class="tip">That’s it. After a big Minecraft update, build the game again.</p>
         </div>
         <div class="guide-nav"><button type="button" class="btn" data-back disabled>Back</button><button type="button" class="btn primary" data-next>Continue</button></div>
       </div>
@@ -492,16 +496,10 @@
       <div class="guide glass reveal" data-guide="android" aria-live="polite" hidden>
         <div class="guide-top"><span class="guide-count" data-guide-count>Step 1 of 6</span><div class="guide-dots" data-guide-dots></div></div>
         <div class="guide-step">
-          <h3>Download both versions of Vesper</h3>
-          <p>You need Vesper on your <b>computer</b> (Windows, macOS or Linux) and the <b>Android app</b>, a file called <b>Vesper-<i>version</i>.apk</b>. Download the .apk on your phone: you install it right there.</p>
-          <div class="row-dl"><a class="btn primary" data-computer-link href="https://github.com/Vesper-CO/vesper/releases/latest">Vesper for computers</a><a class="btn" data-apk-link href="https://github.com/Vesper-CO/vesper/releases/latest">Android app (.apk)</a></div>
+          <h3>Download the app</h3>
+          <p>The Android app is a file called <b>Vesper-<i>version</i>.apk</b>. Download it on your phone: you install it right there.</p>
+          <div class="row-dl"><a class="btn primary" data-apk-link href="https://github.com/Vesper-CO/vesper/releases/latest">Android app (.apk)</a></div>
           <p class="tip">It needs a 64-bit phone or tablet with Android 8 or newer. Most phones from the last few years are.</p>
-        </div>
-        <div class="guide-step" hidden>
-          <h3>Get Minecraft ready on your computer</h3>
-          <p>Install and open Vesper on your computer, then:</p>
-          <ul><li>Go to <b>Accounts</b> and sign in with the Microsoft account that owns Minecraft: Java Edition.</li>
-            <li>Create an instance with the <b>Rust</b> loader at <b>26.3</b> and press <b>Play</b> once. This prepares the game files your phone needs. You can close the game when it reaches the title screen.</li></ul>
         </div>
         <div class="guide-step" hidden>
           <h3>Install the app on your phone</h3>
@@ -513,24 +511,31 @@
         <div class="guide-step" hidden>
           <h3>Sign in on your phone</h3>
           <p>Open Vesper, switch to <b>Java</b> and tap <b>Sign in with Microsoft</b>. Vesper copies a code and opens Microsoft’s page in your browser.</p>
-          <ul><li>Paste the code and sign in with the <b>same Microsoft account</b> you used on your computer.</li>
+          <ul><li>Paste the code and sign in with the Microsoft account that owns <b>Minecraft: Java Edition</b>.</li>
             <li>Come back to Vesper: it notices by itself and shows your name.</li></ul>
-          <p class="tip">You can skip this and tap <b>Play offline</b> for singleplayer worlds and servers that allow offline players.</p>
         </div>
         <div class="guide-step" hidden>
-          <h3>Send the game files to your phone</h3>
-          <p class="tip"><b>Your computer and your phone must be on the same Wi-Fi.</b></p>
-          <ul><li>On your <b>computer</b>, in Vesper, open <b>Settings › Phone</b> and click <b>Send to phone</b>. It shows a code.</li>
-            <li>On your <b>phone</b>, in Vesper’s Java tab, tap <b>Get from computer</b>, pick your computer and type in the code.</li></ul>
-          <p>No Wi-Fi? Plug the phone into your computer instead and copy everything inside <b>%APPDATA%\Vesper\rust\prepared\<i>build</i></b> into <b>Android/data/xyz.playvesper.android/files/Horizon/resources</b> on the phone.</p>
+          <h3>Pick an engine</h3>
+          <p>In the Java tab, under <b>Engine</b>, choose how Java Edition runs:</p>
+          <ul><li><b>Java</b>: Mojang’s own game. Tap <b>Version</b> to pick a release or snapshot, and a mod loader (<b>Fabric</b> or <b>Quilt</b>) if you want mods.</li>
+            <li><b>Rust</b>: Vesper Rust, Minecraft rewritten in Rust. It works on more phones and comes with Vesper’s touch mods.</li></ul>
+          <p class="tip">You can switch engines any time.</p>
         </div>
         <div class="guide-step" hidden>
-          <h3>Wait for the transfer, then play</h3>
-          <p>Keep Vesper open on both until the transfer finishes. It takes a few minutes. Then tap <b>Play</b>.</p>
+          <h3>Get the game</h3>
+          <p>Vesper downloads Minecraft from Mojang on your phone. Stay on Wi-Fi and keep Vesper open.</p>
+          <ul><li><b>Java</b> engine: tap <b>Download</b> for the version you picked. It takes a few minutes.</li>
+            <li><b>Rust</b> engine: tap <b>Set up on this phone</b>. It downloads the game and builds its files, in a few minutes.</li>
+            <li>Have Vesper on a computer? For Rust you can tap <b>Get from computer</b> instead, and use <b>Settings › Phone › Send to phone</b> on the computer.</li></ul>
+          <p class="tip">You only do this once per Minecraft version.</p>
+        </div>
+        <div class="guide-step" hidden>
+          <h3>Play</h3>
+          <p>When it’s ready, tap <b>Play</b>.</p>
           <ul><li>Move with the stick on the left, and drag anywhere on the right to look around.</li>
             <li>Hold on a block to break it, tap to use or place.</li>
-            <li>Mods aren’t in Vesper for Android yet.</li></ul>
-          <p class="tip">That’s it. You only send the game files once; send them again after a big Minecraft update.</p>
+            <li>Add mods from Modrinth and CurseForge in the mod library.</li></ul>
+          <p class="tip">That’s it. Have fun.</p>
         </div>
         <div class="guide-nav"><button type="button" class="btn" data-back disabled>Back</button><button type="button" class="btn primary" data-next>Continue</button></div>
       </div>
@@ -541,7 +546,7 @@
       <div class="faq">
         <details class="reveal"><summary>Which systems does Vesper run on?</summary><p>Windows 10 and 11 (64-bit), macOS 11 or newer on Apple silicon and Intel, 64-bit Linux (an AppImage for any recent distribution, and a .deb), iPhone and iPad with iOS 14 or newer, and 64-bit Android 8 or newer. The download button picks the right one for the device you are on; the others are linked right under it.</p></details>
         <details class="reveal"><summary>How do I install Vesper on my iPhone or iPad?</summary><p>Vesper for iOS is an unsigned .ipa, not an App Store app. Download it here, on your computer or on the device, and install it with Sideloadly, AltStore or a similar tool, which signs it with your own Apple ID. A free Apple ID’s signature lasts 7 days; reinstall, or let AltStore refresh it.</p></details>
-        <details class="reveal"><summary>How do I install Vesper on Android?</summary><p>Download the .apk on your phone and open it. Android asks once to allow installs from your browser; allow it and tap Install. It needs 64-bit Android 8 or newer. Java Edition’s game files come from Vesper on your computer, as on iPhone: the <a href="#guide">phone guide</a> has every step.</p></details>
+        <details class="reveal"><summary>How do I install Vesper on Android?</summary><p>Download the .apk on your phone and open it. Android asks once to allow installs from your browser; allow it and tap Install. It needs 64-bit Android 8 or newer. Vesper then downloads Java Edition from Mojang on the phone, no computer needed: the <a href="#guide">phone guide</a> has every step.</p></details>
         <details class="reveal"><summary>Does Vesper Rust replace the normal launcher?</summary><p>No. Java instances and Rust instances live side by side in the same launcher. Pick Rust only for the instances you want to run without Java.</p></details>
         <details class="reveal"><summary>Can I use my Fabric or Forge mods in Rust?</summary><p>No. Those are Java mods, and a Rust game cannot run Java code. Rust instances use mods from Horizon’s library, plus resource packs and shaders from Modrinth.</p></details>
         <details class="reveal"><summary>Is Vesper Rust made by Mojang?</summary><p>No. Vesper is unofficial and is not approved by or associated with Mojang or Microsoft. The Rust client is built from the open-source Horizon project, under its MIT licence.</p></details>
