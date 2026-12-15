@@ -4,7 +4,8 @@
 // (the game itself when opened from a menu in the game, a drawn one from the Java tab). Drag a
 // control to move it (it snaps to the middle lines), tap it to change its size and opacity, hold
 // or toggle, its key and label, or remove it (or drag it to the bin). Add puts in any control,
-// Reset goes back to the default layout, Done saves (VesperControlsLayout) and the game uses it
+// "Tap + hold screen" turns the world's tap to use and hold to break on or off (for people who use
+// the Attack and Use buttons), Reset goes back to the default layout, Done saves (VesperControlsLayout) and the game uses it
 // at once, Cancel leaves the layout as it was.
 @interface VesperControlsEditor : UIView
 /// overGame: drawn over the game, which shows through; otherwise over a drawn landscape.

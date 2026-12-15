@@ -137,15 +137,20 @@ static void RunChecks(UIView *host) {
     Check([read[1].key isEqualToString:@"KeyG"] && [read[1].label isEqualToString:@"GLIDE1"], @"key button: key kept, label cut to 6");
     Check([read[3].key isEqualToString:@"KeyF"], @"key button with an unknown key: F");
     Check(!read[4].toggle, @"jump can't toggle");
+    Check(VesperControlsScreenGestures(), @"no screenGestures in the file: on");
+    Check([VesperControlName(@"attack") isEqualToString:@"Attack / break"] && [VesperControlName(@"use") isEqualToString:@"Use / interact"], @"palette names attack and use clearly");
 
     // Saving and reading back: the same layout, in the shared format.
     VesperControl *k = [VesperControl kind:@"key" x:0.25 y:0.75];
     k.key = @"F3"; k.label = @"dbg"; k.size = 1.35; k.opacity = 0.6;
     VesperControl *sp = [VesperControl kind:@"sprint" x:0.9 y:0.4];
     sp.toggle = YES;
-    VesperControlsSave(@[k, sp]);
+    VesperControlsSave(@[k, sp], YES);
     NSDictionary *json = [NSJSONSerialization JSONObjectWithData:[NSData dataWithContentsOfFile:path] options:0 error:nil];
     Check([json[@"version"] isEqual:@1] && [json[@"controls"] count] == 2, @"saved file: version 1, two controls");
+    Check([json[@"screenGestures"] isEqual:@YES] && VesperControlsScreenGestures(), @"saved file: screenGestures true");
+    VesperControlsSave(@[k, sp], NO);
+    Check(!VesperControlsScreenGestures() && VesperControlsLoad().count == 2, @"screenGestures false read back");
     NSDictionary *first = json[@"controls"][0];
     Check([first[@"kind"] isEqual:@"key"] && [first[@"key"] isEqual:@"F3"] && [first[@"label"] isEqual:@"dbg"]
           && [first[@"x"] doubleValue] == 0.25 && [first[@"size"] doubleValue] == 1.35 && [first[@"opacity"] doubleValue] == 0.6
@@ -153,7 +158,7 @@ static void RunChecks(UIView *host) {
     Check(json[@"controls"][1][@"key"] == nil && [json[@"controls"][1][@"toggle"] isEqual:@YES], @"saved file: no key on other kinds, toggle kept");
     NSArray<VesperControl *> *back = VesperControlsLoad();
     Check(back.count == 2 && [back[0].ident isEqualToString:k.ident] && back[1].toggle, @"saved file reads back the same");
-    VesperControlsSave(nil);
+    VesperControlsSave(nil, YES);
     Check(![NSFileManager.defaultManager fileExistsAtPath:path], @"saving none deletes the file");
 
     // The keys.
@@ -232,7 +237,7 @@ static void RunChecks(UIView *host) {
     VesperControl *run = [VesperControl kind:@"sprint" x:0.8 y:0.3];
     run.toggle = YES;
     VesperControl *stick = [VesperControl kind:@"joystick" x:0.2 y:0.7];
-    VesperControlsSave(@[g, run, stick]); // no hotbar
+    VesperControlsSave(@[g, run, stick], YES); // no hotbar
     UIView *game = [[UIView alloc] initWithFrame:host.bounds];
     [host addSubview:game];
     VesperHorizonControls *controls = [[VesperHorizonControls alloc] initWithFrame:game.bounds];
@@ -257,6 +262,29 @@ static void RunChecks(UIView *host) {
     t = Down(controls, CGPointMake(CGRectGetMidX(hb), CGRectGetMidY(hb)));
     Up(controls, t);
     Check(![gSent containsObject:@"key 14 1"], @"no hotbar in the layout: a tap there picks no slot");
+    Check([gSent containsObject:@"mouse 1 1"], @"screen gestures on: a tap on the world uses");
+    // Attack and Use buttons hold their mouse button while pressed; with screen gestures off a tap does nothing.
+    VesperControl *atk = [VesperControl kind:@"attack" x:0.6 y:0.3];
+    VesperControl *use = [VesperControl kind:@"use" x:0.6 y:0.6];
+    VesperControlsSave(@[atk, use], NO);
+    [controls layoutIfNeeded];
+    [gSent removeAllObjects];
+    t = Down(controls, CGPointMake(0.6 * screen.width, 0.3 * screen.height));
+    Spin(0.6);
+    Check([gSent isEqual:@[@"mouse 0 1"]], [NSString stringWithFormat:@"attack button: left click held (%@)", [gSent componentsJoinedByString:@", "]]);
+    Up(controls, t);
+    Check([gSent.lastObject isEqual:@"mouse 0 0"], @"attack button: let go on release");
+    [gSent removeAllObjects];
+    t = Down(controls, CGPointMake(0.6 * screen.width, 0.6 * screen.height));
+    Up(controls, t);
+    Check([gSent isEqual:(@[@"mouse 1 1", @"mouse 1 0"])], @"use button: right click");
+    [gSent removeAllObjects];
+    t = Down(controls, CGPointMake(0.3 * screen.width, 0.5 * screen.height));
+    Up(controls, t);
+    t = Down(controls, CGPointMake(0.3 * screen.width, 0.5 * screen.height));
+    Spin(0.6);
+    Up(controls, t);
+    Check(gSent.count == 0, [NSString stringWithFormat:@"screen gestures off: tap and hold on the world send nothing (%@)", [gSent componentsJoinedByString:@", "]]);
     gCaptured = NO; // a menu
     Spin(0.5);
     [controls layoutIfNeeded];
@@ -272,7 +300,7 @@ static void RunChecks(UIView *host) {
     Spin(0.4);
     Check(!controls.hidden, @"closing it brings the controls back");
     [game removeFromSuperview];
-    VesperControlsSave(nil);
+    VesperControlsSave(nil, YES);
 
     printf("%s: %d failed\n", gFailed ? "FAILED" : "ALL PASSED", gFailed);
     fflush(stdout);
@@ -321,7 +349,7 @@ static NSArray<VesperControl *> *SampleLayout(void) {
 static void Show(UIView *host, NSString *state) {
     NSString *path = VesperControlsLayoutPath();
     [NSFileManager.defaultManager removeItemAtPath:path error:nil];
-    if ([state hasPrefix:@"custom"] || [state hasPrefix:@"play-custom"]) VesperControlsSave(SampleLayout());
+    if ([state hasPrefix:@"custom"] || [state hasPrefix:@"play-custom"]) VesperControlsSave(SampleLayout(), YES);
     if ([state hasPrefix:@"play"]) {
         UIView *game = FakeGame(host.bounds);
         [host addSubview:game];

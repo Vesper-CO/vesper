@@ -102,6 +102,7 @@ static const NSTimeInterval kHold = 0.32, kTap = 0.28, kDropHold = 0.45, kDropRe
 @property(nonatomic) CGPoint stickSpot; // the joystick's centre as a fraction of the screen
 @property(nonatomic) CGFloat stickScale; // its size in the layout
 @property(nonatomic) BOOL hotbar; // the layout has the hotbar: a tap on it picks a slot
+@property(nonatomic) BOOL gestures; // a tap on the world uses or hits, a hold breaks (else only Attack and Use do)
 @property(nonatomic) BOOL defaultLayout; // no saved layout: placed as before the editor, each layout pass
 @property(nonatomic) NSTimeInterval stamp; // the layout file's time when it was read
 @property(nonatomic) CFAbsoluteTime stampChecked;
@@ -210,6 +211,7 @@ static const CGFloat kPinchStep = 1.25;
     _stamp = VesperControlsLayoutStamp();
     NSArray<VesperControl *> *saved = VesperControlsLoad();
     _defaultLayout = saved == nil;
+    _gestures = VesperControlsScreenGestures();
     NSArray<VesperControl *> *layout = saved ?: VesperControlsDefault(self.bounds.size, self.safeAreaInsets, [self pixelScale]);
     _hotbar = NO;
     _stickBase.hidden = _stickKnob.hidden = YES;
@@ -564,7 +566,7 @@ static const CGFloat kPinchStep = 1.25;
         __weak VHTouch *weakTouch = s;
         s.holdTimer = [NSTimer scheduledTimerWithTimeInterval:kHold repeats:NO block:^(NSTimer *timer) {
             VHTouch *ws = weakTouch;
-            if (!ws || ws.role != VHRoleLook || hypot(ws.last.x - ws.start.x, ws.last.y - ws.start.y) > kTapMove) return;
+            if (!ws || ws.role != VHRoleLook || !self.gestures || hypot(ws.last.x - ws.start.x, ws.last.y - ws.start.y) > kTapMove) return;
             ws.holding = YES; // held still: break
             vesper_horizon_mouse_button(VHLeft, true);
         }];
@@ -647,7 +649,7 @@ static const CGFloat kPinchStep = 1.25;
         case VHRoleLook:
             if (s.holding) {
                 vesper_horizon_mouse_button(VHLeft, false);
-            } else if (!cancelled && t.timestamp - s.began < kTap && hypot(s.last.x - s.start.x, s.last.y - s.start.y) <= kTapMove) {
+            } else if (_gestures && !cancelled && t.timestamp - s.began < kTap && hypot(s.last.x - s.start.x, s.last.y - s.start.y) <= kTapMove) {
                 // A quick tap, as on phone Minecraft: hit a mob, use or place on anything else.
                 unsigned button = vesper_horizon_target() == 2 ? VHLeft : VHRight;
                 vesper_horizon_mouse_button(button, true);

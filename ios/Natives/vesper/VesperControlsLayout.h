@@ -10,6 +10,8 @@
 // KeyboardEvent.code name ("KeyF", "Digit0", "F3", "Space"...). The hotbar is where the game draws
 // it: its x and y are kept but not used, and without it a tap on the hotbar is a tap on the world.
 // A missing or broken file is the default layout: the controls as they were before the editor.
+// Top level, "screenGestures" (true when missing): a tap on the world uses or hits, a hold breaks;
+// false leaves that to the Attack and Use buttons, and a touch on the world only looks around.
 
 /// Posted on the main thread after the layout or the size setting changed.
 extern NSString *const VesperControlsLayoutChanged;
@@ -56,8 +58,11 @@ CGRect VesperControlsHotbarRect(CGSize screen, CGFloat scale);
 NSString *VesperControlsLayoutPath(void);
 /// The saved layout, or nil (none, or it can't be read).
 NSArray<VesperControl *> *VesperControlsLoad(void);
-/// Saves a layout; nil deletes the file, so the default is used. Posts VesperControlsLayoutChanged.
-BOOL VesperControlsSave(NSArray<VesperControl *> *controls);
+/// The file's "screenGestures": tap and hold the screen to use and attack (YES without a file).
+BOOL VesperControlsScreenGestures(void);
+/// Saves a layout; nil deletes the file, so the default is used (screen gestures on). Posts
+/// VesperControlsLayoutChanged.
+BOOL VesperControlsSave(NSArray<VesperControl *> *controls, BOOL screenGestures);
 /// The controls as they were before the editor, for a screen this size.
 NSArray<VesperControl *> *VesperControlsDefault(CGSize screen, UIEdgeInsets safe, CGFloat scale);
 /// The file's modification time (0 if there is none), to see a change made elsewhere.

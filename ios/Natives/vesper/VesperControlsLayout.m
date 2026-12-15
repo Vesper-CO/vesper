@@ -36,8 +36,8 @@ static const Kind kKinds[] = {
     {"jump", "Jump", "jump", 64, NO},
     {"sneak", "Sneak", "sneak", 64, YES},
     {"sprint", "Sprint", "sprint", 64, YES},
-    {"attack", "Attack", "attack", 64, NO},
-    {"use", "Use", "use", 64, NO},
+    {"attack", "Attack / break", "attack", 64, NO},   // left click held while pressed
+    {"use", "Use / interact", "use", 64, NO},         // right click held while pressed
     {"drop", "Drop", "drop", 48, NO},
     {"swap", "Swap hands", "swap", 48, NO},
     {"inventory", "Inventory", "more", 32, NO},
@@ -252,7 +252,14 @@ NSArray<VesperControl *> *VesperControlsLoad(void) {
     return out;
 }
 
-BOOL VesperControlsSave(NSArray<VesperControl *> *controls) {
+BOOL VesperControlsScreenGestures(void) {
+    NSData *data = [NSData dataWithContentsOfFile:VesperControlsLayoutPath()];
+    id root = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+    if (![root isKindOfClass:NSDictionary.class] || ![root[@"screenGestures"] isKindOfClass:NSNumber.class]) return YES;
+    return [root[@"screenGestures"] boolValue];
+}
+
+BOOL VesperControlsSave(NSArray<VesperControl *> *controls, BOOL screenGestures) {
     NSString *path = VesperControlsLayoutPath();
     BOOL ok = YES;
     if (!controls) {
@@ -269,7 +276,7 @@ BOOL VesperControlsSave(NSArray<VesperControl *> *controls) {
             }
             [list addObject:d];
         }
-        NSData *data = [NSJSONSerialization dataWithJSONObject:@{@"version": @1, @"controls": list}
+        NSData *data = [NSJSONSerialization dataWithJSONObject:@{@"version": @1, @"screenGestures": @(screenGestures), @"controls": list}
                                                        options:NSJSONWritingPrettyPrinted | NSJSONWritingSortedKeys error:nil];
         [NSFileManager.defaultManager createDirectoryAtPath:path.stringByDeletingLastPathComponent
                                 withIntermediateDirectories:YES attributes:nil error:nil];

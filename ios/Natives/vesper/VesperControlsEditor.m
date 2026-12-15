@@ -310,6 +310,8 @@ typedef NS_ENUM(NSInteger, VCEStyle) { VCEStylePlain, VCEStyleGo, VCEStyleDanger
 @property(nonatomic) NSMutableArray<VesperControl *> *controls;
 @property(nonatomic) NSMutableDictionary<NSString *, VCEItem *> *items;
 @property(nonatomic) BOOL isDefault;          // the default layout, untouched: Done deletes the file
+@property(nonatomic) BOOL gestures;           // tap and hold the screen to use and attack
+@property(nonatomic) VCEButton *gestureButton;
 @property(nonatomic, copy) NSString *selected;
 @property(nonatomic) CGSize laidOut;
 // dragging
@@ -374,6 +376,11 @@ typedef NS_ENUM(NSInteger, VCEStyle) { VCEStylePlain, VCEStyleGo, VCEStyleDanger
         [VCEButton title:@"done" style:VCEStyleGo tap:^{ [weak close:YES]; }],
     ];
     for (VCEButton *b in tools) [_toolbar addSubview:b];
+    // Under the toolbar: tap and hold the screen to use and attack, or leave that to the buttons.
+    _gestures = VesperControlsScreenGestures();
+    _gestureButton = [VCEButton title:@"" style:VCEStyleOn tap:^{ [weak toggleGestures]; }];
+    [_toolbar addSubview:_gestureButton];
+    [self paintGestures];
     [_canvas addSubview:_toolbar];
     [_canvas addSubview:_trash];
 
@@ -497,11 +504,14 @@ typedef NS_ENUM(NSInteger, VCEStyle) { VCEStylePlain, VCEStyleGo, VCEStyleDanger
     CGSize s = self.screen;
     CGFloat p = 3, x = 0, gap = 8, h = 12 * p;
     for (VCEButton *b in _toolbar.subviews) {
+        if (b == _gestureButton) continue;
         CGFloat w = [b widthFor:p];
         b.frame = CGRectMake(x, 0, w, h);
         x += w + gap;
     }
-    _toolbar.frame = CGRectMake(round((s.width - (x - gap)) / 2), round(s.height / 2 - h / 2), x - gap, h);
+    CGFloat width = MAX(x - gap, [_gestureButton widthFor:p]);
+    _gestureButton.frame = CGRectMake(round((width - [_gestureButton widthFor:p]) / 2), h + gap, [_gestureButton widthFor:p], h);
+    _toolbar.frame = CGRectMake(round((s.width - width) / 2), round(s.height / 2 - h / 2), width, 2 * h + gap);
     CGRect bar = VesperControlsHotbarRect(s, self.pixelScale);
     CGFloat tw = [_trash widthFor:p];
     _trash.frame = CGRectMake(round((s.width - tw) / 2), CGRectGetMinY(bar) - h - 12, tw, h);
@@ -520,6 +530,21 @@ typedef NS_ENUM(NSInteger, VCEStyle) { VCEStylePlain, VCEStyleGo, VCEStyleDanger
 
 - (void)changed {
     _isDefault = NO;
+}
+
+- (void)paintGestures {
+    _gestureButton.title = _gestures ? @"tap + hold screen: on" : @"tap + hold screen: off";
+    _gestureButton.style = _gestures ? VCEStyleOn : VCEStylePlain;
+    _gestureButton.accessibilityLabel = @"Tap and hold the screen to attack and use";
+    _gestureButton.accessibilityValue = _gestures ? @"On" : @"Off";
+    [_gestureButton setNeedsDisplay];
+}
+
+- (void)toggleGestures {
+    _gestures = !_gestures;
+    _isDefault = NO; // something to save
+    [self paintGestures];
+    [self layoutTools];
 }
 
 #pragma mark touches: select and drag
@@ -862,7 +887,7 @@ typedef NS_ENUM(NSInteger, VCEStyle) { VCEStylePlain, VCEStyleGo, VCEStyleDanger
 }
 
 - (void)close:(BOOL)save {
-    if (save) VesperControlsSave(_isDefault ? nil : _controls);
+    if (save) VesperControlsSave(_isDefault && _gestures ? nil : _controls, _gestures);
     void (^done)(void) = self.onClose;
     [UIView animateWithDuration:0.15 animations:^{ self.alpha = 0; } completion:^(BOOL finished) {
         [self removeFromSuperview];
