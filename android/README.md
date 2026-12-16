@@ -14,7 +14,10 @@ Minecraft on Android phones and tablets, from the [Vesper](https://github.com/Ve
   one again, with the libraries and assets no other version uses. Under the version, **Mod loader** picks
   **Fabric** or **Quilt** (from their own servers), and Discover's **Mod library** finds mods, resource packs
   and shaders on **Modrinth** and **CurseForge** for that version and loader, with their required mods, into the
-  current profile. Library lists them, to switch off, update or remove.
+  current profile. Library lists them, to switch off, update or remove. **Mod packs** there are Modrinth's
+  .mrpack packs for Fabric or Quilt on a release the phone runs: Get makes a profile for the pack with its
+  Minecraft version and loader (downloaded if not there yet), its mods and its overrides, and picking that
+  profile later brings its version and loader back.
 - **Bedrock**: find add-ons, texture packs, maps and skins on CurseForge and hand them to Minecraft.
 
 ## Install
@@ -56,7 +59,7 @@ each came from.
   (`controls-layout.json`, edited in `ControlsEditor`, drawn with `ControlArt`). `ShareClient` is Get from computer;
   `Prepare` (run by the foreground service `PrepareService`) is Set up on this phone. The Java engine:
   `JavaEngine` (versions, downloads, deleting, Fabric and Quilt, the JVM's launch), `JavaMods` (the Modrinth and
-  CurseForge mod library) and `JavaGameActivity` (in `:game` too), with `JavaInput` turning the controls into
+  CurseForge mod library), `JavaPacks` (Modrinth mod packs) and `JavaGameActivity` (in `:game` too), with `JavaInput` turning the controls into
   GLFW input, or SDL3's for 26.3 and later; the classes under `net/kdt`, `org/lwjgl/glfw` and
   `com/oracle/dalvik` are the Java side libpojavexec's JNI expects, and `org/libsdl/app` is SDL3's own.
 - `java/`: the Java engine's native side. `build_engine.py` stages Amethyst-Android's launch core

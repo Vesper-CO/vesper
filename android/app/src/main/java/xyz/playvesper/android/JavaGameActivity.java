@@ -71,6 +71,11 @@ public class JavaGameActivity extends Activity implements SurfaceHolder.Callback
         if (sdl) SDLActivity.getSDLSurface();
         view = new SurfaceView(this);
         view.getHolder().addCallback(this);
+        // The game's window follows the view: on a phone still turning to landscape when the game started, the
+        // first size was portrait (the game drawn sideways), and after other apps the size can come back different.
+        view.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            if (r - l != or - ol || b - t != ob - ot) resizeGame(r - l, b - t);
+        });
         // A layout, not just the surface: SDL adds its views to it.
         layout = new FrameLayout(this);
         layout.addView(view, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
@@ -135,6 +140,8 @@ public class JavaGameActivity extends Activity implements SurfaceHolder.Callback
                 while (holder == null) surfaceLock.wait();
                 h = holder;
             }
+            // Landscape first (sensorLandscape): the phone may still be turning from the launcher's portrait.
+            for (int i = 0; i < 60 && view.getWidth() <= view.getHeight(); i++) Thread.sleep(50);
             int vw = view.getWidth(), vh = view.getHeight();
             int[] size = JavaEngine.size(getResources().getDisplayMetrics(), vw, vh);
             l.width = size[0];
@@ -190,6 +197,18 @@ public class JavaGameActivity extends Activity implements SurfaceHolder.Callback
             holder = h;
             surfaceLock.notifyAll();
         }
+    }
+
+    /** The view's size changed after the game started: its window and the touch scale follow. */
+    private void resizeGame(int vw, int vh) {
+        if (CallbackBridge.windowWidth == 0 || vw <= 0 || vh <= 0) return;
+        int[] size = JavaEngine.size(getResources().getDisplayMetrics(), vw, vh);
+        input.scale = (float) size[0] / vw;
+        if (size[0] == CallbackBridge.windowWidth && size[1] == CallbackBridge.windowHeight) return;
+        CallbackBridge.windowWidth = CallbackBridge.physicalWidth = size[0];
+        CallbackBridge.windowHeight = CallbackBridge.physicalHeight = size[1];
+        // The surface takes the new size; surfaceChanged then tells the game.
+        view.getHolder().setFixedSize(size[0], size[1]);
     }
 
     @Override

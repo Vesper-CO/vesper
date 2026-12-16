@@ -244,6 +244,7 @@ final class Launcher {
             case "java_select": {
                 String version = a.getString("id");
                 JavaEngine.setVersion(app, version);
+                Game.rememberJava(app, version, null);
                 return javaStatus();
             }
             case "java_delete": {
@@ -267,6 +268,7 @@ final class Launcher {
             case "java_loader":
                 if (Game.running(app)) throw new Game.Fail("The game is running. Change the mod loader once it has stopped.");
                 JavaEngine.setLoader(app, a.getString("loader"));
+                Game.rememberJava(app, null, a.getString("loader"));
                 return javaStatus();
 
             // ---------- the Java engine's mod library (Modrinth, CurseForge) ----------
@@ -287,6 +289,15 @@ final class Launcher {
                 return null;
             case "jmods_update_all":
                 return JavaMods.updateAll(app);
+            // ---------- mod packs (Modrinth .mrpack) for the Java engine ----------
+            case "jpacks_search":
+                return JavaPacks.search(app, a.optString("query"), a.optString("sort", "relevance"), a.optInt("offset"));
+            case "jpacks_versions":
+                return JavaPacks.versions(app, a.getString("id"));
+            case "jpacks_install":
+                activity.askNotifications();
+                JavaPacks.start(app, a.getString("id"), a.optString("version", null), a.optString("title"), a.optString("icon"));
+                return Prepare.state();
             case "horizon_play":
                 return play(a);
             case "horizon_log":
