@@ -2,6 +2,18 @@
 // release was published on GitHub. Add an entry with every release (one newer than the running app shows as "Coming next").
 export const CHANGELOG = [
   {
+    version: '1.1.0', date: '2026-12-15',
+    title: 'Touch controls your way, on iPhone and Android',
+    items: [
+      'A touch controls editor on iPhone and Android, like the HUD editor on desktop: open it from Java › Edit touch controls or the pencil in any in-game menu, drag controls around (they snap to the centre lines), tap one to change its size and opacity or switch hold and toggle, drag it to the bin to remove it, Reset or Cancel. Changes apply in the game straight away.',
+      'Add any control: joystick, jump, sneak, sprint, Attack / break and Use / interact buttons (held down while you press them, so you can break blocks, eat or draw a bow), drop, swap hands, inventory, chat, pause, view (F5), player list, the hotbar, and custom key buttons with your own key and label.',
+      'Playing with the Attack and Use buttons? Switch off "Tap and hold the screen to attack and use" in the editor, and the screen only turns the camera.',
+      'Layouts are the same file on both apps, so one made on iPhone works on Android.',
+      'Android: mod packs for Mojang\'s Java Edition, like desktop\'s. Discover › Mod packs lists Modrinth packs this phone can play (Fabric or Quilt). Get one and it goes into a profile of its own, with the Minecraft version, the loader, its mods and its settings. Pick that profile later and its version and loader come back with it.',
+      'Android: Mojang\'s Java Edition no longer starts sideways now and then, no longer stretches when you come back to it, and no longer goes black when you come back from another app.',
+    ],
+  },
+  {
     version: '1.0.7', date: '2026-12-14',
     title: 'Mojang\'s Java Edition on Android, and building on the iPhone',
     items: [
