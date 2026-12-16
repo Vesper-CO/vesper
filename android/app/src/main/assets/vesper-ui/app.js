@@ -815,7 +815,7 @@ async function profilesSheet() {
     openSheet(`<h2>Profiles</h2>
       <p class="muted small">Each profile is its own game: worlds, options, mods and packs. A new one starts with the controls and settings of the one you're using. Play uses the one that's ticked.</p>
       <div class="list">${profiles.profiles.map((p) => `<div class="prof-row">
-        <button class="btn wide${p.id === profiles.current ? ' primary' : ''}" data-pf="pick" data-id="${esc(p.id)}">${p.id === profiles.current ? '✓ ' : ''}${esc(p.name)}<small>${p.worlds} world${p.worlds === 1 ? '' : 's'} · ${p.mods} mod${p.mods === 1 ? '' : 's'}</small></button>
+        <button class="btn wide${p.id === profiles.current ? ' primary' : ''}" data-pf="pick" data-id="${esc(p.id)}">${p.id === profiles.current ? '✓ ' : ''}${esc(p.name)}<small>${p.pack ? `Mod pack · Minecraft ${esc(p.version || '')} · ${esc(LOADER_NAME[p.loader] || p.loader || '')} · ` : ''}${p.worlds} world${p.worlds === 1 ? '' : 's'} · ${p.mods} mod${p.mods === 1 ? '' : 's'}</small></button>
         <button class="btn sm" data-pf="ren" data-id="${esc(p.id)}">Rename</button>
         ${p.id === 'default' ? '' : `<button class="btn sm danger" data-pf="del" data-id="${esc(p.id)}">${deleting === p.id ? 'Delete for good?' : 'Delete'}</button>`}
       </div>`).join('')}</div>
@@ -841,7 +841,12 @@ async function profilesSheet() {
     const k = b.dataset.pf;
     try {
       if (k !== 'del') deleting = null;
-      if (k === 'pick') { changed(await invoke('profiles_select', { id }), `Playing with ${profileName()}.`); return closeSheet(); }
+      if (k === 'pick') {
+        changed(await invoke('profiles_select', { id }), `Playing with ${profileName()}.`);
+        closeSheet();
+        // A mod pack's profile brings its own Minecraft version and loader.
+        return refreshHorizon();
+      }
       if (k === 'ren') { renaming = id; $('#pf-name').value = ''; return draw(); }
       if (k === 'cancel') { renaming = null; $('#pf-name').value = ''; return draw(); }
       if (k === 'del') {
@@ -1066,29 +1071,34 @@ document.addEventListener('click', async (e) => {
 hzRenderControls();
 
 // ---------- the Java engine's mod library: Modrinth and CurseForge, into the profile (JavaMods.java) ----------
-const JM_KINDS = [['mod', 'Mods'], ['resourcepack', 'Resource packs'], ['shader', 'Shaders']];
+const JM_KINDS = [['mod', 'Mods'], ['modpack', 'Mod packs'], ['resourcepack', 'Resource packs'], ['shader', 'Shaders']];
 const JM_SORTS = [['relevance', 'Most relevant'], ['downloads', 'Most downloaded'], ['updated', 'Recently updated'], ['newest', 'Newest']];
-const JM_KIND = { mod: 'Mod', resourcepack: 'Resource pack', shader: 'Shader pack' };
+const JM_KIND = { mod: 'Mod', modpack: 'Mod pack', resourcepack: 'Resource pack', shader: 'Shader pack' };
 const LOADER_NAME = { vanilla: 'no mod loader', fabric: 'Fabric', quilt: 'Quilt' };
-const jm = { source: store.get('jm.source', 'modrinth'), kind: 'mod', sort: 'relevance', query: '', compat: true, offset: 0, total: 0, hits: [], seq: 0, installed: [], shownFor: '' };
+const jm = { packing: '', source: store.get('jm.source', 'modrinth'), kind: 'mod', sort: 'relevance', query: '', compat: true, offset: 0, total: 0, hits: [], seq: 0, installed: [], shownFor: '' };
 const jEngine = () => !!(horizon && horizon.java && horizon.java.available && horizon.java.engine === 'java');
 const jmFor = () => (horizon && horizon.java ? `${horizon.java.version || ''} ${horizon.java.loader || 'vanilla'}` : '');
 
 function jmRenderControls() {
   const j = (horizon && horizon.java) || {};
+  const packs = jm.kind === 'modpack';
+  $('#jm-src').hidden = packs;
   $('#jm-src').innerHTML = [['modrinth', 'Modrinth'], ['curseforge', 'CurseForge']].map(([k, n]) => `<button class="chip ${k === jm.source ? 'on' : ''}" data-src="${k}">${n}</button>`).join('');
   $('#jm-kinds').innerHTML = JM_KINDS.map(([k, n]) => `<button class="chip ${k === jm.kind ? 'on' : ''}" data-k="${k}">${n}</button>`).join('')
-    + `<button class="chip ${jm.compat ? 'on' : ''}" data-compat="1">${jm.compat ? '✓ ' : ''}Only for ${esc(j.version || 'this version')}</button>`;
+    + (packs ? '' : `<button class="chip ${jm.compat ? 'on' : ''}" data-compat="1">${jm.compat ? '✓ ' : ''}Only for ${esc(j.version || 'this version')}</button>`);
   $('#jm-sort span').textContent = JM_SORTS.find(([v]) => v === jm.sort)[1];
   $('#jm-q').placeholder = `Search ${JM_KINDS.find(([k]) => k === jm.kind)[1].toLowerCase()}`;
-  $('#jm-for').innerHTML = j.version
+  $('#jm-for').innerHTML = packs
+    ? 'Mod packs from Modrinth that this phone can play (Fabric or Quilt). Each one gets a profile of its own, with the Minecraft version and loader it needs.'
+    : j.version
     ? `For Minecraft <b>${esc(j.version)}</b> with <b>${esc(LOADER_NAME[j.loader] || j.loader)}</b>, into the profile <b>${esc(profileName())}</b>. Required mods come along.`
     : 'Pick a Minecraft version above first.';
-  $('#jm-need-loader').hidden = !(jm.kind === 'mod' && (j.loader || 'vanilla') === 'vanilla');
+  $('#jm-need-loader').hidden = packs || !(jm.kind === 'mod' && (j.loader || 'vanilla') === 'vanilla');
 }
 function jmItemHTML(p, i, where) {
   const tags = [`<span class="tag">${esc(JM_KIND[p.kind || jm.kind] || p.kind)}</span>`];
   if (where === 'disc' && p.installed) tags.push('<span class="tag ok">Installed</span>');
+  if (where === 'disc' && p.minecraft) tags.push(`<span class="tag">Minecraft ${esc(p.minecraft)}</span>`);
   if (where === 'lib') tags.push(`<span class="tag">${p.source === 'curseforge' ? 'CurseForge' : p.source === 'modrinth' ? 'Modrinth' : 'Added by hand'}</span>`);
   if (where === 'disc') (p.categories || []).slice(0, 2).forEach((c) => tags.push(`<span class="tag">${esc(c)}</span>`));
   const sub = where === 'lib'
@@ -1096,7 +1106,7 @@ function jmItemHTML(p, i, where) {
     : `${p.author ? 'by ' + esc(p.author) : ''}${p.downloads ? ` · ${num(p.downloads)} downloads` : ''}`;
   const actions = where === 'lib'
     ? `<button class="btn sm grow" data-jm-act="toggle" data-i="${i}" aria-pressed="${p.enabled}"><span class="hz-sw${p.enabled ? ' on' : ''}"></span>${p.enabled ? 'On' : 'Off'}</button><button class="btn sm danger" data-jm-act="remove" data-i="${i}">Remove</button>`
-    : `<button class="btn primary sm grow" data-jm-act="install" data-i="${i}">${ICON.get}${p.installed ? 'Reinstall' : 'Get'}</button><button class="btn sm" data-jm-act="info" data-i="${i}" aria-label="Details">${ICON.more}</button>`;
+    : `<button class="btn primary sm grow" data-jm-act="install" data-i="${i}">${ICON.get}${p.installed ? (jm.kind === 'modpack' ? 'Get another copy' : 'Reinstall') : 'Get'}</button><button class="btn sm" data-jm-act="info" data-i="${i}" aria-label="Details">${ICON.more}</button>`;
   return `<article class="item" data-i="${i}" data-w="${where}">
     ${p.icon ? `<img class="ic" src="${esc(p.icon)}" alt="" loading="lazy">` : `<div class="ic">${ICON.pack}</div>`}
     <div class="meta">
@@ -1121,13 +1131,15 @@ async function jmSearch(reset) {
   }
   $('#jm-more').disabled = true;
   try {
-    const r = await invoke('jmods_search', { source: jm.source, kind: jm.kind, query: jm.query, sort: jm.sort, offset: jm.offset, compatible: jm.compat });
+    const r = jm.kind === 'modpack'
+      ? await invoke('jpacks_search', { query: jm.query, sort: jm.sort, offset: jm.offset })
+      : await invoke('jmods_search', { source: jm.source, kind: jm.kind, query: jm.query, sort: jm.sort, offset: jm.offset, compatible: jm.compat });
     if (seq !== jm.seq) return;
     const from = jm.hits.length;
     jm.hits.push(...r.hits);
     jm.total = r.total || 0;
     jm.offset += r.hits.length;
-    FX.digits($('#jm-count'), jm.total ? `${num(jm.total)} on ${jm.source === 'curseforge' ? 'CurseForge' : 'Modrinth'}` : '');
+    FX.digits($('#jm-count'), jm.total ? `${num(jm.total)} on ${jm.source === 'curseforge' && jm.kind !== 'modpack' ? 'CurseForge' : 'Modrinth'}` : '');
     const list = $('#jm-results');
     if (!jm.hits.length) {
       list.innerHTML = `<div class="empty">${ICON.empty}<b>Nothing found</b><span class="small">Try other words${jm.compat ? ', or turn off "Only for this version"' : ''}.</span></div>`;
@@ -1161,7 +1173,27 @@ async function jmLoadInstalled() {
   const go = $('#jm-go');
   if (go) go.onclick = () => show('discover');
 }
+// A mod pack: its own profile, downloaded in the background (JavaPacks.java), with progress on the Java tab.
+async function jmInstallPack(p, btn, version) {
+  if (btn) btn.disabled = true;
+  try {
+    horizon.prepare = await invoke('jpacks_install', { id: p.id, version: version || null, title: p.title, icon: p.icon || '' });
+    horizon.prepare.running = true;
+    horizon.prepare.kind = 'java';
+    jm.packing = p.title;
+    FX.haptic('medium');
+    closeSheet();
+    toast(`Getting ${p.title}: Minecraft, its loader and its mods. You can follow it on the Java tab, or leave Vesper.`);
+    renderHorizon();
+  } catch (e) {
+    if (btn) FX.shake(btn);
+    fail(e);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
 async function jmInstall(p, btn, file) {
+  if (jm.kind === 'modpack') return jmInstallPack(p, btn);
   const was = btn ? btn.innerHTML : '';
   if (btn) { btn.disabled = true; btn.innerHTML = 'Installing…'; }
   try {
@@ -1175,7 +1207,31 @@ async function jmInstall(p, btn, file) {
     fail(e);
   }
 }
+async function jmPackInfo(p) {
+  openSheet(`<h2>${esc(p.title)}</h2><div class="skel"></div>`);
+  let d, versions;
+  try {
+    [d, versions] = await Promise.all([invoke('jmods_project', { source: 'modrinth', id: p.id }), invoke('jpacks_versions', { id: p.id })]);
+  } catch (e) { closeSheet(); return fail(e); }
+  const facts = ['Mod pack', d.downloads && `${num(d.downloads)} downloads`, d.license, 'Modrinth'].filter(Boolean);
+  const opts = versions.map((v, i) => `<option value="${i}">${esc(v.name)} · Minecraft ${esc(v.minecraft)} · ${esc(LOADER_NAME[v.loader] || v.loader)}</option>`).join('');
+  openSheet(`<div class="head">${d.icon ? `<img src="${esc(d.icon)}" alt="">` : `<div class="ic">${ICON.pack}</div>`}<div><h2>${esc(d.title)}</h2><div class="muted small">${esc(p.author || '')}</div></div></div>
+    <div class="tags">${facts.map((f) => `<span class="tag">${esc(f)}</span>`).join('')}</div>
+    ${(d.gallery || []).length ? `<div class="jm-gallery">${d.gallery.map((u) => `<img src="${esc(u)}" alt="" loading="lazy">`).join('')}</div>` : ''}
+    <div class="hz-desc">${esc(d.description || d.summary || '')}</div>
+    <div class="actions">
+      ${versions.length ? `<label class="muted small">Version<select id="jm-pack-v" class="input">${opts}</select></label>
+      <p class="muted small">It goes into a new profile with what it needs. Your other profiles stay as they are.</p>
+      <button class="btn primary wide" id="jm-sheet-get">${ICON.get}Get ${esc(d.title)}</button>`
+      : '<p class="small err">No version of this pack is for a Minecraft release this phone runs with Fabric or Quilt.</p>'}
+      ${d.url ? `<div class="row gap wrap"><button class="btn sm" id="jm-sheet-page">Modrinth page${FX.icons.arrow}</button></div>` : ''}</div>`);
+  const get = $('#jm-sheet-get');
+  if (get) get.onclick = (e) => jmInstallPack(p, e.currentTarget, versions[+$('#jm-pack-v').value].id);
+  const page = $('#jm-sheet-page');
+  if (page) page.onclick = () => openUrl(d.url);
+}
 async function jmInfo(p) {
+  if (jm.kind === 'modpack') return jmPackInfo(p);
   openSheet(`<h2>${esc(p.title)}</h2><div class="skel"></div>`);
   let d;
   try { d = await invoke('jmods_project', { source: jm.source, id: p.id }); } catch (e) { closeSheet(); return fail(e); }
@@ -1280,7 +1336,13 @@ listen('prepare-progress', async (ev) => {
   if (p.running) return renderHorizon();
   await refreshHorizon();
   if (!was) return;
-  if (p.done) {
+  const pack = jm.packing;
+  jm.packing = '';
+  if (p.done && pack) {
+    toast(`${pack} is ready in a profile of its own. Tap Play.`, false, 'ok');
+    FX.haptic('success');
+    FX.confetti($('.java-soon [data-hz="play"]'));
+  } else if (p.done) {
     toast(p.kind === 'java' ? `Minecraft ${horizon.java?.version || ''} is ready. Tap Play.` : 'Java Edition is ready. Tap Play.', false, 'ok');
     FX.haptic('success');
     FX.confetti($('.java-soon [data-hz="play"]'));

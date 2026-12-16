@@ -112,7 +112,11 @@ final class Game {
                 if (DEFAULT.equals(id)) {
                     list.put(0, new JSONObject().put("id", DEFAULT).put("name", name.isEmpty() ? "Default" : name));
                 } else if (safeId(id) && !name.isEmpty()) {
-                    list.put(new JSONObject().put("id", id).put("name", name));
+                    JSONObject kept = new JSONObject().put("id", id).put("name", name);
+                    // A mod pack's profile (JavaPacks): its Minecraft version and loader, and where it came from.
+                    for (String k : new String[]{"version", "loader"}) if (p.has(k)) kept.put(k, p.optString(k));
+                    if (p.optJSONObject("pack") != null) kept.put("pack", p.optJSONObject("pack"));
+                    list.put(kept);
                 }
             }
             String current = d.optString("current", DEFAULT);
@@ -151,7 +155,9 @@ final class Game {
             String t = line.trim();
             if (t.startsWith("mod.") && t.endsWith(":true")) n++;
         }
-        return n;
+        // The Java engine's mods (JavaMods, JavaPacks): the jars switched on.
+        String[] jars = new File(dir, "mods").list((d, name) -> name.endsWith(".jar"));
+        return n + (jars == null ? 0 : jars.length);
     }
 
     static JSONObject profiles(Context c) throws JSONException {
@@ -161,8 +167,10 @@ final class Game {
         for (int i = 0; i < list.length(); i++) {
             JSONObject p = list.getJSONObject(i);
             File dir = dirOf(c, p.getString("id"));
-            out.put(new JSONObject().put("id", p.getString("id")).put("name", p.getString("name"))
-                    .put("worlds", countDirs(new File(dir, "saves"))).put("mods", modsOn(dir)));
+            JSONObject o = new JSONObject().put("id", p.getString("id")).put("name", p.getString("name"))
+                    .put("worlds", countDirs(new File(dir, "saves"))).put("mods", modsOn(dir));
+            for (String k : new String[]{"version", "loader", "pack"}) if (p.has(k)) o.put(k, p.get(k));
+            out.put(o);
         }
         return new JSONObject().put("current", state.getString("current")).put("profiles", out);
     }
@@ -212,12 +220,58 @@ final class Game {
         notBusy(c);
         JSONObject state = readState(c);
         JSONArray list = state.getJSONArray("profiles");
-        boolean found = false;
-        for (int i = 0; i < list.length(); i++) if (list.getJSONObject(i).getString("id").equals(id)) found = true;
-        if (!found) throw new Fail("That profile doesn't exist.");
+        JSONObject found = null;
+        for (int i = 0; i < list.length(); i++) if (list.getJSONObject(i).getString("id").equals(id)) found = list.getJSONObject(i);
+        if (found == null) throw new Fail("That profile doesn't exist.");
         state.put("current", id);
         writeState(c, state);
+        // A pack's profile brings its Minecraft version and loader along.
+        if (found.has("version")) JavaEngine.setVersion(c, found.getString("version"));
+        if (found.has("loader")) JavaEngine.setLoader(c, found.getString("loader"));
         return profiles(c);
+    }
+
+    /** A new profile for a mod pack (not selected yet): its id. */
+    static String addProfile(Context c, String name, String version, String loader, JSONObject pack) throws JSONException {
+        String n = cleanName(name);
+        JSONObject state = readState(c);
+        JSONArray list = state.getJSONArray("profiles");
+        if (list.length() >= 20) throw new Fail("That's the most profiles Vesper keeps (20). Remove one to add the pack.");
+        String id = null;
+        for (int i = 0; i < 8 && id == null; i++) {
+            String candidate = UUID.randomUUID().toString().substring(0, 8);
+            if (!dirOf(c, candidate).exists()) id = candidate;
+        }
+        if (id == null) throw new Fail("Couldn't make the profile's folder.");
+        File dir = dirOf(c, id);
+        if (!dir.mkdirs()) throw new Fail("Couldn't make the profile's folder.");
+        File options = new File(dirOf(c, state.getString("current")), "options.txt");
+        if (options.isFile()) {
+            try {
+                Files.copy(options.toPath(), new File(dir, "options.txt").toPath());
+            } catch (IOException ignored) {
+            }
+        }
+        list.put(new JSONObject().put("id", id).put("name", n.isEmpty() ? "Mod pack" : n).put("version", version)
+                .put("loader", loader).put("pack", pack));
+        writeState(c, state);
+        return id;
+    }
+
+    /** The version or loader picked while a pack's profile is on: it keeps them from now on. */
+    static void rememberJava(Context c, String version, String loader) {
+        try {
+            JSONObject state = readState(c);
+            JSONArray list = state.getJSONArray("profiles");
+            for (int i = 0; i < list.length(); i++) {
+                JSONObject p = list.getJSONObject(i);
+                if (!p.getString("id").equals(state.getString("current")) || !p.has("version")) continue;
+                if (version != null) p.put("version", version);
+                if (loader != null) p.put("loader", loader);
+                writeState(c, state);
+            }
+        } catch (JSONException ignored) {
+        }
     }
 
     static JSONObject renameProfile(Context c, String id, String name) throws JSONException {
