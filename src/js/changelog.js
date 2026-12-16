@@ -10,6 +10,7 @@ export const CHANGELOG = [
       'Playing with the Attack and Use buttons? Switch off "Tap and hold the screen to attack and use" in the editor, and the screen only turns the camera.',
       'Layouts are the same file on both apps, so one made on iPhone works on Android.',
       'Android: mod packs for Mojang\'s Java Edition, like desktop\'s. Discover › Mod packs lists Modrinth packs this phone can play (Fabric or Quilt). Get one and it goes into a profile of its own, with the Minecraft version, the loader, its mods and its settings. Pick that profile later and its version and loader come back with it.',
+      'iPhone: fixed the game drawing stretched after leaving and coming back to the app.',
       'Android: Mojang\'s Java Edition no longer starts sideways now and then, no longer stretches when you come back to it, and no longer goes black when you come back from another app.',
     ],
   },
