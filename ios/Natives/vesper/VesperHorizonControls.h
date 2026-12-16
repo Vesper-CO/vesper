@@ -15,4 +15,7 @@
 @interface VesperHorizonControls : UIView
 // Puts the controls over Horizon's window as soon as it exists.
 + (void)attachWhenReady;
+// Sets the game's size again from its view: done by itself each time the app comes back to the
+// front (iOS turns a backgrounded app to portrait for its snapshot, and the game could keep that).
++ (void)refreshGameSize;
 @end

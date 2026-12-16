@@ -308,6 +308,68 @@ static void RunChecks(UIView *host) {
     exit(gFailed ? 1 : 0);
 }
 
+#pragma mark - leaving the app and coming back
+
+@interface SimRoot : UIViewController
+@end
+@implementation SimRoot
+- (UIInterfaceOrientationMask)supportedInterfaceOrientations { return UIInterfaceOrientationMaskLandscape; }
+- (BOOL)prefersStatusBarHidden { return YES; }
+@end
+
+
+// Stand-ins for winit's window and view (the controls find the window by its class name). Each
+// layout pass writes down the size the game would be sent: as winit worked it out (the window's
+// bounds turned into the screen's space) and as Vesper's winit does now (the bounds as they are).
+static NSString *SizesLog(void) {
+    return [NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject stringByAppendingPathComponent:@"sizes.log"];
+}
+static void LogLine(NSString *line) {
+    NSString *state = @[@"active", @"inactive", @"background"][UIApplication.sharedApplication.applicationState];
+    line = [NSString stringWithFormat:@"%.2f %@ %@\n", CACurrentMediaTime(), state, line];
+    NSFileHandle *h = [NSFileHandle fileHandleForWritingAtPath:SizesLog()];
+    if (!h) { [line writeToFile:SizesLog() atomically:NO encoding:NSUTF8StringEncoding error:nil]; return; }
+    [h seekToEndOfFile];
+    [h writeData:[line dataUsingEncoding:NSUTF8StringEncoding]];
+    [h closeFile];
+}
+
+@interface FakeWinitView : UIView
+@end
+@implementation FakeWinitView
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    UIWindow *w = self.window;
+    if (!w) return;
+    CGRect bounds = w.bounds;
+    CGRect old = [self convertRect:bounds toCoordinateSpace:w.screen.coordinateSpace];
+    LogLine([NSString stringWithFormat:@"size old=%.0fx%.0f new=%.0fx%.0f", old.size.width, old.size.height, bounds.size.width, bounds.size.height]);
+}
+@end
+
+@interface WinitUIWindow : UIWindow
+@end
+@implementation WinitUIWindow
+@end
+
+static UIWindow *gGameWindow;
+
+static void ShowBackgroundTest(UIView *host) {
+    [NSFileManager.defaultManager removeItemAtPath:SizesLog() error:nil];
+    UIWindowScene *scene = host.window.windowScene;
+    gGameWindow = [[WinitUIWindow alloc] initWithWindowScene:scene];
+    SimRoot *root = [SimRoot new];
+    FakeWinitView *view = [[FakeWinitView alloc] initWithFrame:scene.coordinateSpace.bounds];
+    view.backgroundColor = [UIColor colorWithRed:0.47 green:0.65 blue:0.95 alpha:1];
+    root.view = view;
+    gGameWindow.rootViewController = root;
+    [gGameWindow makeKeyAndVisible];
+    for (NSNotificationName name in @[UIApplicationDidEnterBackgroundNotification, UIApplicationDidBecomeActiveNotification]) {
+        [NSNotificationCenter.defaultCenter addObserverForName:name object:nil queue:nil usingBlock:^(NSNotification *n) { LogLine(n.name); }];
+    }
+    [VesperHorizonControls attachWhenReady];
+}
+
 #pragma mark - states to see
 
 // A stand-in for the game behind the controls: sky, ground, the hotbar.
@@ -397,12 +459,6 @@ static void Show(UIView *host, NSString *state) {
 @property(nonatomic) UIWindow *window;
 @end
 
-@interface SimRoot : UIViewController
-@end
-@implementation SimRoot
-- (UIInterfaceOrientationMask)supportedInterfaceOrientations { return UIInterfaceOrientationMaskLandscape; }
-- (BOOL)prefersStatusBarHidden { return YES; }
-@end
 
 @implementation SimDelegate
 - (BOOL)application:(UIApplication *)app didFinishLaunchingWithOptions:(NSDictionary *)options {
@@ -415,6 +471,7 @@ static void Show(UIView *host, NSString *state) {
         UIView *root = self.window.rootViewController.view;
         printf("window %.0f x %.0f\n", root.bounds.size.width, root.bounds.size.height);
         if ([state isEqualToString:@"test"]) RunChecks(root);
+        else if ([state isEqualToString:@"background"]) ShowBackgroundTest(root);
         else Show(root, state);
     });
     return YES;

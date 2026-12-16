@@ -32,5 +32,6 @@ jobs:
           name: controls-sim
           path: |
             ${{ runner.temp }}/controls-sim/checks.txt
+            ${{ runner.temp }}/controls-sim/sizes.log
             ${{ runner.temp }}/controls-sim/shots
           if-no-files-found: warn

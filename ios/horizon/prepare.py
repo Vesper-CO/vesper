@@ -390,13 +390,42 @@ def vendor_winit(src):
         };
 ''', '''    pub fn inner_size(&self) -> PhysicalSize<u32> {
         let scale_factor = self.scale_factor();
-        // Vesper: the whole screen, not the safe area (the game fills the screen).
-        let safe_area = self.screen_frame();
+        // Vesper: the whole screen, not the safe area (the game fills the screen); the window's
+        // own bounds, not turned into the screen's space (see layoutSubviews below).
+        let safe_area = self.window.bounds();
         let size = LogicalSize {
             width: safe_area.size.width as f64,
             height: safe_area.size.height as f64,
         };
 '''))
+
+    # The size the game draws at, from the window's own bounds: winit turned them into the
+    # screen's space, and while iOS turns the app back to landscape after its snapshot for the app
+    # switcher (in portrait, in the background) the two spaces can disagree for a moment. Width
+    # and height came out swapped, the game kept a portrait-sized picture that iOS stretched over
+    # the landscape screen, and with no later change in size nothing put it right.
+    edit(ios + '/view.rs', lambda s: rep(s, '''            let screen_frame = self.convertRect_toCoordinateSpace(window_bounds, &screen_space);
+            let scale_factor = screen.scale();
+            let size = crate::dpi::LogicalSize {
+                width: screen_frame.size.width as f64,
+                height: screen_frame.size.height as f64,
+            }''', '''            let _ = &screen_space;
+            let scale_factor = screen.scale();
+            // Vesper: the window's own bounds, the size its layer has.
+            let size = crate::dpi::LogicalSize {
+                width: window_bounds.size.width as f64,
+                height: window_bounds.size.height as f64,
+            }'''))
+    edit(ios + '/view.rs', lambda s: rep(s, '''            let screen_frame = self.convertRect_toCoordinateSpace(bounds, &screen_space);
+            let size = crate::dpi::LogicalSize {
+                width: screen_frame.size.width as f64,
+                height: screen_frame.size.height as f64,
+            };''', '''            let _ = &screen_space;
+            // Vesper: the view's own bounds (as in layoutSubviews).
+            let size = crate::dpi::LogicalSize {
+                width: bounds.size.width as f64,
+                height: bounds.size.height as f64,
+            };'''))
 
     # No status bar or home indicator over the game; the edges keep their first swipe for the
     # game (a second swipe goes home).

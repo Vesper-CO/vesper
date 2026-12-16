@@ -54,5 +54,33 @@ for state in default default-selected default-drag default-palette default-gestu
     sips -r 270 "$OUT/shots/$state.png" > /dev/null # the screen is saved upright for a phone: turn it to landscape
     xcrun simctl terminate "$DEVICE" "$ID" || true
 done
+# Leaving the app and coming back: Settings in front for 8 s, then Vesper's stand-in again. The
+# last size the game is sent must be landscape (the stretched picture after coming back).
+SIMCTL_CHILD_VCE_STATE=background xcrun simctl launch --terminate-running-process "$DEVICE" "$ID" > /dev/null
+sleep 5
+xcrun simctl io "$DEVICE" screenshot "$OUT/shots/background-before.png" > /dev/null 2>&1
+xcrun simctl launch "$DEVICE" com.apple.Preferences > /dev/null
+sleep 8
+xcrun simctl launch "$DEVICE" "$ID" > /dev/null
+sleep 5
+xcrun simctl io "$DEVICE" screenshot "$OUT/shots/background-after.png" > /dev/null 2>&1
+sips -r 270 "$OUT/shots/background-before.png" "$OUT/shots/background-after.png" > /dev/null
+cp "$(xcrun simctl get_app_container "$DEVICE" "$ID" data)/Documents/sizes.log" "$OUT/sizes.log"
+xcrun simctl terminate "$DEVICE" "$ID" || true
+python3 - "$OUT/sizes.log" << 'PY' | tee -a "$OUT/checks.txt"
+import sys
+lines = open(sys.argv[1]).read().splitlines()
+print("".join("  " + l + "\n" for l in lines), end="")
+sizes = [l for l in lines if " size " in l]
+came_back = any("BecomeActive" in l for l in lines[1:]) and any("EnterBackground" in l for l in lines)
+def dims(l, key):
+    w, h = l.split(key + "=")[1].split()[0].split("x")
+    return float(w), float(h)
+last = dims(sizes[-1], "new") if sizes else (0, 0)
+ok = came_back and last[0] > last[1]
+print(("PASS" if ok else "FAIL") + " back from the background: the game's last size is landscape (%gx%g)" % last)
+if any(dims(l, "old")[0] < dims(l, "old")[1] for l in sizes):
+    print("NOTE winit's old way gave a portrait size at some point")
+PY
 ls "$OUT/shots"
-grep -q "^ALL PASSED" "$OUT/checks.txt"
+grep -q "^ALL PASSED" "$OUT/checks.txt" && ! grep -q "^FAIL" "$OUT/checks.txt"

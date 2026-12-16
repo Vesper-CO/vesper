@@ -140,7 +140,39 @@ static const CGFloat kPinchStep = 1.25;
         VesperHorizonControls *controls = [[VesperHorizonControls alloc] initWithFrame:gameView.bounds];
         controls.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
         [gameView addSubview:controls];
+        // Back from the background: iOS turned the app to portrait for its snapshot, so the game's
+        // size is set again once the screen is landscape again.
+        for (NSNotificationName name in @[UIApplicationDidBecomeActiveNotification, UIApplicationWillEnterForegroundNotification]) {
+            [NSNotificationCenter.defaultCenter addObserverForName:name object:nil queue:nil usingBlock:^(NSNotification *n) {
+                [VesperHorizonControls refreshGameSize];
+            }];
+        }
     }];
+}
+
++ (void)refreshGameSize {
+    UIView *gameView = [self gameView];
+    if (!gameView) return;
+    UIWindow *window = gameView.window;
+    UIWindowScene *scene = window.windowScene;
+    if (@available(iOS 16.0, *)) {
+        [window.rootViewController setNeedsUpdateOfSupportedInterfaceOrientations];
+        [scene requestGeometryUpdateWithPreferences:[[UIWindowSceneGeometryPreferencesIOS alloc]
+            initWithInterfaceOrientations:UIInterfaceOrientationMaskLandscape] errorHandler:nil];
+    }
+    // A few times while iOS finishes turning: each layout pass sends the game the view's size
+    // (winit's layoutSubviews), which is what its picture must be. Run loop timers: they fire in
+    // the game's run loop.
+    for (NSNumber *delay in @[@0.05, @0.4, @1.2]) {
+        [NSTimer scheduledTimerWithTimeInterval:delay.doubleValue repeats:NO block:^(NSTimer *t) {
+            UIView *view = [self gameView];
+            UIWindow *w = view.window;
+            CGRect screen = w.windowScene.coordinateSpace.bounds;
+            if (w && !CGRectEqualToRect(w.frame, screen) && screen.size.width > 0) w.frame = screen;
+            [view setNeedsLayout];
+            [view layoutIfNeeded];
+        }];
+    }
 }
 
 // Horizon's view: the root view of winit's window (class WinitUIWindow).
