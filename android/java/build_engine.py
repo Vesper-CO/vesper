@@ -86,7 +86,7 @@ def main():
     for name in JNI:
         copy(os.path.join(app, 'src', 'main', 'jni', name), os.path.join(jni, 'amethyst', name))
     copy(os.path.join(nsbypass, 'src', 'main', 'cpp'), os.path.join(jni, 'androidnsbypass'))
-    for name in ['Android.mk', 'Application.mk']:
+    for name in ['Android.mk', 'Application.mk', 'vesper_vulkan.c']:
         copy(os.path.join(HERE, name), os.path.join(jni, name))
     for name in ['LICENSE']:
         copy(os.path.join(amethyst, name), os.path.join(jni, 'amethyst', name))

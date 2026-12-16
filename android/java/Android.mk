@@ -54,3 +54,11 @@ LOCAL_SRC_FILES := \
     native_hooks/dlopen_hook.c \
     vesper_sdl.c
 include $(BUILD_SHARED_LIBRARY)
+
+# Vesper's stand-in for libvulkan.so (vesper_vulkan.c): Mojang's Vulkan backend upright in landscape.
+LOCAL_PATH := $(HERE)
+include $(CLEAR_VARS)
+LOCAL_MODULE := vesper_vulkan
+LOCAL_SRC_FILES := vesper_vulkan.c
+LOCAL_LDLIBS := -ldl -llog
+include $(BUILD_SHARED_LIBRARY)

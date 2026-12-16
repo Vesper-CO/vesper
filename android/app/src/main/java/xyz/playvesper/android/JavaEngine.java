@@ -587,6 +587,7 @@ final class JavaEngine {
         env.put("SDL_OPENGL_FORCE_SRGB_FRAMEBUFFER", "0");
         // SDL sets the screen's orientation from the window's size, and the first window is a small hidden one.
         env.put("SDL_ORIENTATIONS", "LandscapeLeft LandscapeRight");
+        env.put("SDL_VULKAN_LIBRARY", "libvesper_vulkan.so");
         for (Map.Entry<String, String> e : env.entrySet()) Os.setenv(e.getKey(), e.getValue(), true);
         JREUtils.setLdLibraryPath(jvmDir + ":" + ld);
 
@@ -624,7 +625,8 @@ final class JavaEngine {
         args.add("-Dos.version=Android-" + Build.VERSION.RELEASE);
         args.add("-Dorg.lwjgl.opengl.libname=" + renderer);
         args.add("-Dorg.lwjgl.freetype.libname=" + new File(lwjglNatives, "libfreetype.so"));
-        args.add("-Dorg.lwjgl.vulkan.libname=libvulkan.so");
+        // Vesper's stand-in for the phone's Vulkan (java/vesper_vulkan.c): 26.3 and later draw upright in landscape.
+        args.add("-Dorg.lwjgl.vulkan.libname=libvesper_vulkan.so");
         args.add("-Dorg.lwjgl.spvc.libname=" + new File(natives, "libspirv-cross-c-shared.so"));
         args.add("-Dorg.lwjgl.system.allocator=system");
         args.add("-Dorg.lwjgl.librarypath=" + lwjglNatives);
