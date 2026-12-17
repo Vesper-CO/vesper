@@ -24,3 +24,34 @@ pub fn set(kind: u8) {
 pub fn get() -> u8 {
     TARGET.load(Ordering::Relaxed)
 }
+
+// The hotbar, for Vesper's hotbar slot buttons: the selected slot and which slots hold something,
+// set by Horizon each client tick, read by the buttons (they light up, and show their number when
+// empty).
+static HOTBAR: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// Records the selected slot (0 to 8) and the filled slots (bit i for slot i).
+pub fn set_hotbar(selected: u8, filled: u16) {
+    HOTBAR.store(u32::from(selected) << 16 | u32::from(filled), Ordering::Relaxed);
+}
+
+/// The selected slot and the filled slots' bits, as of the last client tick.
+pub fn hotbar() -> (u8, u16) {
+    let v = HOTBAR.load(Ordering::Relaxed);
+    ((v >> 16) as u8, v as u16)
+}
+
+/// One hotbar slot button: the slot (0 to 8), its centre and its width and height, as fractions
+/// of the screen. The game draws the slot's item in it (prepare.py patches the hotbar's drawing).
+pub type SlotButton = [f32; 5];
+
+static SLOT_BUTTONS: std::sync::Mutex<Vec<SlotButton>> = std::sync::Mutex::new(Vec::new());
+
+/// The slot buttons on the screen now (none while a menu is open or the editor shows).
+pub fn set_slot_buttons(buttons: Vec<SlotButton>) {
+    *SLOT_BUTTONS.lock().unwrap_or_else(|e| e.into_inner()) = buttons;
+}
+
+pub fn slot_buttons() -> Vec<SlotButton> {
+    SLOT_BUTTONS.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}

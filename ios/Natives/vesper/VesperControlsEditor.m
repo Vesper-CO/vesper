@@ -268,6 +268,8 @@ typedef NS_ENUM(NSInteger, VCEStyle) { VCEStylePlain, VCEStyleGo, VCEStyleDanger
             _note = [VCELabel text:@"tap slots" px:2];
             [self addSubview:_note];
         }
+    } else if ([c.kind isEqualToString:@"slot"]) {
+        self.layer.contents = (__bridge id)VesperSlotArt(VesperControlText(c), NO, NO);
     } else {
         NSString *glyph = VesperControlGlyph(c.kind);
         self.layer.contents = (__bridge id)VesperControlArt(glyph.length ? glyph : nil, VesperControlText(c), NO);
@@ -373,6 +375,7 @@ typedef NS_ENUM(NSInteger, VCEStyle) { VCEStylePlain, VCEStyleGo, VCEStyleDanger
         [VCEButton title:@"cancel" style:VCEStylePlain tap:^{ [weak close:NO]; }],
         [VCEButton title:@"reset" style:VCEStylePlain tap:^{ [weak reset]; }],
         [VCEButton title:@"+ add" style:VCEStylePlain tap:^{ [weak showPalette]; }],
+        [VCEButton title:@"share" style:VCEStylePlain tap:^{ [weak showShare]; }],
         [VCEButton title:@"done" style:VCEStyleGo tap:^{ [weak close:YES]; }],
     ];
     for (VCEButton *b in tools) [_toolbar addSubview:b];
@@ -547,6 +550,70 @@ typedef NS_ENUM(NSInteger, VCEStyle) { VCEStylePlain, VCEStyleGo, VCEStyleDanger
     [self layoutTools];
 }
 
+#pragma mark sharing a layout
+
+// Someone else's layout: a code (VCL1:...) or the file's text, copied from a message. Copy gives this
+// layout's code (and the share sheet the file too); paste takes one in, to keep with Done.
+- (void)showShare {
+    __weak typeof(self) weak = self;
+    UIAlertController *menu = [UIAlertController alertControllerWithTitle:@"Share this layout"
+        message:@"Copy its code to send to a friend, or paste a code someone sent you (Done keeps it). Codes work on iPhone and Android."
+        preferredStyle:UIAlertControllerStyleActionSheet];
+    [menu addAction:[UIAlertAction actionWithTitle:@"Copy code" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+        NSString *code = VesperControlsShareCode(weak.controls, weak.gestures);
+        if (code) UIPasteboard.generalPasteboard.string = code;
+        [weak tell:code ? @"Code copied" : @"Couldn't make a code" message:code ? @"Paste it in a message. Whoever gets it opens Edit touch controls, then share, then Paste code." : nil];
+    }]];
+    [menu addAction:[UIAlertAction actionWithTitle:@"Share…" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) { [weak shareSheet]; }]];
+    [menu addAction:[UIAlertAction actionWithTitle:@"Paste code" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+        [weak importText:UIPasteboard.generalPasteboard.string];
+    }]];
+    [menu addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+    [self present:menu];
+}
+
+- (void)shareSheet {
+    NSString *code = VesperControlsShareCode(_controls, _gestures);
+    NSString *file = [NSTemporaryDirectory() stringByAppendingPathComponent:@"vesper-controls.json"];
+    [VesperControlsJSON(_controls, _gestures, YES) writeToFile:file atomically:YES];
+    NSMutableArray *items = [NSMutableArray arrayWithObject:[NSURL fileURLWithPath:file]];
+    if (code) [items insertObject:code atIndex:0];
+    [self present:[[UIActivityViewController alloc] initWithActivityItems:items applicationActivities:nil]];
+}
+
+// Takes in a layout from pasted text; YES if it was one.
+- (BOOL)importText:(NSString *)text {
+    NSData *data = text.length ? VesperControlsDecodeShare(text) : nil;
+    BOOL gestures = YES;
+    NSArray<VesperControl *> *controls = data ? VesperControlsParse(data, &gestures) : nil;
+    if (!controls.count) {
+        [self tell:@"No layout to paste" message:@"Copy a layout code first (it starts with VCL1:), then try again."];
+        return NO;
+    }
+    _controls = [controls mutableCopy];
+    _gestures = gestures;
+    _isDefault = NO;
+    _selected = nil;
+    [self paintGestures];
+    [self rebuild];
+    [self layoutTools];
+    [self tell:@"Layout pasted" message:[NSString stringWithFormat:@"%lu controls. Tap Done to keep it.", (unsigned long)controls.count]];
+    return YES;
+}
+
+- (void)tell:(NSString *)title message:(NSString *)message {
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:title message:message preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
+    [self present:alert];
+}
+
+// An action sheet or share sheet on an iPad points at the toolbar.
+- (void)present:(UIViewController *)vc {
+    vc.popoverPresentationController.sourceView = _toolbar;
+    vc.popoverPresentationController.sourceRect = _toolbar.bounds;
+    [self.presenter presentViewController:vc animated:YES completion:nil];
+}
+
 #pragma mark touches: select and drag
 
 - (VesperControl *)controlAt:(CGPoint)p {
@@ -696,6 +763,16 @@ typedef NS_ENUM(NSInteger, VCEStyle) { VCEStylePlain, VCEStyleGo, VCEStyleDanger
             [weak showInspector];
         }]];
     }
+    if ([c.kind isEqualToString:@"slot"]) {
+        // Which hotbar slot it shows: each tap the next, 1 to 9.
+        [row addObject:[VCEButton title:[NSString stringWithFormat:@"slot %ld", (long)c.slot + 1] style:VCEStylePlain tap:^{
+            VesperControl *cc = [weak control:weak.selected];
+            cc.slot = (cc.slot + 1) % 9;
+            [weak.items[cc.ident] refresh];
+            [weak changed];
+            [weak showInspector];
+        }]];
+    }
     if ([c.kind isEqualToString:@"key"]) {
         [row addObject:[VCEButton title:[@"key " stringByAppendingString:VesperControlKeyShort(c.key)] style:VCEStylePlain tap:^{ [weak showKeys]; }]];
         [row addObject:[VCEButton title:@"label" style:VCEStylePlain tap:^{ [weak askLabel]; }]];
@@ -838,6 +915,7 @@ typedef NS_ENUM(NSInteger, VCEStyle) { VCEStylePlain, VCEStyleGo, VCEStyleDanger
         if ([kind isEqualToString:@"joystick"]) art = VesperStickArt(NO);
         else if ([kind isEqualToString:@"hotbar"]) { art = VesperHotbarArt(); aspect = 182.0 / 22; }
         else if ([kind isEqualToString:@"key"]) art = VesperControlArt(nil, @"KEY", NO);
+        else if ([kind isEqualToString:@"slot"]) art = VesperSlotArt(@"1", YES, NO);
         else art = VesperControlArt(VesperControlGlyph(kind), nil, NO);
         VCETile *tile = [[VCETile alloc] initWithArt:art aspect:aspect name:VesperControlName(kind) tap:^{ [weak add:kind]; }];
         BOOL taken = NO;
@@ -860,6 +938,12 @@ typedef NS_ENUM(NSInteger, VCEStyle) { VCEStylePlain, VCEStyleGo, VCEStyleDanger
         x += (tries % 2 ? -1 : 1) * (tries / 2 + 1) * 0.07;
     }
     VesperControl *c = [VesperControl kind:kind x:x y:y];
+    if ([kind isEqualToString:@"slot"]) {
+        // The first slot no button shows yet.
+        NSMutableIndexSet *used = [NSMutableIndexSet indexSet];
+        for (VesperControl *o in _controls) if ([o.kind isEqualToString:@"slot"]) [used addIndex:(NSUInteger)o.slot];
+        for (NSInteger i = 0; i < 9; i++) if (![used containsIndex:(NSUInteger)i]) { c.slot = i; break; }
+    }
     if ([kind isEqualToString:@"hotbar"]) {
         CGRect bar = VesperControlsHotbarRect(s, self.pixelScale);
         c.x = CGRectGetMidX(bar) / s.width;

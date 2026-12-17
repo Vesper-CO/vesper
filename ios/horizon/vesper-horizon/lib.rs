@@ -322,6 +322,30 @@ pub extern "C" fn vesper_horizon_target() -> u8 {
     vesper_target::get()
 }
 
+/// The hotbar's selected slot (written to `selected`) and its filled slots (bit i for slot i),
+/// for the hotbar slot buttons.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vesper_horizon_hotbar(selected: *mut u8) -> u16 {
+    let (slot, filled) = vesper_target::hotbar();
+    if !selected.is_null() {
+        unsafe { *selected = slot };
+    }
+    filled
+}
+
+/// The hotbar slot buttons on the screen: `count` of {slot, centre x, centre y, width, height}, the
+/// last four fractions of the screen. The game draws each slot's item in its button.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vesper_horizon_set_slot_buttons(buttons: *const f32, count: usize) {
+    let list = if buttons.is_null() || count == 0 {
+        Vec::new()
+    } else {
+        let raw = unsafe { std::slice::from_raw_parts(buttons, count * 5) };
+        raw.chunks_exact(5).map(|c| [c[0], c[1], c[2], c[3], c[4]]).collect()
+    };
+    vesper_target::set_slot_buttons(list);
+}
+
 /// Whether a text box has focus (so the keyboard may be shown again after Return hid it).
 #[unsafe(no_mangle)]
 pub extern "C" fn vesper_horizon_text_focused() -> bool {

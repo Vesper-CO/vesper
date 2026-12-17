@@ -3,12 +3,14 @@
 // The touch controls' layout, which the editor (VesperControlsEditor) changes. The same file and
 // format as Vesper on Android, so a layout can be copied between the two:
 //   Documents/Horizon/controls-layout.json
-//   {"version":1,"controls":[{"id","kind","x","y","size","opacity","toggle","key","label"}]}
+//   {"version":1,"controls":[{"id","kind","x","y","size","opacity","toggle","key","label","slot"}]}
 // x and y are the control's centre as a fraction of the screen's width and height; size multiplies
 // the control's own size (and the Touch controls size setting); opacity 0.1 to 1; toggle (sneak,
 // sprint, a key button) keeps it down until tapped again; key and label only for kind "key", key a W3C
 // KeyboardEvent.code name ("KeyF", "Digit0", "F3", "Space"...). The hotbar is where the game draws
 // it: its x and y are kept but not used, and without it a tap on the hotbar is a tap on the world.
+// Kind "slot" is a hotbar slot button: "slot" 0 to 8 (missing: 0); the game draws that slot's item in
+// it, with its count and durability, and a tap selects the slot.
 // A missing or broken file is the default layout: the controls as they were before the editor.
 // Top level, "screenGestures" (true when missing): a tap on the world uses or hits, a hold breaks;
 // false leaves that to the Attack and Use buttons, and a touch on the world only looks around.
@@ -21,6 +23,7 @@ extern NSString *const VesperControlsLayoutChanged;
 @property(nonatomic, copy) NSString *key, *label; // kind "key" only
 @property(nonatomic) CGFloat x, y, size, opacity;
 @property(nonatomic) BOOL toggle;
+@property(nonatomic) NSInteger slot; // kind "slot" only: 0 to 8
 + (instancetype)kind:(NSString *)kind x:(CGFloat)x y:(CGFloat)y;
 @end
 
@@ -34,9 +37,9 @@ BOOL VesperControlCanToggle(NSString *kind);
 BOOL VesperControlSingle(NSString *kind);
 /// Its side in points at size 1 before the size setting (the joystick: its base's width).
 CGFloat VesperControlBase(NSString *kind);
-/// What it presses: "key:<n>" (lib.rs KEYS), "mouse:<n>", or "" (the joystick, the hotbar).
+/// What it presses: "key:<n>" (lib.rs KEYS), "mouse:<n>", "slot:<n>", or "" (the joystick, the hotbar).
 NSString *VesperControlAction(VesperControl *c);
-/// The text on a key button: its label, or the key's short name.
+/// The text on a key button: its label, or the key's short name; on a slot button its number.
 NSString *VesperControlText(VesperControl *c);
 
 /// The keys a custom button can press, W3C code names, in the editor's order.
@@ -58,6 +61,16 @@ CGRect VesperControlsHotbarRect(CGSize screen, CGFloat scale);
 NSString *VesperControlsLayoutPath(void);
 /// The saved layout, or nil (none, or it can't be read).
 NSArray<VesperControl *> *VesperControlsLoad(void);
+/// A layout from a file's bytes (as VesperControlsLoad reads it), or nil; its screenGestures too.
+NSArray<VesperControl *> *VesperControlsParse(NSData *data, BOOL *screenGestures);
+/// The file's bytes for a layout.
+NSData *VesperControlsJSON(NSArray<VesperControl *> *controls, BOOL screenGestures, BOOL pretty);
+/// A layout as a code to share: "VCL1:" and the file (without spaces) zlib-compressed, in URL-safe
+/// base64 without padding. The same on Android, so a code copied on one works on the other.
+NSString *VesperControlsShareCode(NSArray<VesperControl *> *controls, BOOL screenGestures);
+/// The file's bytes from a share code (found anywhere in the text, as in a pasted message), or from
+/// the file's own text pasted; nil if it is neither.
+NSData *VesperControlsDecodeShare(NSString *text);
 /// The file's "screenGestures": tap and hold the screen to use and attack (YES without a file).
 BOOL VesperControlsScreenGestures(void);
 /// Saves a layout; nil deletes the file, so the default is used (screen gestures on). Posts
@@ -72,6 +85,9 @@ NSTimeInterval VesperControlsLayoutStamp(void);
 /// with text (up to 6 characters, in two lines past 3) when glyph is nil; the joystick's base and knob.
 CGImageRef VesperControlArt(NSString *glyph, NSString *text, BOOL lit);
 CGImageRef VesperStickArt(BOOL knob);
+/// A hotbar slot button: a frame round a nearly clear middle where the game draws the item; white
+/// when its slot is selected, and the slot's number (1 to 9) in it when number isn't nil.
+CGImageRef VesperSlotArt(NSString *number, BOOL selected, BOOL lit);
 /// The hotbar the editor shows: 182 x 22 pixels, nine empty slots.
 CGImageRef VesperHotbarArt(void);
 /// Text in Vesper's 3 x 5 pixel font, one pixel a font pixel (upper case).

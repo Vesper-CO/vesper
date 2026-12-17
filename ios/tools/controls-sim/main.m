@@ -26,6 +26,16 @@ void vesper_horizon_pointer(double x, double y) { Sent(@"pointer"); }
 void vesper_horizon_scroll(float lines) { Sent(@"scroll"); }
 bool vesper_horizon_captured(void) { return gCaptured; }
 uint8_t vesper_horizon_target(void) { return 0; }
+// The hotbar as a test sets it, and the slot buttons the controls last sent.
+static uint8_t gSelected = 0;
+static uint16_t gFilled = 0;
+static NSArray<NSArray<NSNumber *> *> *gSlotButtons;
+uint16_t vesper_horizon_hotbar(uint8_t *selected) { if (selected) *selected = gSelected; return gFilled; }
+void vesper_horizon_set_slot_buttons(const float *b, size_t n) {
+    NSMutableArray *list = [NSMutableArray array];
+    for (size_t i = 0; i < n; i++) [list addObject:@[@(b[i * 5]), @(b[i * 5 + 1]), @(b[i * 5 + 2]), @(b[i * 5 + 3]), @(b[i * 5 + 4])]];
+    gSlotButtons = list;
+}
 bool vesper_horizon_text_focused(void) { return false; }
 bool vesper_horizon_text_area(double *out) { return false; }
 
@@ -95,6 +105,8 @@ static VesperControl *Find(NSArray<VesperControl *> *list, NSString *kind) {
 - (void)reset;
 - (void)close:(BOOL)save;
 - (void)select:(NSString *)ident;
+- (BOOL)importText:(NSString *)text;
+@property(nonatomic) BOOL gestures;
 @end
 
 static void RunChecks(UIView *host) {
@@ -223,6 +235,39 @@ static void RunChecks(UIView *host) {
     [ed2 close:NO];
     Spin(0.4);
     Check(VesperControlsLoad().count == 10, @"Cancel leaves the saved layout");
+
+    // Hotbar slot buttons in the file, and share codes.
+    VesperControl *slot7 = [VesperControl kind:@"slot" x:0.25 y:0.15];
+    slot7.slot = 6;
+    VesperControl *keyH = [VesperControl kind:@"key" x:0.5 y:0.5];
+    keyH.key = @"KeyH";
+    keyH.label = @"home";
+    NSArray *shareMe = @[slot7, keyH];
+    NSDictionary *slotJson = [NSJSONSerialization JSONObjectWithData:VesperControlsJSON(shareMe, NO, NO) options:0 error:nil];
+    Check([slotJson[@"controls"][0][@"slot"] isEqual:@6] && slotJson[@"controls"][1][@"slot"] == nil, @"slot button: its slot saved, only on slot buttons");
+    NSArray<VesperControl *> *slotBack = VesperControlsParse([@"{\"controls\":[{\"kind\":\"slot\",\"slot\":4},{\"kind\":\"slot\",\"slot\":42},{\"kind\":\"slot\"}]}" dataUsingEncoding:NSUTF8StringEncoding], NULL);
+    Check(slotBack.count == 3 && slotBack[0].slot == 4 && slotBack[1].slot == 8 && slotBack[2].slot == 0, @"slot read back, kept 0 to 8, missing is 0");
+    Check([VesperControlAction(slot7) isEqualToString:@"slot:6"] && [VesperControlText(slot7) isEqualToString:@"7"], @"slot button: selects its slot, shows its number");
+    NSString *code = VesperControlsShareCode(shareMe, NO);
+    printf("SHARE CODE %s\n", code.UTF8String); // for checking Android's decoder against
+    BOOL codeGestures = YES;
+    NSArray<VesperControl *> *fromCode = VesperControlsParse(VesperControlsDecodeShare(code), &codeGestures);
+    Check([code hasPrefix:@"VCL1:"] && fromCode.count == 2 && fromCode[0].slot == 6 && [fromCode[1].label isEqualToString:@"home"] && !codeGestures,
+          [NSString stringWithFormat:@"share code reads back the layout (%lu characters)", (unsigned long)code.length]);
+    NSString *inMessage = [NSString stringWithFormat:@"try my layout!\n%@\nhave fun", code];
+    Check(VesperControlsParse(VesperControlsDecodeShare(inMessage), NULL).count == 2, @"share code found inside a message");
+    Check(VesperControlsParse(VesperControlsDecodeShare([[NSString alloc] initWithData:VesperControlsJSON(shareMe, YES, YES) encoding:NSUTF8StringEncoding]), NULL).count == 2,
+          @"the file's text pasted works too");
+    Check(VesperControlsDecodeShare(@"VCL1:notacode!!") == nil && VesperControlsDecodeShare(@"hello") == nil, @"garbage is no layout");
+    VesperControlsEditor *ed3 = [[VesperControlsEditor alloc] initWithFrame:host.bounds overGame:NO];
+    [host addSubview:ed3];
+    [ed3 layoutIfNeeded];
+    Check([ed3 importText:code] && ed3.controls.count == 2 && !ed3.gestures && !ed3.isDefault, @"editor: paste code takes the layout in");
+    Check(![ed3 importText:@"nope"] && ed3.controls.count == 2, @"editor: pasting no code changes nothing");
+    [host.window.rootViewController dismissViewControllerAnimated:NO completion:nil];
+    [ed3 close:NO];
+    Spin(0.4);
+    Check(VesperControlsLoad().count == 10, @"editor: a pasted layout is kept only with Done");
     ed2 = [[VesperControlsEditor alloc] initWithFrame:host.bounds overGame:NO];
     [host addSubview:ed2];
     [ed2 layoutIfNeeded];
@@ -279,6 +324,45 @@ static void RunChecks(UIView *host) {
     t = Down(controls, CGPointMake(0.6 * screen.width, 0.6 * screen.height));
     Up(controls, t);
     Check([gSent isEqual:(@[@"mouse 1 1", @"mouse 1 0"])], @"use button: right click");
+    [gSent removeAllObjects];
+    // Shield up: the thumb on Use slides to turn the view, and a second finger on the world turns it too.
+    t = Down(controls, CGPointMake(0.6 * screen.width, 0.6 * screen.height));
+    Move(controls, t, CGPointMake(0.6 * screen.width + 30, 0.6 * screen.height + 10));
+    Check([gSent isEqual:(@[@"mouse 1 1", @"look"])], [NSString stringWithFormat:@"holding use: sliding the same finger turns the view (%@)", [gSent componentsJoinedByString:@", "]]);
+    FakeTouch *t2 = Down(controls, CGPointMake(0.3 * screen.width, 0.4 * screen.height));
+    Move(controls, t2, CGPointMake(0.3 * screen.width + 40, 0.4 * screen.height));
+    Check([gSent.lastObject isEqual:@"look"] && ![gSent containsObject:@"mouse 1 0"], @"holding use: a second finger turns the view, use stays held");
+    Up(controls, t2);
+    Up(controls, t);
+    Check([gSent.lastObject isEqual:@"mouse 1 0"], @"holding use: let go on release");
+    Spin(0.2);
+    [gSent removeAllObjects];
+    // Hotbar slot buttons: their places go to the game (it draws the items), a tap picks the slot,
+    // the selected one lights up, an empty one shows its number.
+    VesperControl *sl3 = [VesperControl kind:@"slot" x:0.2 y:0.2];
+    sl3.slot = 3;
+    VesperControl *sl5 = [VesperControl kind:@"slot" x:0.4 y:0.2];
+    sl5.slot = 5;
+    gFilled = 1 << 3;
+    gSelected = 0;
+    VesperControlsSave(@[sl3, sl5], NO);
+    [controls layoutIfNeeded];
+    Spin(0.3);
+    Check(gSlotButtons.count == 2 && [gSlotButtons[0][0] intValue] == 3 && fabs([gSlotButtons[0][1] doubleValue] - 0.2) < 0.001
+          && fabs([gSlotButtons[0][3] doubleValue] * screen.width - 56 * VesperControlsUnit()) < 0.5,
+          [NSString stringWithFormat:@"slot buttons: sent to the game to draw their items (%@)", gSlotButtons]);
+    t = Down(controls, CGPointMake(0.4 * screen.width, 0.2 * screen.height));
+    Up(controls, t);
+    Check([gSent isEqual:(@[@"key 15 1", @"key 15 0"])], [NSString stringWithFormat:@"slot button: a tap picks slot 6 (%@)", [gSent componentsJoinedByString:@", "]]);
+    UIView *slotView = nil;
+    for (UIView *v in controls.subviews) if ([v.accessibilityLabel isEqualToString:@"Hotbar slot 6"]) slotView = v;
+    Check(slotView && [[slotView valueForKey:@"selected"] boolValue] && [[slotView valueForKey:@"empty"] boolValue], @"slot button: lit once picked, empty shows its number");
+    gCaptured = NO;
+    Spin(0.3);
+    Check(gSlotButtons.count == 0, @"slot buttons: none drawn while a menu is open");
+    gCaptured = YES;
+    Spin(0.3);
+    Check(gSlotButtons.count == 2, @"slot buttons: back when playing again");
     [gSent removeAllObjects];
     t = Down(controls, CGPointMake(0.3 * screen.width, 0.5 * screen.height));
     Up(controls, t);

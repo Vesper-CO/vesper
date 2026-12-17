@@ -84,7 +84,39 @@ edit('crates/horizon-client/src/game/runtime/client_tick_steps.rs', lambda s: re
                 Some(_) => vesper_target::BLOCK,
                 None => vesper_target::NOTHING,
             });
+            // Vesper: the hotbar, for the hotbar slot buttons.
+            #[cfg(target_os = "ios")]
+            vesper_target::set_hotbar(
+                self.selected as u8,
+                (0..9).filter(|&i| self.inventory.get(i).is_some_and(Option::is_some)).fold(0, |m, i| m | 1 << i),
+            );
             self.tick_win_screen()?;
+'''))
+
+# Vesper's hotbar slot buttons (VesperHorizonControls.m): the game draws each slot's item in its
+# button, larger, with its count and durability, as in the hotbar.
+edit('crates/horizon-client/src/game.rs', lambda s: rep(s, '''                            if let Some(stack) = stack {
+                                g.draw_item(batch, stack, x as f32, y as f32);
+                            }
+                        }
+                    }
+''', '''                            if let Some(stack) = stack {
+                                g.draw_item(batch, stack, x as f32, y as f32);
+                            }
+                        }
+                    }
+                    // Vesper: the hotbar slot buttons' items.
+                    #[cfg(target_os = "ios")]
+                    for [slot, cx, cy, bw, bh] in vesper_target::slot_buttons() {
+                        let Some(stack) = g.inventory.get(slot as usize).and_then(Option::as_ref) else {
+                            continue;
+                        };
+                        let (cx, cy) = (cx * wi as f32, cy * hi as f32);
+                        let side = (bw * wi as f32).min(bh * hi as f32) * 0.62;
+                        let start = batch.vertices.len();
+                        g.draw_item(batch, stack, cx - 8.0, cy - 8.0);
+                        batch.scale_since(start, cx, cy, side / 16.0, side / 16.0);
+                    }
 '''))
 edit('crates/horizon-client/Cargo.toml', lambda s: s if 'vesper-target' in s else
      s + '\n[target.\'cfg(target_os = "ios")\'.dependencies]\nvesper-target = { path = "../vesper-target" }\n')

@@ -1,5 +1,6 @@
 #import "VesperControlsLayout.h"
 #import "VesperHorizonProfiles.h"
+#import <zlib.h>
 
 NSString *const VesperControlsLayoutChanged = @"VesperControlsLayoutChanged";
 
@@ -22,7 +23,7 @@ NSString *const VesperControlsLayoutChanged = @"VesperControlsLayoutChanged";
 
 - (id)copyWithZone:(NSZone *)zone {
     VesperControl *c = [VesperControl new];
-    c.ident = _ident; c.kind = _kind; c.key = _key; c.label = _label;
+    c.ident = _ident; c.kind = _kind; c.key = _key; c.label = _label; c.slot = _slot;
     c.x = _x; c.y = _y; c.size = _size; c.opacity = _opacity; c.toggle = _toggle;
     return c;
 }
@@ -45,6 +46,7 @@ static const Kind kKinds[] = {
     {"pause", "Pause", "menu", 32, NO},
     {"perspective", "View (F5)", "view", 32, NO},
     {"playerlist", "Player list", "list", 32, NO},
+    {"slot", "Hotbar slot", "", 56, NO},             // shows the slot's item, a tap selects it
     {"hotbar", "Hotbar", "", 0, NO},
     {"key", "Key", "", 48, YES},
 };
@@ -132,6 +134,7 @@ NSString *VesperControlKeyShort(NSString *name) {
 }
 
 NSString *VesperControlText(VesperControl *c) {
+    if ([c.kind isEqualToString:@"slot"]) return [NSString stringWithFormat:@"%ld", (long)c.slot + 1];
     NSString *label = [c.label stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
     return label.length ? label : VesperControlKeyShort(c.key);
 }
@@ -146,6 +149,7 @@ NSString *VesperControlAction(VesperControl *c) {
     });
     if ([c.kind isEqualToString:@"attack"]) return @"mouse:0";
     if ([c.kind isEqualToString:@"use"]) return @"mouse:1";
+    if ([c.kind isEqualToString:@"slot"]) return [NSString stringWithFormat:@"slot:%ld", (long)c.slot];
     NSString *key = [c.kind isEqualToString:@"key"] ? c.key : keys[c.kind];
     NSInteger i = VesperControlKeyIndex(key);
     return i < 0 ? @"" : [NSString stringWithFormat:@"key:%ld", (long)i];
@@ -226,9 +230,13 @@ static CGFloat Number(id v, CGFloat fallback, CGFloat lo, CGFloat hi) {
 
 NSArray<VesperControl *> *VesperControlsLoad(void) {
     NSData *data = [NSData dataWithContentsOfFile:VesperControlsLayoutPath()];
-    if (!data) return nil;
+    return data ? VesperControlsParse(data, NULL) : nil;
+}
+
+NSArray<VesperControl *> *VesperControlsParse(NSData *data, BOOL *screenGestures) {
     id root = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
     if (![root isKindOfClass:NSDictionary.class] || ![root[@"controls"] isKindOfClass:NSArray.class]) return nil;
+    if (screenGestures) *screenGestures = ![root[@"screenGestures"] isKindOfClass:NSNumber.class] || [root[@"screenGestures"] boolValue];
     NSMutableArray *out = [NSMutableArray array];
     NSMutableSet *ids = [NSMutableSet set], *singles = [NSMutableSet set];
     for (id d in root[@"controls"]) {
@@ -241,6 +249,7 @@ NSArray<VesperControl *> *VesperControlsLoad(void) {
         c.size = Number(d[@"size"], 1, 0.4, 2.5);
         c.opacity = Number(d[@"opacity"], 1, 0.1, 1);
         if ([d[@"toggle"] isKindOfClass:NSNumber.class]) c.toggle = VesperControlCanToggle(kind) && [d[@"toggle"] boolValue];
+        if ([kind isEqualToString:@"slot"]) c.slot = (NSInteger)Number(d[@"slot"], 0, 0, 8);
         if ([kind isEqualToString:@"key"]) {
             // A key this Vesper can't press (from a newer one): left out, as Android does.
             if (![d[@"key"] isKindOfClass:NSString.class] || VesperControlKeyIndex(d[@"key"]) < 0) continue;
@@ -261,25 +270,30 @@ BOOL VesperControlsScreenGestures(void) {
     return [root[@"screenGestures"] boolValue];
 }
 
+NSData *VesperControlsJSON(NSArray<VesperControl *> *controls, BOOL screenGestures, BOOL pretty) {
+    NSMutableArray *list = [NSMutableArray array];
+    double (^round3)(CGFloat) = ^double(CGFloat v) { return round(v * 10000) / 10000; };
+    for (VesperControl *c in controls) {
+        NSMutableDictionary *d = [@{@"id": c.ident, @"kind": c.kind, @"x": @(round3(c.x)), @"y": @(round3(c.y)),
+                                    @"size": @(round3(c.size)), @"opacity": @(round3(c.opacity)), @"toggle": @(c.toggle)} mutableCopy];
+        if ([c.kind isEqualToString:@"key"]) {
+            d[@"key"] = c.key ?: @"KeyF";
+            d[@"label"] = c.label ?: @"";
+        }
+        if ([c.kind isEqualToString:@"slot"]) d[@"slot"] = @(MIN(8, MAX(0, c.slot)));
+        [list addObject:d];
+    }
+    return [NSJSONSerialization dataWithJSONObject:@{@"version": @1, @"screenGestures": @(screenGestures), @"controls": list}
+                                           options:(pretty ? NSJSONWritingPrettyPrinted : 0) | NSJSONWritingSortedKeys error:nil];
+}
+
 BOOL VesperControlsSave(NSArray<VesperControl *> *controls, BOOL screenGestures) {
     NSString *path = VesperControlsLayoutPath();
     BOOL ok = YES;
     if (!controls) {
         [NSFileManager.defaultManager removeItemAtPath:path error:nil];
     } else {
-        NSMutableArray *list = [NSMutableArray array];
-        double (^round3)(CGFloat) = ^double(CGFloat v) { return round(v * 10000) / 10000; };
-        for (VesperControl *c in controls) {
-            NSMutableDictionary *d = [@{@"id": c.ident, @"kind": c.kind, @"x": @(round3(c.x)), @"y": @(round3(c.y)),
-                                        @"size": @(round3(c.size)), @"opacity": @(round3(c.opacity)), @"toggle": @(c.toggle)} mutableCopy];
-            if ([c.kind isEqualToString:@"key"]) {
-                d[@"key"] = c.key ?: @"KeyF";
-                d[@"label"] = c.label ?: @"";
-            }
-            [list addObject:d];
-        }
-        NSData *data = [NSJSONSerialization dataWithJSONObject:@{@"version": @1, @"screenGestures": @(screenGestures), @"controls": list}
-                                                       options:NSJSONWritingPrettyPrinted | NSJSONWritingSortedKeys error:nil];
+        NSData *data = VesperControlsJSON(controls, screenGestures, YES);
         [NSFileManager.defaultManager createDirectoryAtPath:path.stringByDeletingLastPathComponent
                                 withIntermediateDirectories:YES attributes:nil error:nil];
         ok = [data writeToFile:path atomically:YES];
@@ -466,6 +480,38 @@ CGImageRef VesperControlArt(NSString *glyph, NSString *text, BOOL lit) {
     return image.CGImage;
 }
 
+// A slot button: the button's outline and bevel round a faint middle (the game draws the item under
+// it); selected, a white frame inside, as round the hotbar's selected slot.
+CGImageRef VesperSlotArt(NSString *number, BOOL selected, BOOL lit) {
+    static NSMutableDictionary *cache;
+    if (!cache) cache = [NSMutableDictionary dictionary];
+    NSString *key = [NSString stringWithFormat:@"%@/%d/%d", number ?: @"", selected, lit];
+    UIImage *done = cache[key];
+    if (done) return done.CGImage;
+    UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat preferredFormat];
+    format.scale = 1;
+    format.opaque = NO;
+    UIImage *image = [[[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(16, 16) format:format] imageWithActions:^(UIGraphicsImageRendererContext *ctx) {
+        void (^px)(UIColor *, int, int, int, int) = ^(UIColor *c, int x, int y, int w, int h) {
+            [c setFill];
+            UIRectFill(CGRectMake(x, y, w, h));
+        };
+        px([UIColor colorWithWhite:lit ? 0.9 : 0.6 alpha:lit ? 0.35 : 0.16], 1, 1, 14, 14); // faint face
+        UIColor *light = [UIColor colorWithWhite:1 alpha:0.55], *dark = [UIColor colorWithWhite:0 alpha:0.28];
+        px(lit ? dark : light, 1, 1, 14, 1); px(lit ? dark : light, 1, 2, 1, 13);
+        px(lit ? light : dark, 1, 14, 14, 1); px(lit ? light : dark, 14, 1, 1, 13);
+        UIColor *edge = [UIColor colorWithWhite:0 alpha:0.62];
+        px(edge, 1, 0, 14, 1); px(edge, 1, 15, 14, 1); px(edge, 0, 1, 1, 14); px(edge, 15, 1, 1, 14);
+        if (selected) {
+            UIColor *white = [UIColor colorWithWhite:1 alpha:0.95];
+            px(white, 2, 2, 12, 1); px(white, 2, 13, 12, 1); px(white, 2, 3, 1, 10); px(white, 13, 3, 1, 10);
+        }
+        if (number.length) DrawText(number, floor((16 - ((CGFloat)number.length * 4 - 1)) / 2), 5 + (lit ? 1 : 0), [UIColor colorWithWhite:0.13 alpha:0.92]);
+    }];
+    cache[key] = image;
+    return image.CGImage;
+}
+
 // The joystick in the same pixel art as the buttons: squares with cut corners, the base 22 pixels
 // across (o outline, r light rim above and left, d shadow below and right, m see-through middle)
 // and the knob 10 (h light edge, f face, s shadow), so their pixels are the same size.
@@ -530,4 +576,52 @@ CGImageRef VesperHotbarArt(void) {
         UIRectFrame(CGRectMake(0, 0, 22, 22));
     }];
     return image.CGImage;
+}
+
+#pragma mark - share codes
+
+static NSString *const kCodePrefix = @"VCL1:";
+
+NSString *VesperControlsShareCode(NSArray<VesperControl *> *controls, BOOL screenGestures) {
+    NSData *json = VesperControlsJSON(controls, screenGestures, NO);
+    uLongf size = compressBound((uLong)json.length);
+    NSMutableData *z = [NSMutableData dataWithLength:size];
+    if (compress2(z.mutableBytes, &size, json.bytes, (uLong)json.length, 9) != Z_OK) return nil;
+    z.length = size;
+    NSString *b64 = [z base64EncodedStringWithOptions:0];
+    b64 = [[[b64 stringByReplacingOccurrencesOfString:@"+" withString:@"-"]
+            stringByReplacingOccurrencesOfString:@"/" withString:@"_"]
+           stringByReplacingOccurrencesOfString:@"=" withString:@""];
+    return [kCodePrefix stringByAppendingString:b64];
+}
+
+NSData *VesperControlsDecodeShare(NSString *text) {
+    text = [text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    if ([text hasPrefix:@"{"]) return [text dataUsingEncoding:NSUTF8StringEncoding]; // the file itself, pasted
+    NSRange at = [text rangeOfString:kCodePrefix];
+    if (at.location == NSNotFound) return nil;
+    NSMutableString *b64 = [NSMutableString string];
+    NSCharacterSet *ok = [NSCharacterSet characterSetWithCharactersInString:@"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_+/"];
+    for (NSUInteger i = NSMaxRange(at); i < text.length; i++) {
+        unichar ch = [text characterAtIndex:i];
+        if ([ok characterIsMember:ch]) [b64 appendFormat:@"%C", ch == '-' ? (unichar)'+' : ch == '_' ? (unichar)'/' : ch];
+        else if (ch == '=' || ch == ' ' || ch == '\n' || ch == '\r') continue; // padding, or a code broken over lines
+        else break;
+    }
+    while (b64.length % 4) [b64 appendString:@"="];
+    NSData *z = [[NSData alloc] initWithBase64EncodedString:b64 options:0];
+    if (!z.length) return nil;
+    // Inflate, up to 1 MB (a layout is a few KB).
+    z_stream s = {0};
+    if (inflateInit(&s) != Z_OK) return nil;
+    NSMutableData *out = [NSMutableData dataWithLength:1 << 20];
+    s.next_in = (Bytef *)z.bytes;
+    s.avail_in = (uInt)z.length;
+    s.next_out = out.mutableBytes;
+    s.avail_out = (uInt)out.length;
+    int r = inflate(&s, Z_FINISH);
+    inflateEnd(&s);
+    if (r != Z_STREAM_END) return nil;
+    out.length = s.total_out;
+    return out;
 }

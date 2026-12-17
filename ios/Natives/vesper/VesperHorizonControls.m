@@ -11,6 +11,8 @@ extern void vesper_horizon_pointer(double x, double y);
 extern void vesper_horizon_scroll(float lines);
 extern bool vesper_horizon_captured(void);
 extern uint8_t vesper_horizon_target(void);
+extern uint16_t vesper_horizon_hotbar(uint8_t *selected);
+extern void vesper_horizon_set_slot_buttons(const float *buttons, size_t count);
 extern bool vesper_horizon_text_focused(void);
 extern bool vesper_horizon_text_area(double *out);
 
@@ -42,6 +44,8 @@ static const NSTimeInterval kHold = 0.32, kTap = 0.28, kDropHold = 0.45, kDropRe
 @property(nonatomic) CGPoint spot; // its centre as a fraction of the screen (from the layout)
 @property(nonatomic) CGFloat side; // its side at size 1, before the size setting
 @property(nonatomic) CGFloat scale; // its size in the layout
+@property(nonatomic) NSInteger slot; // a hotbar slot button's slot (0 to 8), else -1
+@property(nonatomic) BOOL selected, empty; // a slot button: its slot is the selected one, holds nothing
 - (void)paint;
 @end
 
@@ -52,6 +56,7 @@ static const NSTimeInterval kHold = 0.32, kTap = 0.28, kDropHold = 0.45, kDropRe
     _name = name;
     _symbol = symbol;
     _scale = 1;
+    _slot = -1;
     self.userInteractionEnabled = NO;
     self.isAccessibilityElement = YES;
     self.accessibilityLabel = name;
@@ -76,7 +81,8 @@ static const NSTimeInterval kHold = 0.32, kTap = 0.28, kDropHold = 0.45, kDropRe
 - (void)paint {
     [CATransaction begin];
     [CATransaction setDisableActions:YES]; // a press shows at once
-    self.layer.contents = (__bridge id)VesperControlArt(_symbol, _text, _lit || _on);
+    self.layer.contents = (__bridge id)(_slot >= 0 ? VesperSlotArt(_empty ? _text : nil, _selected, _lit)
+                                                   : VesperControlArt(_symbol, _text, _lit || _on));
     [CATransaction commit];
 }
 
@@ -111,6 +117,7 @@ static const NSTimeInterval kHold = 0.32, kTap = 0.28, kDropHold = 0.45, kDropRe
 @property(nonatomic) BOOL captured, editing;
 @property(nonatomic) NSTimer *modeTimer;
 @property(nonatomic) CGFloat size; // the Controls size setting (iPads a little larger)
+@property(nonatomic) CFAbsoluteTime slotPicked; // when a slot button was last tapped
 // Pinch to zoom (Vesper Zoom): the fingers' spread when the pinch began, and the zoom steps sent since.
 @property(nonatomic) CGFloat pinchFrom;
 @property(nonatomic) NSInteger pinchSteps;
@@ -265,6 +272,12 @@ static const CGFloat kPinchStep = 1.25;
             b.accessibilityLabel = [NSString stringWithFormat:@"Key %@", b.text];
             [b paint];
         }
+        if ([c.kind isEqualToString:@"slot"]) {
+            b.slot = c.slot;
+            b.empty = YES;
+            b.accessibilityLabel = [NSString stringWithFormat:@"Hotbar slot %ld", (long)c.slot + 1];
+            [b paint];
+        }
         b.action = action;
         b.toggle = c.toggle;
         b.spot = CGPointMake(c.x, c.y);
@@ -332,6 +345,40 @@ static const CGFloat kPinchStep = 1.25;
     CGFloat t = kTop * u, left = MAX(safe.left, 16) + 10, top = MAX(safe.top, 8) + 8;
     _back.frame = CGRectMake(left, top, t, t);
     _edit.frame = CGRectMake(left + t + 6 * u, top, t, t);
+    [self sendSlotButtons];
+}
+
+// Where the slot buttons are, for the game to draw their items in them: none while they're hidden.
+- (void)sendSlotButtons {
+    NSMutableData *data = [NSMutableData data];
+    CGSize screen = self.bounds.size;
+    size_t n = 0;
+    if (_captured && !_editing && !self.hidden && screen.width > 0 && screen.height > 0) {
+        for (VHButton *b in _buttons) {
+            if (b.slot < 0 || b.hidden) continue;
+            float v[5] = {(float)b.slot, (float)(b.center.x / screen.width), (float)(b.center.y / screen.height),
+                          (float)(b.bounds.size.width / screen.width), (float)(b.bounds.size.height / screen.height)};
+            [data appendBytes:v length:sizeof v];
+            n++;
+        }
+    }
+    vesper_horizon_set_slot_buttons(data.bytes, n);
+}
+
+// The slot buttons follow the hotbar: lit round the selected slot, their number shown when empty.
+- (void)refreshSlots {
+    // Just tapped: the game may not have taken the key yet, so the light stays where the tap put it.
+    if (CFAbsoluteTimeGetCurrent() - _slotPicked < 0.4) return;
+    uint8_t selected = 0;
+    uint16_t filled = vesper_horizon_hotbar(&selected);
+    for (VHButton *b in _buttons) {
+        if (b.slot < 0) continue;
+        BOOL sel = b.slot == selected, empty = !((filled >> b.slot) & 1);
+        if (sel == b.selected && empty == b.empty) continue;
+        b.selected = sel;
+        b.empty = empty;
+        [b paint];
+    }
 }
 
 #pragma mark - hotbar
@@ -367,7 +414,9 @@ static const CGFloat kPinchStep = 1.25;
     if (changed) {
         [self releaseAll];
         [self setNeedsLayout];
+        [self sendSlotButtons];
     }
+    [self refreshSlots];
     // The default layout's inventory follows the game's GUI scale.
     if (captured && _defaultLayout && !CGRectEqualToRect([self hotbarRect], _lastHotbar)) [self setNeedsLayout];
     // A layout changed elsewhere (the Files app, a copy from another device): read again.
@@ -396,6 +445,7 @@ static const CGFloat kPinchStep = 1.25;
     [self releaseAll];
     _editing = YES;
     self.hidden = YES;
+    [self sendSlotButtons];
     VesperControlsEditor *editor = [[VesperControlsEditor alloc] initWithFrame:game.bounds overGame:YES];
     editor.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     __weak typeof(self) weak = self;
@@ -420,6 +470,11 @@ static const CGFloat kPinchStep = 1.25;
     if ([kind isEqualToString:@"key"]) vesper_horizon_key((unsigned)n, down);
     else if ([kind isEqualToString:@"mouse"]) vesper_horizon_mouse_button((unsigned)n, down);
     else if ([kind isEqualToString:@"scroll"] && down) vesper_horizon_scroll((float)n);
+    else if ([kind isEqualToString:@"slot"] && down) {
+        [self selectSlot:n];
+        _slotPicked = CFAbsoluteTimeGetCurrent();
+        for (VHButton *b in _buttons) if (b.slot >= 0 && b.selected != (b.slot == n)) { b.selected = b.slot == n; [b paint]; }
+    }
 
 }
 
@@ -621,6 +676,12 @@ static const CGFloat kPinchStep = 1.25;
         switch (s.role) {
             case VHRoleStick: [self moveStick:p]; break;
             case VHRoleLook: vesper_horizon_look((p.x - prev.x) * kLookScale, (p.y - prev.y) * kLookScale); break;
+            case VHRoleButton:
+                // The finger on Attack or Use turns the view as it slides, so a shield held up or a
+                // block being broken can be aimed with the same thumb (as on phone Minecraft).
+                if ([s.button.action hasPrefix:@"mouse:"])
+                    vesper_horizon_look((p.x - prev.x) * kLookScale, (p.y - prev.y) * kLookScale);
+                break;
             case VHRolePinch: [self pinchMoved]; break;
             case VHRolePoint: [self pointAt:p]; break;
             case VHRoleHotbar: {
