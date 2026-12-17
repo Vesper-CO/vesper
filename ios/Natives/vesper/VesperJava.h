@@ -20,6 +20,10 @@ void VesperJavaCollect(void);
 /// The app's memory footprint in bytes, and "N MB used, M MB left" (left: before iOS ends the app).
 unsigned long long VesperMemoryUsed(void);
 NSString *VesperMemoryLine(void);
+/// The biggest range of addresses the app can still reserve, in MB.
+long long VesperLargestReservable(void);
+/// Where Java's start, its own messages and an abort are written as lines (the build's log), or nil.
+void VesperJavaSetLog(void (^log)(NSString *line));
 /// Whether the app's signature carries this entitlement (true booleans only).
 BOOL VesperHasEntitlement(NSString *name);
 

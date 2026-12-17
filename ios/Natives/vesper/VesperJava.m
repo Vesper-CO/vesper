@@ -8,6 +8,7 @@
 #include <dlfcn.h>
 #include <os/proc.h>
 #include <mach/mach.h>
+#include <sys/mman.h>
 #include "VesperJava.h"
 
 static JavaVM *vm;
@@ -32,17 +33,64 @@ NSString *VesperJavaFiles(void) {
     return bundle;
 }
 
-// What the VM itself prints (its warnings, a crash's first lines) goes to Library/Java/jvm.log.
+static void (^logLine)(NSString *);
+void VesperJavaSetLog(void (^log)(NSString *)) {
+    logLine = log;
+}
+static void Say(NSString *line) {
+    void (^log)(NSString *) = logLine;
+    if (log) log(line);
+}
+
+// What the VM itself prints (its warnings, a crash's first lines) goes to Library/Java/jvm.log, and line by line to
+// the build's log: when Java takes the app down, the build's log is the file the player sends.
+static NSMutableString *printed;
+static NSObject *printLock;
 static jint VMPrint(FILE *stream, const char *format, va_list args) {
-    return vmLog ? vfprintf(vmLog, format, args) : 0;
+    va_list copy;
+    va_copy(copy, args);
+    jint n = vmLog ? vfprintf(vmLog, format, args) : 0;
+    char *text = NULL;
+    if (vasprintf(&text, format, copy) >= 0 && text) {
+        static dispatch_once_t once;
+        dispatch_once(&once, ^{ printLock = [NSObject new]; printed = [NSMutableString string]; });
+        @synchronized (printLock) {
+            [printed appendString:@(text) ?: @""];
+            NSRange end;
+            while ((end = [printed rangeOfString:@"\n"]).location != NSNotFound) {
+                NSString *line = [printed substringToIndex:end.location];
+                [printed deleteCharactersInRange:NSMakeRange(0, end.location + 1)];
+                if (line.length) Say([@"Java: " stringByAppendingString:line]);
+            }
+        }
+        free(text);
+    }
+    va_end(copy);
+    return n;
 }
 
 static void VMExit(jint code) {
     if (vmLog) { fprintf(vmLog, "The JVM exited (%d)\n", code); fflush(vmLog); }
+    Say([NSString stringWithFormat:@"Java exited (%d)", code]);
 }
 
 static void VMAbort(void) {
     if (vmLog) { fputs("The JVM aborted\n", vmLog); fflush(vmLog); }
+    Say([NSString stringWithFormat:@"Java aborted (%@); its log: Library/Java/jvm.log, hs_err.log", VesperMemoryLine()]);
+}
+
+// The biggest range of addresses the app can still reserve, in MB: Java reserves its whole heap as one range at the
+// start. Without the extended-virtual-addressing entitlement an iOS app has a small address space, far under the
+// device's memory. Reserved and given back at once, as PROT_NONE: it costs no memory.
+long long VesperLargestReservable(void) {
+    long long low = 0, high = 32768;  // MB
+    while (high - low > 32) {
+        long long mid = (low + high) / 2;
+        void *p = mmap(NULL, (size_t)mid << 20, PROT_NONE, MAP_PRIVATE | MAP_ANON, -1, 0);
+        if (p == MAP_FAILED) high = mid;
+        else { munmap(p, (size_t)mid << 20); low = mid; }
+    }
+    return low;
 }
 
 unsigned long long VesperMemoryUsed(void) {
@@ -81,6 +129,9 @@ static long long HeapMegabytes(void) {
     long long heap = MAX(1024, MIN(3072, total / 3));
     long long left = (long long)(os_proc_available_memory() >> 20);  // 0 where there is no limit (the simulator)
     if (left > 0) heap = MAX(768, MIN(heap, left * 55 / 100));
+    // And half the biggest range of addresses: the rest is for the class space, the threads and the preparer.
+    long long range = VesperLargestReservable();
+    if (range > 0) heap = MAX(512, MIN(heap, range / 2));
     return heapMegabytes = heap;
 }
 
@@ -121,6 +172,8 @@ static BOOL Start(void) {
     NSMutableArray<NSString *> *options = [@[
         [@"-Djava.class.path=" stringByAppendingString:[home stringByAppendingPathComponent:@"vesper-host"]],
         [NSString stringWithFormat:@"-Xmx%lldm", HeapMegabytes()],
+        // The classes' own space is reserved whole as well: 1 GB unless told, the build needs about a tenth
+        @"-XX:CompressedClassSpaceSize=384m",
         @"-Xss16m",
         @"-XX:+UseSerialGC",
         @"-XX:-UsePerfData",
@@ -158,6 +211,8 @@ static BOOL Start(void) {
     JavaVMInitArgs args = {.version = JNI_VERSION_21, .nOptions = (jint)n, .options = opts, .ignoreUnrecognized = JNI_TRUE};
     JNIEnv *env = NULL;
     NSDate *began = NSDate.date;
+    Say([NSString stringWithFormat:@"Starting Java: heap %lld MB; %@; biggest free address range %lld MB",
+         HeapMegabytes(), VesperMemoryLine(), VesperLargestReservable()]);
     jint result = JNI_CreateJavaVM(&vm, (void **)&env, &args);
     if (result != JNI_OK) {
         vm = NULL;
@@ -174,6 +229,7 @@ static BOOL Start(void) {
     }
     host = (*env)->NewGlobalRef(env, found);
     NSLog(@"Vesper: Java started in %.1f s (heap %lld MB, %@)", -began.timeIntervalSinceNow, HeapMegabytes(), VesperMemoryLine());
+    Say([NSString stringWithFormat:@"Java started in %.1f s (%@)", -began.timeIntervalSinceNow, VesperMemoryLine()]);
     return YES;
 }
 

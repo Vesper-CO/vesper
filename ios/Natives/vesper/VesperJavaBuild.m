@@ -571,6 +571,7 @@ void VesperJavaBuildStart(void (^progress)(NSDictionary *), void (^done)(NSStrin
     KeepUnfinished(logs, logPath);
     [NSFileManager.defaultManager createFileAtPath:logPath contents:nil attributes:nil];
     buildLog = [NSFileHandle fileHandleForWritingAtPath:logPath];
+    VesperJavaSetLog(^(NSString *line) { Log(line); });
     WatchPressure(YES);
 
     NSThread *thread = [[NSThread alloc] initWithBlock:^{
@@ -588,10 +589,10 @@ void VesperJavaBuildStart(void (^progress)(NSDictionary *), void (^done)(NSStrin
                  [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"], pins[@"version"],
                  UIDevice.currentDevice.model, UIDevice.currentDevice.systemVersion,
                  NSProcessInfo.processInfo.physicalMemory >> 20]);
-            Log([NSString stringWithFormat:@"Memory: %@; increased-memory-limit %@, extended-virtual-addressing %@; Java's heap %lld MB",
+            Log([NSString stringWithFormat:@"Memory: %@; increased-memory-limit %@, extended-virtual-addressing %@; Java's heap %lld MB; biggest free address range %lld MB",
                  VesperMemoryLine(), VesperHasEntitlement(@"com.apple.developer.kernel.increased-memory-limit") ? @"yes" : @"no",
                  VesperHasEntitlement(@"com.apple.developer.kernel.extended-virtual-addressing") ? @"yes" : @"no",
-                 VesperJavaHeapMegabytes()]);
+                 VesperJavaHeapMegabytes(), VesperLargestReservable()]);
 
             NSString *mc = [VesperJavaWorkDirectory() stringByAppendingPathComponent:@"minecraft"];
             NSString *serverJar = [mc stringByAppendingPathComponent:@"server.jar"];
