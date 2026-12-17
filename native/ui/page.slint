@@ -1,0 +1,27 @@
+// A page: a scrolling column up to 1100px wide, centred, with #view's padding (6px 30px 100px 22px).
+import { Theme } from "theme.slint";
+
+export component Page inherits Flickable {
+    out property <length> content-w: min(1100px, self.width - 52px);
+    out property <length> left: 22px + (self.width - 52px - content-w) / 2;
+    // the page's height from its column; pages set this from their layout
+    in property <length> column-height: 0;
+    content-height: 6px + column-height + 100px;
+    interactive: true;
+    init => { if Theme.dbg-scroll > 0 { self.content-y = -Theme.dbg-scroll; } }
+    Rectangle {
+        x: root.left;
+        y: 6px;
+        width: root.content-w;
+        height: root.column-height;
+        @children
+    }
+}
+
+// A grid of equal tiles, like .grid (minmax(270px, 1fr), gap 16px).
+export global Grid {
+    pure public function cols(width: length, min: length) -> int { return max(1, floor((width + 16px) / (min + 16px))); }
+    pure public function tile(width: length, min: length) -> length {
+        return (width - (self.cols(width, min) - 1) * 16px) / self.cols(width, min);
+    }
+}

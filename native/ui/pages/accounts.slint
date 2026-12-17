@@ -1,0 +1,88 @@
+// Accounts (src/js/views/accounts.js): the Microsoft accounts Vesper can play with.
+import { Theme } from "../theme.slint";
+import { Card, Button, Head, PageHead, Glass } from "../widgets.slint";
+import { Page, Grid } from "../page.slint";
+import { AccountRow } from "../data.slint";
+
+export component AccountsPage inherits Page {
+    in property <[AccountRow]> accounts;
+    callback add();
+    callback use(int);
+    callback remove(int);
+    column-height: col.preferred-height;
+    col := VerticalLayout {
+        Rectangle { height: 14px; }
+        PageHead {
+            title: "Accounts";
+            sub: "You sign in on Microsoft's own page. Vesper never sees your password.";
+            VerticalLayout { alignment: end; Button { label: "Add account"; primary: true; small: false; clicked => { root.add(); } } }
+        }
+        // the row of heads when there is more than one account (.avs): the hovered head lifts, its neighbours a little
+        if root.accounts.length > 1: HorizontalLayout {
+            alignment: start;
+            padding-top: 8px;
+            padding-bottom: 4px;
+            for a[i] in root.accounts: Rectangle {
+                width: i == 0 ? 44px : 34px;
+                height: 52px;
+                Rectangle {
+                    x: i == 0 ? 0 : -10px;
+                    y: 8px + (hta.has-hover ? -9px : 0);
+                    animate y { duration: 450ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+                    width: 44px;
+                    height: 44px;
+                    border-radius: 11px;
+                    drop-shadow-blur: 16px;
+                    drop-shadow-offset-y: 6px;
+                    drop-shadow-color: Theme.shadow;
+                    background: #0b0b17;
+                    Head { face: a.face; hat: a.hat; size: 44px; }
+                    hta := TouchArea { mouse-cursor: pointer; clicked => { root.use(i); } }
+                }
+            }
+        }
+        Rectangle { height: 18px; }
+        if root.accounts.length == 0: Glass {
+            height: 170px;
+            VerticalLayout {
+                alignment: center;
+                spacing: 12px;
+                Text { text: "No account yet"; font-weight: 700; color: Theme.text; horizontal-alignment: center; }
+                Text { text: "Add the Microsoft account that owns Minecraft: Java Edition."; color: Theme.muted; horizontal-alignment: center; }
+                HorizontalLayout { alignment: center; Button { label: "Add account"; primary: true; small: false; clicked => { root.add(); } } }
+            }
+        }
+        Rectangle {
+            property <int> cols: Grid.cols(self.width, 270px);
+            property <length> tw: Grid.tile(self.width, 270px);
+            height: root.accounts.length == 0 ? 0 : ceil(root.accounts.length / cols) * (134px + 16px) - 16px;
+            for a[i] in root.accounts: Card {
+                x: mod(i, parent.cols) * (parent.tw + 16px);
+                y: floor(i / parent.cols) * (134px + 16px);
+                width: parent.tw;
+                height: 134px;
+                order: i;
+                VerticalLayout {
+                    spacing: 10px;
+                    alignment: start;
+                    HorizontalLayout {
+                        spacing: 10px;
+                        Head { face: a.face; hat: a.hat; size: 44px; }
+                        VerticalLayout {
+                            alignment: center;
+                            Text { text: a.name; font-size: 15px; font-weight: 650; color: Theme.text; overflow: elide; }
+                            Text { text: a.active ? "Playing with this account" : "Available"; font-size: 12px; color: Theme.muted; }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        alignment: start;
+                        padding-top: 4px;
+                        if !a.active: Button { label: "Use this account"; clicked => { root.use(i); } }
+                        Button { label: "Remove"; danger: true; clicked => { root.remove(i); } }
+                    }
+                }
+            }
+        }
+    }
+}

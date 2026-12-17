@@ -1,0 +1,164 @@
+// Instances (src/js/views/instances.js): a card per instance with its loader, version and memory, and the "+" button.
+import { Theme } from "../theme.slint";
+import { Card, Chip, Icon, IconButton, Button, PageHead } from "../widgets.slint";
+import { Page, Grid } from "../page.slint";
+import { InstanceData } from "../data.slint";
+
+component InstanceCard inherits Card {
+    in property <InstanceData> data;
+    callback play();
+    callback act(string);
+    VerticalLayout {
+        spacing: 10px;
+        alignment: start;
+        HorizontalLayout {
+            spacing: 0;
+            Text { text: data.name; font-size: 15px; font-weight: 650; color: Theme.text; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+            IconButton { icon: @image-url("../icons/heart.svg"); on: data.fav; clicked => { root.act("fav"); } }
+            IconButton { icon: @image-url("../icons/folder.svg"); clicked => { root.act("folder"); } }
+            IconButton { icon: @image-url("../icons/edit.svg"); clicked => { root.act("edit"); } }
+            IconButton { icon: @image-url("../icons/trash.svg"); clicked => { root.act("delete"); } }
+        }
+        HorizontalLayout {
+            spacing: 6px;
+            alignment: start;
+            Chip { label: data.loader-name; accent: true; }
+            Chip { label: data.mc; }
+            Chip { label: data.extra; }
+        }
+        Text { text: data.stage == "" ? data.played : data.stage == "Running" ? "Running" : data.stage; font-size: 12px; color: data.stage == "" ? Theme.muted : Theme.accent; overflow: elide; }
+        acts := VerticalLayout {
+            spacing: 6px;
+            padding-top: 4px;
+            // the buttons wrap like .actions: Boost FPS and HUD move up to the first row when the card is wide enough
+            property <length> avail: root.width - 2 * root.pad;
+            property <length> base: pb.preferred-width + mb.preferred-width + 6px;
+            property <bool> boost-up: !data.rust && base + 6px + 84px <= avail;
+            property <bool> hud-up: (data.rust || boost-up) && base + 6px + (boost-up ? 90px : 0px) + 76px <= avail;
+            HorizontalLayout {
+                spacing: 6px;
+                alignment: start;
+                // a running game's Play opens its log; it can't be pressed while the game starts
+                pb := Button { label: "Play"; primary: true; enabled: data.stage == "" || data.stage == "Running"; clicked => { root.play(); } }
+                mb := Button { label: "Mods and packs"; clicked => { root.act("content"); } }
+                if acts.boost-up: Button { label: "Boost FPS"; clicked => { root.act("boost"); } }
+                if acts.hud-up: Button { label: data.hud ? "HUD: on" : "HUD: off"; clicked => { root.act("hud"); } }
+            }
+            if !hud-up: HorizontalLayout {
+                spacing: 6px;
+                alignment: start;
+                if !data.rust && !acts.boost-up: Button { label: "Boost FPS"; clicked => { root.act("boost"); } }
+                Button { label: data.hud ? "HUD: on" : "HUD: off"; clicked => { root.act("hud"); } }
+            }
+        }
+    }
+}
+
+component GooMenu inherits Rectangle {
+    callback pick(int);
+    property <bool> open;
+    width: 44px;
+    height: 44px;
+    // the blobs merge into one pill as they slide out (the goo filter, drawn as a bar behind them)
+    Rectangle {
+        x: parent.width - self.width;
+        y: 9px;
+        width: root.open ? 44px + 3 * 54px : 44px;
+        animate width { duration: 600ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+        height: 26px;
+        border-radius: 13px;
+        background: Theme.btn;
+    }
+    for it[i] in [
+        { icon: @image-url("../icons/plus.svg"), tip: "New instance" },
+        { icon: @image-url("../icons/file.svg"), tip: "Import .mrpack" },
+        { icon: @image-url("../icons/folder.svg"), tip: "Open Vesper folder" },
+    ]: Rectangle {
+        x: root.open ? -(i + 1) * 54px : 0;
+        animate x { duration: 600ms; delay: root.open ? i * 45ms : (2 - i) * 30ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+        width: 44px;
+        height: 44px;
+        border-radius: 22px;
+        background: Theme.btn-grad;
+        Icon {
+            source: it.icon;
+            tint: Theme.accent-ink;
+            width: (root.open ? 20px : 8px) * (ota.has-hover && root.open ? 1.15 : 1);
+            height: self.width;
+            opacity: root.open ? 1 : 0;
+            animate opacity { duration: 250ms; delay: root.open ? i * 45ms + 120ms : 0; }
+            animate width { duration: 400ms; delay: root.open && !ota.has-hover ? i * 45ms + 120ms : 0; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+        }
+        ota := TouchArea { enabled: root.open; mouse-cursor: pointer; clicked => { root.open = false; root.pick(i); } }
+        // its name under it on hover (.goo-opt::after)
+        Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: parent.height + 8px + (ota.has-hover ? 0 : -4px);
+            animate y { duration: 200ms; }
+            width: tl.preferred-width + 20px;
+            height: 26px;
+            opacity: root.open && ota.has-hover ? 1 : 0;
+            animate opacity { duration: 200ms; }
+            border-radius: 8px;
+            background: Theme.glass-strong;
+            border-width: 1px;
+            border-color: Theme.line;
+            tl := Text { text: it.tip; font-size: 12px; font-weight: 600; color: Theme.text; }
+        }
+    }
+    // the main button: its "+" turns into an "x"
+    Rectangle {
+        width: 44px;
+        height: 44px;
+        border-radius: 22px;
+        background: Theme.btn-grad;
+        drop-shadow-blur: Theme.dbg-shadow ? 24px : 0;
+        drop-shadow-offset-y: 8px;
+        drop-shadow-color: Theme.btn.with-alpha(0.45);
+        Icon {
+            source: @image-url("../icons/plus.svg");
+            tint: Theme.accent-ink;
+            width: 20px;
+            height: 20px;
+            transform-rotation: root.open ? 135deg : 0;
+            animate transform-rotation { duration: 450ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+        }
+        TouchArea { mouse-cursor: pointer; clicked => { root.open = !root.open; } }
+    }
+}
+
+export component InstancesPage inherits Page {
+    in property <[InstanceData]> instances;
+    callback play(int);
+    callback act(int, string);
+    callback goo(int); // 0 new instance, 1 import .mrpack, 2 open Vesper's folder
+    column-height: col.preferred-height;
+    col := VerticalLayout {
+        Rectangle { height: 14px; }
+        PageHead {
+            title: "Instances";
+            sub: "Each instance keeps its own version, loader, mods and settings.";
+            // the gooey "+" menu (.goo-menu): New instance, Import .mrpack, Open Vesper folder
+            VerticalLayout {
+                alignment: end;
+                GooMenu { pick(n) => { root.goo(n); } }
+            }
+        }
+        Rectangle { height: 18px; }
+        Rectangle {
+            property <int> cols: Grid.cols(self.width, 270px);
+            property <length> tw: Grid.tile(self.width, 270px);
+            height: ceil(root.instances.length / cols) * (214px + 16px) - 16px;
+            for inst[i] in root.instances: InstanceCard {
+                x: mod(i, parent.cols) * (parent.tw + 16px);
+                y: floor(i / parent.cols) * (214px + 16px);
+                width: parent.tw;
+                height: 214px;
+                data: inst;
+                order: i;
+                play => { root.play(i); }
+                act(a) => { root.act(i, a); }
+            }
+        }
+    }
+}

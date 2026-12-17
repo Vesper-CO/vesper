@@ -1,0 +1,50 @@
+[package]
+name = "vesper-native"
+version = "0.1.0"
+edition = "2021"
+description = "Vesper's interface without a web view (Slint)"
+
+[dependencies]
+slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-software", "unstable-winit-030"] }
+ureq = "2"
+rfd = { version = "0.15", default-features = false }
+serde_json = "1"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+resvg = "0.45"
+# The launcher's own backend (src-tauri/src), built in unchanged; `tauri` here is a small stand-in (shim/).
+tauri = { path = "shim/tauri" }
+tauri-plugin-opener = { path = "shim/opener" }
+serde = { version = "1", features = ["derive"] }
+anyhow = "1"
+tokio = { version = "1", features = ["full"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls"] }
+futures-util = "0.3"
+sha1 = "0.10"
+hex = "0.4"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+dirs = "5"
+uuid = { version = "1", features = ["v4"] }
+aes-gcm = "0.10"
+base64 = "0.22"
+sha2 = "0.10"
+minisign-verify = "0.2"
+ed25519-dalek = "2"
+flate2 = "1"
+tar = "0.4"
+mdns-sd = "0.13"
+keyring = { version = "3", features = ["windows-native"] }
+
+[workspace]
+
+[build-dependencies]
+slint-build = "1.19"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[features]
+console = []

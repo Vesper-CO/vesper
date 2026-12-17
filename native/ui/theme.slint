@@ -1,0 +1,46 @@
+// Colours, sizes and shared state, from src/styles.css (dark theme with the Christmas accents).
+
+export global Account {
+    in property <string> name: "Sign in";
+    in property <string> status: "Microsoft account";
+    in property <image> face;
+    in property <image> hat;
+}
+
+export global Theme {
+    in property <image> hills;
+    in property <length> hills-y;
+    in property <image> moon;
+    in property <float> scale: 1; // physical pixels per logical pixel
+    in property <bool> dbg-shadow: true;
+    in property <length> dbg-scroll: 0; // VESPER_SCROLL: pages open scrolled this far (for screenshots)
+    in property <bool> dbg-glass: true;
+    in property <image> bg;
+    in property <image> blurred;
+    in property <length> win-w: 1200px;
+    in property <length> win-h: 760px;
+    out property <color> text: #ecebf7;
+    out property <color> muted: #a09fba;
+    // the Christmas theme (on by default) turns the purple accents red and green (:root[data-xmas="on"])
+    in property <bool> xmas: true;
+    out property <color> accent: xmas ? #ff6b6b : #8f7cff;
+    out property <color> accent2: xmas ? #63e08f : #c9bfff;
+    out property <color> accent-soft: xmas ? #ff6b6b29 : #8f7cff2e;
+    out property <color> accent-ink: xmas ? #ffffff : #0d0b1f;
+    out property <color> btn: xmas ? #d6303a : #6f5cf2; // --btn-rgb
+    out property <color> line: xmas ? #ffaaaa29 : #aca0ff29;
+    out property <color> glass: #1210288c;
+    out property <color> glass2: #221e488c;
+    out property <color> glass-strong: #100e24db;
+    out property <color> track: xmas ? #ff787838 : #a096ff40;
+    out property <color> danger: #ff7a89;
+    out property <color> ok: #66e0a8;
+    out property <color> warn: #f2c35b;
+    out property <color> titlebar: #ecebf7;
+    out property <color> wc: #b9b7d4;
+    out property <color> shadow: #00000052;
+    out property <brush> btn-grad: xmas ? @linear-gradient(135deg, #ff8a8a 0%, #e03a44 45%, #a8161f 100%) : @linear-gradient(135deg, #b3a7ff 0%, #8f7cff 45%, #6f5cf2 100%);
+    out property <color> btn-glow: btn.with-alpha(0.4);
+    out property <string> font: "Segoe UI Variable Text";
+    out property <string> mono: "Cascadia Mono";
+}

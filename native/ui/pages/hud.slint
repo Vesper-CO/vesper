@@ -1,0 +1,433 @@
+// In-game HUD (src/js/views/hud.js): a live preview of the overlay the HUD mod draws (drag the elements), style
+// presets, and the settings of each element.
+import { Theme } from "../theme.slint";
+import { Card, Chip, Button, Switch, Slider, TextField, Field, PageHead, Glass } from "../widgets.slint";
+import { Page } from "../page.slint";
+import { HudEl } from "../data.slint";
+
+// .rb: the rainbow text's colour, going round the hues every 4 seconds
+global Rainbow {
+    pure public function at(p: float) -> color {
+        let seg = floor(p * 6);
+        let f = p * 6 - seg;
+        let a = [#f54747, #f5f547, #47f547, #47f5f5, #5a5af6, #f65af6, #f54747][seg];
+        let b = [#f54747, #f5f547, #47f547, #47f5f5, #5a5af6, #f65af6, #f54747][seg + 1];
+        return a.mix(b, 1 - f);
+    }
+}
+
+// a line of HUD text, with the mod's drop shadow (1 unit down and right, 60% black)
+component HudText inherits Rectangle {
+    in property <string> text;
+    in property <color> ink;
+    in property <length> fs;
+    in property <length> u;
+    in property <bool> shadow;
+    width: t.preferred-width;
+    height: fs * 1.15;
+    if shadow: Text { x: root.u; y: root.u; text: root.text; font-size: root.fs; font-weight: 600; font-family: "Segoe UI"; color: #00000099; vertical-alignment: center; height: parent.height; }
+    t := Text { x: 0; text: root.text; font-size: root.fs; font-weight: 600; font-family: "Segoe UI"; color: root.ink; vertical-alignment: center; height: parent.height; }
+}
+
+// One element on the stage, drawn the way the mod draws it (drawStage() and innerHtml() in hud.js). `k` is pixels
+// per GUI unit (the preview is 480 GUI units wide).
+component HudBox inherits Rectangle {
+    in property <HudEl> el;
+    in property <float> k;
+    in property <float> size: 1;
+    in property <bool> selected;
+    in property <length> stage-w;
+    in property <length> stage-h;
+    callback pick();
+    callback moved(float, float);
+    property <length> u: k * size * el.scale * 1px;
+    property <length> fs: 8 * u;
+    property <length> padv: el.pad * u;
+    property <length> padh: (el.pad + 1) * u;
+    property <length> radius-px: el.radius * u;
+    property <length> bw: el.border-w * u;
+    property <bool> keys: el.id == "keystrokes";
+    property <color> lc: el.rainbow ? Rainbow.at(mod(animation-tick() / 4s, 1)) : el.label;
+    property <color> vc: el.rainbow ? Rainbow.at(mod(animation-tick() / 4s, 1)) : el.value;
+    width: keys ? 64 * u : body.preferred-width + 2 * padh + 2 * bw;
+    height: keys ? 78 * u : body.preferred-height + 2 * padv + 2 * bw;
+    x: el.x * max(0, stage-w - self.width);
+    y: el.y * max(0, stage-h - self.height);
+    // the box (keystrokes have one per key instead)
+    if !root.keys: Rectangle {
+        background: root.el.bg.with-alpha(root.el.bg-a);
+        border-radius: root.radius-px;
+        border-width: root.bw;
+        border-color: root.el.border.with-alpha(root.el.border-a);
+    }
+    body := VerticalLayout {
+        visible: !root.keys;
+        x: root.padh + root.bw;
+        y: root.padv + root.bw;
+        width: self.preferred-width;
+        height: self.preferred-height;
+        // armor: four pieces, a coloured square and the durability
+        if root.el.id == "armor": VerticalLayout {
+            for d in ["363", "528", "495", "429"]: HorizontalLayout {
+                spacing: 0.35 * root.fs;
+                Rectangle { width: 9 * root.u; height: 9 * root.u; y: (parent.height - self.height) / 2; background: #7ee8f0; border-radius: 1px; }
+                HudText { text: d; ink: root.vc; fs: root.fs; u: root.u; shadow: root.el.shadow; }
+            }
+        }
+        // potion effects: two of them, name and time left
+        if root.el.id == "potions": VerticalLayout {
+            for p in [{ n: "Speed II ", t: "0:42" }, { n: "Regeneration ", t: "1:10" }]: HorizontalLayout {
+                HudText { text: p.n; ink: root.lc; fs: root.fs; u: root.u; shadow: root.el.shadow; }
+                HudText { text: p.t; ink: root.vc; fs: root.fs; u: root.u; shadow: root.el.shadow; }
+            }
+        }
+        // text: the template, with {v} replaced by a sample value in the value colour
+        if !root.el.special: HorizontalLayout {
+            HudText { text: root.el.pre; ink: root.lc; fs: root.fs; u: root.u; shadow: root.el.shadow; }
+            if root.el.has-value: HudText { text: root.el.sample; ink: root.vc; fs: root.fs; u: root.u; shadow: root.el.shadow; }
+            if root.el.has-value: HudText { text: root.el.post; ink: root.lc; fs: root.fs; u: root.u; shadow: root.el.shadow; }
+        }
+    }
+    // the keystrokes: W, then A S D, the mouse buttons and the space bar; W and RMB drawn pressed (a 6-column grid of
+    // 9-unit columns with 2-unit gaps)
+    if keys: Rectangle {
+        for key in [
+            { t: "W", c: 2, r: 0, s: 2, down: true }, { t: "A", c: 0, r: 1, s: 2, down: false }, { t: "S", c: 2, r: 1, s: 2, down: false },
+            { t: "D", c: 4, r: 1, s: 2, down: false }, { t: "LMB", c: 0, r: 2, s: 3, down: false }, { t: "RMB", c: 3, r: 2, s: 3, down: true },
+            { t: "SPACE", c: 0, r: 3, s: 6, down: false },
+        ]: Rectangle {
+            x: key.c * 11 * root.u;
+            y: key.r * 20 * root.u;
+            width: (key.s * 11 - 2) * root.u;
+            height: 18 * root.u;
+            background: key.down ? root.el.value.with-alpha(0.38) : root.el.bg.with-alpha(root.el.bg-a);
+            border-radius: root.radius-px;
+            border-width: root.bw;
+            border-color: root.el.border.with-alpha(root.el.border-a);
+            if root.el.shadow: Text { x: (parent.width - self.width) / 2 + root.u; y: (parent.height - self.height) / 2 + root.u; text: key.t; font-size: 6.4 * root.u; font-weight: 600; font-family: "Segoe UI"; color: #00000099; }
+            Text { text: key.t; font-size: 6.4 * root.u; font-weight: 600; font-family: "Segoe UI"; color: root.el.value; }
+        }
+    }
+    // .hud-el.sel: an outline 2px outside it
+    if root.selected: Rectangle {
+        x: -3.5px; y: -3.5px; width: parent.width + 7px; height: parent.height + 7px;
+        border-width: 1.5px;
+        border-color: Theme.accent;
+    }
+    property <length> grab-x;
+    property <length> grab-y;
+    TouchArea {
+        mouse-cursor: self.pressed ? grabbing : grab;
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.down) { root.pick(); root.grab-x = self.mouse-x; root.grab-y = self.mouse-y; }
+        }
+        moved => {
+            if (self.pressed) {
+                let nx = root.x + self.mouse-x - root.grab-x;
+                let ny = root.y + self.mouse-y - root.grab-y;
+                root.moved(max(0, min(1, nx / max(1px, root.stage-w - root.width))), max(0, min(1, ny / max(1px, root.stage-h - root.height))));
+            }
+        }
+    }
+}
+
+component Panel inherits Card {
+    in property <length> body: 0;
+    height: body + 32px;
+    pad: 16px;
+    lift: false;
+}
+
+component PanelTitle inherits Text { font-size: 15px; font-weight: 650; color: Theme.text; wrap: word-wrap; }
+
+// a row in the Elements and Fabric add-on lists (.hud-item)
+component HudItem inherits Rectangle {
+    in property <string> name;
+    in property <bool> on;
+    in property <bool> selected;
+    callback pick();
+    callback toggled(bool);
+    height: 32px;
+    border-radius: 10px;
+    background: selected ? Theme.accent-soft : ita.has-hover ? Theme.glass2 : transparent;
+    border-width: 1px;
+    border-color: selected ? Theme.accent.with-alpha(0.4) : transparent;
+    ita := TouchArea { mouse-cursor: pointer; clicked => { root.pick(); } }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 8px;
+        Text { text: root.name; color: Theme.text; vertical-alignment: center; horizontal-stretch: 1; }
+        VerticalLayout { alignment: center; Switch { small: true; on: root.on; toggled(v) => { root.toggled(v); } } }
+    }
+}
+
+// a slider with its label and value above it (.field with a range input)
+component Range inherits VerticalLayout {
+    in property <string> label;
+    in property <string> shown;
+    in property <float> minimum;
+    in property <float> maximum;
+    in property <float> step;
+    in-out property <float> value;
+    callback changed();
+    spacing: 6px;
+    HorizontalLayout {
+        alignment: start;
+        Text { text: root.label + ": "; font-size: 13px; font-weight: 600; color: Theme.text; }
+        Text { text: root.shown; font-size: 13px; font-weight: 800; color: Theme.text; }
+    }
+    Slider { minimum: root.minimum; maximum: root.maximum; step: root.step; value <=> root.value; changed => { root.changed(); } }
+}
+
+// a colour field (input[type=color]): a swatch that opens Windows' colour picker
+component ColorField inherits VerticalLayout {
+    in property <string> label;
+    in property <color> value;
+    callback pick();
+    spacing: 6px;
+    Text { text: root.label; font-size: 13px; font-weight: 600; color: Theme.text; }
+    Rectangle {
+        height: 34px;
+        border-radius: 9px;
+        border-width: 1px;
+        border-color: cta.has-hover ? Theme.accent.with-alpha(0.5) : Theme.line;
+        background: Theme.glass;
+        Rectangle { x: 5px; y: 5px; width: parent.width - 10px; height: parent.height - 10px; border-radius: 4px; background: root.value; border-width: 1px; border-color: #00000033; }
+        cta := TouchArea { mouse-cursor: pointer; clicked => { root.pick(); } }
+    }
+}
+
+component SwitchRow inherits HorizontalLayout {
+    in-out property <bool> on;
+    in property <string> label;
+    callback toggled();
+    spacing: 10px;
+    alignment: start;
+    Switch { on <=> root.on; toggled => { root.toggled(); } }
+    Text { text: root.label; color: Theme.text; vertical-alignment: center; }
+}
+
+export component HudPage inherits Page {
+    in-out property <[HudEl]> elements;
+    in-out property <int> selected: 0;
+    in-out property <int> preview: 0;
+    in-out property <bool> shown: true;
+    in-out property <float> overall: 1;
+    in-out property <float> el-size: 1;
+    in-out property <float> bg-opacity: 0.55;
+    in-out property <float> corner: 4;
+    in-out property <bool> rainbow: false;
+    in-out property <bool> shadow: true;
+    in-out property <string> template;
+    in property <color> label-color;
+    in property <color> value-color;
+    in property <color> bg-color;
+    in property <color> el-border;
+    in-out property <float> el-border-a;
+    in-out property <float> el-border-w;
+    in-out property <float> el-pad;
+    in property <string> status;
+    callback changed();
+    callback picked(int);
+    callback move(int, float, float);
+    callback toggle(int, bool);
+    callback preset(string);
+    callback reset();
+    callback color(string);
+    callback quick(string);
+    property <HudEl> cur: elements[selected];
+    pure function num(v: float) -> string { return round(v * 100) / 100; }
+    pure function pct(v: float) -> string { return round(v * 100) + "%"; }
+
+    column-height: col.preferred-height;
+    col := VerticalLayout {
+        Rectangle { height: 14px; }
+        // the description is too long to share its row, so "Reset all" sits under it (as the page head wraps)
+        PageHead {
+            title: "In-game HUD";
+            sub: "Drag the elements, then style each one. Changes are saved as you go and show up in a running game within a couple of seconds. You can also change everything in game: open the pause menu (Esc) and click the Vesper button next to the small icon buttons.";
+        }
+        Rectangle { height: 12px; }
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            Text { text: root.status; font-size: 12px; color: Theme.muted; vertical-alignment: center; }
+            Button { label: "Reset all"; small: false; clicked => { root.reset(); } }
+        }
+        Rectangle { height: 18px; }
+        HorizontalLayout {
+            spacing: 16px;
+            // the stage and the presets
+            VerticalLayout {
+                alignment: start;
+                horizontal-stretch: 1;
+                stage := Rectangle {
+                    height: self.width * 9 / 16;
+                    border-radius: 16px;
+                    clip: true;
+                    border-width: 1px;
+                    border-color: Theme.line;
+                    opacity: root.shown ? 1 : 0.55;
+                    // day: sky, grass, dirt; night: dark sky and dim ground; cave: stone stripes
+                    Rectangle {
+                        visible: root.preview == 0;
+                        Rectangle { y: 0; height: parent.height * 0.56; background: #7cc6fb; }
+                        Rectangle { y: parent.height * 0.56; height: parent.height * 0.07; background: #5cb85c; }
+                        Rectangle { y: parent.height * 0.63; height: parent.height * 0.37; background: #8a6a4a; }
+                    }
+                    Rectangle {
+                        visible: root.preview == 1;
+                        Rectangle { y: 0; height: parent.height * 0.56; background: @linear-gradient(180deg, #0b0b17 0%, #2a2060 100%); }
+                        Rectangle { y: parent.height * 0.56; height: parent.height * 0.07; background: #1d3a28; }
+                        Rectangle { y: parent.height * 0.63; height: parent.height * 0.37; background: #3a2c22; }
+                    }
+                    if root.preview == 2: Rectangle {
+                        background: #4a4a4a;
+                        Image { x: 0; y: 0; width: 1400px; height: 1400px; source: @image-url("../icons/cave.svg"); image-fit: fill; }
+                    }
+                    for e[i] in root.elements: HudBox {
+                        visible: e.on;
+                        el: e;
+                        k: stage.width / 1px / 480;
+                        size: root.overall;
+                        stage-w: stage.width;
+                        stage-h: stage.height;
+                        selected: i == root.selected;
+                        pick => { root.selected = i; root.picked(i); }
+                        moved(x, y) => { root.move(i, x, y); }
+                    }
+                }
+                Rectangle { height: 10px; }
+                HorizontalLayout {
+                    spacing: 10px;
+                    alignment: start;
+                    Text { text: "Preview on"; font-size: 12px; color: Theme.muted; vertical-alignment: center; }
+                    for m[i] in ["Day", "Night", "Cave"]: Chip { label: m; accent: i == root.preview; clicked => { root.preview = i; } }
+                }
+                Rectangle { height: 14px; }
+                Panel {
+                    body: pr.preferred-height;
+                    pr := VerticalLayout {
+                        spacing: 10px;
+                        PanelTitle { text: "Style presets"; }
+                        Text { text: "Applies colours and shape to every element. Positions and on/off stay as they are."; color: Theme.muted; wrap: word-wrap; }
+                        HorizontalLayout {
+                            spacing: 6px;
+                            alignment: start;
+                            for p in ["Vesper Night", "Vesper Day", "Glass", "Transparent", "Neon"]: Button { label: p; clicked => { root.preset(p); } }
+                        }
+                    }
+                }
+            }
+            // the panels, each group of settings its own small card
+            VerticalLayout {
+                width: 340px;
+                spacing: 14px;
+                alignment: start;
+                Panel {
+                    body: d.preferred-height;
+                    d := VerticalLayout {
+                        spacing: 12px;
+                        PanelTitle { text: "Display"; }
+                        SwitchRow { label: "Show the HUD in game"; on <=> root.shown; toggled => { root.changed(); } }
+                        Range { label: "Overall size"; shown: root.num(root.overall); minimum: 0.5; maximum: 2; step: 0.05; value <=> root.overall; changed => { root.changed(); } }
+                    }
+                }
+                Panel {
+                    body: l.preferred-height;
+                    l := VerticalLayout {
+                        spacing: 12px;
+                        PanelTitle { text: "Elements"; }
+                        VerticalLayout {
+                            // the rows of the other list are left out, so they take no room
+                            for e[i] in root.elements: VerticalLayout {
+                                padding-bottom: !e.addon ? 4px : 0px;
+                                if !e.addon: HudItem { name: e.name; on: e.on; selected: i == root.selected; pick => { root.selected = i; root.picked(i); } toggled(v) => { root.selected = i; root.picked(i); root.toggle(i, v); } }
+                            }
+                        }
+                    }
+                }
+                Panel {
+                    body: fa.preferred-height;
+                    fa := VerticalLayout {
+                        spacing: 12px;
+                        PanelTitle { text: "Fabric add-on"; }
+                        Text { text: "These need data from inside the game, so they only show with the optional add-on (Fabric, Minecraft 1.21.4)."; color: Theme.muted; wrap: word-wrap; }
+                        VerticalLayout {
+                            // the rows of the other list are left out, so they take no room
+                            for e[i] in root.elements: VerticalLayout {
+                                padding-bottom: e.addon ? 4px : 0px;
+                                if e.addon: HudItem { name: e.name; on: e.on; selected: i == root.selected; pick => { root.selected = i; root.picked(i); } toggled(v) => { root.selected = i; root.picked(i); root.toggle(i, v); } }
+                            }
+                        }
+                    }
+                }
+                Panel {
+                    body: tx.preferred-height;
+                    tx := VerticalLayout {
+                        spacing: 12px;
+                        PanelTitle { text: root.cur.name + ": text"; }
+                        if root.cur.addon: Text { text: "Needs the Fabric add-on to appear in game."; color: Theme.muted; wrap: word-wrap; }
+                        if !root.cur.special: Field {
+                            label: "Text ({v} is the value)";
+                            TextField { text <=> root.template; edited => { root.changed(); } }
+                        }
+                        VerticalLayout {
+                            spacing: 12px;
+                            ColorField { label: root.cur.special && root.cur.id != "potions" ? "Key / icon colour" : "Label colour"; value: root.label-color; pick => { root.color("labelColor"); } }
+                            ColorField { label: "Value colour"; value: root.value-color; pick => { root.color("valueColor"); } }
+                        }
+                        HorizontalLayout {
+                            spacing: 18px;
+                            alignment: start;
+                            SwitchRow { label: "Rainbow text"; on <=> root.rainbow; toggled => { root.changed(); } }
+                            SwitchRow { label: "Text shadow"; on <=> root.shadow; toggled => { root.changed(); } }
+                        }
+                        Range { label: "Size"; shown: root.num(root.el-size); minimum: 0.5; maximum: 3; step: 0.05; value <=> root.el-size; changed => { root.changed(); } }
+                    }
+                }
+                Panel {
+                    body: bg.preferred-height;
+                    bg := VerticalLayout {
+                        spacing: 12px;
+                        PanelTitle { text: root.cur.name + ": background"; }
+                        ColorField { label: "Colour"; value: root.bg-color; pick => { root.color("bg"); } }
+                        Range { label: "Opacity"; shown: root.pct(root.bg-opacity); minimum: 0; maximum: 1; step: 0.01; value <=> root.bg-opacity; changed => { root.changed(); } }
+                        HorizontalLayout {
+                            spacing: 6px;
+                            alignment: start;
+                            Button { label: "Fully transparent"; clicked => { root.quick("clear"); } }
+                            Button { label: "Solid"; clicked => { root.quick("solid"); } }
+                        }
+                    }
+                }
+                Panel {
+                    body: bd.preferred-height;
+                    bd := VerticalLayout {
+                        spacing: 12px;
+                        PanelTitle { text: root.cur.name + ": border and shape"; }
+                        ColorField { label: "Border colour"; value: root.el-border; pick => { root.color("border"); } }
+                        Range { label: "Border opacity"; shown: root.pct(root.el-border-a); minimum: 0; maximum: 1; step: 0.01; value <=> root.el-border-a; changed => { root.changed(); } }
+                        Range { label: "Border width"; shown: root.num(root.el-border-w); minimum: 0; maximum: 4; step: 0.5; value <=> root.el-border-w; changed => { root.changed(); } }
+                        Range { label: "Corner roundness"; shown: root.num(round(root.corner)); minimum: 0; maximum: 12; step: 1; value <=> root.corner; changed => { root.changed(); } }
+                        Range { label: "Padding"; shown: root.num(round(root.el-pad)); minimum: 0; maximum: 12; step: 1; value <=> root.el-pad; changed => { root.changed(); } }
+                    }
+                }
+                Panel {
+                    body: cr.preferred-height;
+                    cr := VerticalLayout {
+                        spacing: 12px;
+                        PanelTitle { text: "Copy and reset"; }
+                        HorizontalLayout {
+                            spacing: 6px;
+                            alignment: start;
+                            Button { label: "Use this style for all"; clicked => { root.quick("all"); } }
+                            Button { label: "Reset " + root.cur.name; clicked => { root.quick("reset"); } }
+                        }
+                        Text { text: "Works in every Minecraft 1.13+ instance on any loader: turn on HUD on an instance card."; color: Theme.muted; wrap: word-wrap; }
+                    }
+                }
+            }
+        }
+    }
+}
