@@ -605,9 +605,12 @@ NSData *VesperControlsDecodeShare(NSString *text) {
     for (NSUInteger i = NSMaxRange(at); i < text.length; i++) {
         unichar ch = [text characterAtIndex:i];
         if ([ok characterIsMember:ch]) [b64 appendFormat:@"%C", ch == '-' ? (unichar)'+' : ch == '_' ? (unichar)'/' : ch];
-        else if (ch == '=' || ch == ' ' || ch == '\n' || ch == '\r') continue; // padding, or a code broken over lines
-        else break;
+        else if (ch == '=' || ch == '\n' || ch == '\r') continue; // padding, or a code broken over lines
+        else break; // a space or anything else: the code ended
     }
+    // Words after a line break may have been read in. The zlib stream ends before them and ignores
+    // them, but base64 can't end with one lone character: drop it.
+    if (b64.length % 4 == 1) [b64 deleteCharactersInRange:NSMakeRange(b64.length - 1, 1)];
     while (b64.length % 4) [b64 appendString:@"="];
     NSData *z = [[NSData alloc] initWithBase64EncodedString:b64 options:0];
     if (!z.length) return nil;

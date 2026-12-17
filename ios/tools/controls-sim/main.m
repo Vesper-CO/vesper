@@ -256,6 +256,10 @@ static void RunChecks(UIView *host) {
           [NSString stringWithFormat:@"share code reads back the layout (%lu characters)", (unsigned long)code.length]);
     NSString *inMessage = [NSString stringWithFormat:@"try my layout!\n%@\nhave fun", code];
     Check(VesperControlsParse(VesperControlsDecodeShare(inMessage), NULL).count == 2, @"share code found inside a message");
+    BOOL tailsOk = YES;
+    for (NSString *tail in @[@" enjoy!", @"\nenjoy", @"\na", @"\nab", @"\nabc", @"\r\nabcde fun"])
+        if (VesperControlsParse(VesperControlsDecodeShare([code stringByAppendingString:tail]), NULL).count != 2) tailsOk = NO;
+    Check(tailsOk, @"share code with words after it, on the same line or the next");
     Check(VesperControlsParse(VesperControlsDecodeShare([[NSString alloc] initWithData:VesperControlsJSON(shareMe, YES, YES) encoding:NSUTF8StringEncoding]), NULL).count == 2,
           @"the file's text pasted works too");
     Check(VesperControlsDecodeShare(@"VCL1:notacode!!") == nil && VesperControlsDecodeShare(@"hello") == nil, @"garbage is no layout");
