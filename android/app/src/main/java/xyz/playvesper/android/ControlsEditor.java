@@ -341,10 +341,10 @@ public final class ControlsEditor extends Activity {
             it.key = "KeyF";
             it.label = "";
         }
-        if ("item".equals(kind)) {
+        if ("slot".equals(kind)) {
             // The first slot without a button yet.
             boolean[] used = new boolean[10];
-            for (TouchLayout.Item o : items) if ("item".equals(o.kind)) used[o.slot] = true;
+            for (TouchLayout.Item o : items) if ("slot".equals(o.kind)) used[o.slot] = true;
             it.slot = 1;
             while (it.slot < 9 && used[it.slot]) it.slot++;
         }
@@ -502,7 +502,7 @@ public final class ControlsEditor extends Activity {
             });
             panel.addView(text);
         }
-        if ("item".equals(it.kind)) {
+        if ("slot".equals(it.kind)) {
             panel.addView(label("Hotbar slot", 13, false, 0xFFBDB8D6));
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
@@ -608,7 +608,7 @@ public final class ControlsEditor extends Activity {
         if ("joystick".equals(k.id)) art = ControlArt.stick(false);
         else if ("hotbar".equals(k.id)) art = hotbarIcon();
         else if ("key".equals(k.id)) art = keyIcon();
-        else if ("item".equals(k.id)) art = slotIcon();
+        else if ("slot".equals(k.id)) art = slotIcon();
         else art = ControlArt.button(k.glyph, false);
         BitmapDrawable d = new BitmapDrawable(getResources(), art);
         d.setFilterBitmap(false);
@@ -761,7 +761,7 @@ public final class ControlsEditor extends Activity {
                     canvas.drawBitmap(ControlArt.stick(true), null, new RectF(f.centerX() - k, f.centerY() - k, f.centerX() + k, f.centerY() + k), pixels);
                 } else if ("key".equals(it.kind)) {
                     ControlArt.key(canvas, f, Controls.label(it), false, pixels);
-                } else if ("item".equals(it.kind)) {
+                } else if ("slot".equals(it.kind)) {
                     ControlArt.slot(canvas, f, it.slot, it == dragging, false, pixels);
                 } else {
                     canvas.drawBitmap(ControlArt.button(TouchLayout.kind(it.kind).glyph, it == dragging), null, f, pixels);

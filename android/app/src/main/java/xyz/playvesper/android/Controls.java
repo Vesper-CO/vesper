@@ -69,7 +69,7 @@ final class Controls extends View {
             TouchLayout.Kind k = TouchLayout.kind(it.kind);
             String action;
             if ("key".equals(it.kind)) action = "key:" + TouchLayout.Keys.index(it.key);
-            else if ("item".equals(it.kind)) action = "slot:" + (it.slot - 1);
+            else if ("slot".equals(it.kind)) action = "slot:" + (it.slot - 1);
             else if (k.mouse >= 0) action = "mouse:" + k.mouse;
             else if (k.key >= 0) action = "key:" + k.key;
             else action = "none:0";
@@ -867,7 +867,7 @@ final class Controls extends View {
             if (b.hidden) continue;
             pixels.setAlpha(Math.round(b.item.opacity * 255));
             if (b.isKind("key")) ControlArt.key(canvas, b.frame, label(b.item), b.lit || b.on, pixels);
-            else if (b.isKind("item")) ControlArt.slot(canvas, b.frame, b.item.slot, b.lit, selectedSlot == b.item.slot - 1, pixels);
+            else if (b.isKind("slot")) ControlArt.slot(canvas, b.frame, b.item.slot, b.lit, selectedSlot == b.item.slot - 1, pixels);
             else canvas.drawBitmap(ControlArt.button(b.symbol, b.lit || b.on), null, b.frame, pixels);
         }
         pixels.setAlpha(255);

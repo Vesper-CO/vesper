@@ -49,7 +49,7 @@ final class TouchLayout {
         }
     }
 
-    static final float ACTION = 64, SMALL = 32, KEY = 48, STICK = 124;
+    static final float ACTION = 64, SMALL = 32, KEY = 48, STICK = 124, SLOT = 56;
     /** A custom button's label, at most (as on iOS). */
     static final int LABEL = 6;
     static final Map<String, Kind> KINDS = new LinkedHashMap<>();
@@ -74,8 +74,8 @@ final class TouchLayout {
         kind("playerlist", "Player list", "players", SMALL, GameInput.K_TAB, -1, false, false, false);
         kind("hotbar", "Hotbar", "hotbar", 0, -1, -1, false, false, true);
         kind("key", "Custom key", "key", KEY, -1, -1, true, false, false);
-        // Selects a hotbar slot ("slot", 1 to 9), drawn as that slot.
-        kind("item", "Hotbar slot", "item", ACTION, -1, -1, false, false, false);
+        // Selects a hotbar slot ("slot" in the file is 0 to 8; Item.slot is 1 to 9), drawn as that slot.
+        kind("slot", "Hotbar slot", "slot", SLOT, -1, -1, false, false, false);
     }
 
     static Kind kind(String id) {
@@ -233,7 +233,7 @@ final class TouchLayout {
         String id, kind, key = "", label = "";
         float x, y, size = 1, opacity = 1;
         boolean toggle;
-        int slot = 1; // "item": the hotbar slot, 1 to 9
+        int slot = 1; // "slot" kind: the hotbar slot, 1 to 9 (0 to 8 in the file)
 
         Item copy() {
             Item i = new Item();
@@ -287,7 +287,7 @@ final class TouchLayout {
                 it.label = j.optString("label", "");
                 if (it.label.length() > LABEL) it.label = it.label.substring(0, LABEL);
                 if ("key".equals(it.kind) && Keys.index(it.key) < 0) continue;
-                it.slot = Math.max(1, Math.min(9, j.optInt("slot", 1)));
+                it.slot = 1 + Math.max(0, Math.min(8, j.optInt("slot", 0)));
                 out.add(it);
             }
             return out;
@@ -321,7 +321,7 @@ final class TouchLayout {
                     .put("x", round(it.x)).put("y", round(it.y)).put("size", round(it.size)).put("opacity", round(it.opacity))
                     .put("toggle", it.toggle);
             if ("key".equals(it.kind)) j.put("key", it.key).put("label", it.label);
-            if ("item".equals(it.kind)) j.put("slot", it.slot);
+            if ("slot".equals(it.kind)) j.put("slot", it.slot - 1);
             a.put(j);
         }
         return new JSONObject().put("version", 1).put("screenGestures", screenGestures).put("controls", a).toString(1);
@@ -329,12 +329,12 @@ final class TouchLayout {
 
     // ---------- sharing: a layout as a short text code ----------
 
-    static final String CODE_PREFIX = "VSPL1:";
+    static final String CODE_PREFIX = "VCL1:";
 
-    /** "VSPL1:" and the layout's JSON, deflated, in URL-safe base64 (the same on iOS). */
+    /** "VCL1:" and the layout's JSON, zlib-deflated, in URL-safe base64 without padding (the same on iOS). */
     static String code(List<Item> items, boolean screenGestures) throws Exception {
-        byte[] raw = json(items, screenGestures).getBytes(StandardCharsets.UTF_8);
-        java.util.zip.Deflater d = new java.util.zip.Deflater(java.util.zip.Deflater.BEST_COMPRESSION, true);
+        byte[] raw = new JSONObject(json(items, screenGestures)).toString().getBytes(StandardCharsets.UTF_8);
+        java.util.zip.Deflater d = new java.util.zip.Deflater(java.util.zip.Deflater.BEST_COMPRESSION);
         d.setInput(raw);
         d.finish();
         java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
@@ -349,11 +349,22 @@ final class TouchLayout {
         if (text == null) return null;
         String s = text.trim();
         int at = s.indexOf(CODE_PREFIX);
-        if (at >= 0) {
-            String body = s.substring(at + CODE_PREFIX.length()).split("\\s")[0];
+        if (at >= 0 && !s.startsWith("{")) {
+            // base64url, also taking + and /; skip =, spaces and newlines; stop at anything else
+            StringBuilder body = new StringBuilder();
+            for (int i = at + CODE_PREFIX.length(); i < s.length(); i++) {
+                char c = s.charAt(i);
+                if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_') body.append(c);
+                else if (c == '+') body.append('-');
+                else if (c == '/') body.append('_');
+                else if (c != '=' && !Character.isWhitespace(c)) break;
+            }
+            // Words after the code ("VCL1:… enjoy!") get read too. They only add bytes after the zlib stream,
+            // which inflating ignores, but a length of 4n+1 isn't base64 at all.
+            if (body.length() % 4 == 1) body.setLength(body.length() - 1);
             try {
-                byte[] packed = android.util.Base64.decode(body, android.util.Base64.URL_SAFE | android.util.Base64.NO_WRAP | android.util.Base64.NO_PADDING);
-                java.util.zip.Inflater in = new java.util.zip.Inflater(true);
+                byte[] packed = android.util.Base64.decode(body.toString(), android.util.Base64.URL_SAFE | android.util.Base64.NO_WRAP | android.util.Base64.NO_PADDING);
+                java.util.zip.Inflater in = new java.util.zip.Inflater();
                 in.setInput(packed);
                 java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
                 byte[] buf = new byte[4096];
