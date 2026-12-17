@@ -6,6 +6,7 @@
 // unturned, at the window's own size, so the game draws upright and Android turns the frames for the screen.
 #include <dlfcn.h>
 #include <pthread.h>
+#include <stdio.h>
 #include <string.h>
 
 #include <android/log.h>
@@ -22,10 +23,19 @@ static void load(void) {
     void *vk = dlopen("libvulkan.so", RTLD_NOW | RTLD_LOCAL);
     if (vk != NULL) real_gipa = (PFN_vkGetInstanceProcAddr) dlsym(vk, "vkGetInstanceProcAddr");
     if (real_gipa == NULL) LOG("Couldn't load the system's Vulkan: %s", dlerror());
+    // Into the game's log (java-latest.log), for bug reports.
+    printf("Vesper: Vulkan through Vesper's wrapper (%s)\n", real_gipa != NULL ? "ok" : "no system Vulkan");
+    fflush(stdout);
 }
 
 static void upright(VkSurfaceCapabilitiesKHR *c) {
     const VkSurfaceTransformFlagsKHR turned = VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR | VK_SURFACE_TRANSFORM_ROTATE_270_BIT_KHR;
+    static int told;
+    if (c->currentTransform != VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR && !told) {
+        told = 1;
+        printf("Vesper: the screen is turned (Vulkan transform 0x%x); the game draws upright and Android turns it\n", c->currentTransform);
+        fflush(stdout);
+    }
     // Android gives the size in the screen's natural (portrait) orientation when it reports a turn.
     if ((c->currentTransform & turned) && c->currentExtent.width != 0xFFFFFFFFu) {
         uint32_t w = c->currentExtent.width;

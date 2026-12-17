@@ -176,6 +176,7 @@ public class JavaGameActivity extends Activity implements SurfaceHolder.Callback
 
     @Override
     public void surfaceCreated(SurfaceHolder h) {
+        note("surface created, " + view.getWidth() + "x" + view.getHeight());
         if (sdl) {
             if (SDLActivity.getSDLSurface() == null) {
                 // SDL's Java side, as Amethyst sets it up: on this thread (its handler needs a looper), with the
@@ -199,9 +200,19 @@ public class JavaGameActivity extends Activity implements SurfaceHolder.Callback
         }
     }
 
+    /** A line in the game's log (java-latest.log) once the game has started, for bug reports. */
+    private static void note(String s) {
+        if (CallbackBridge.windowWidth == 0) return;
+        try {
+            net.kdt.pojavlaunch.Logger.appendToLog("Vesper: " + s);
+        } catch (Throwable ignored) {
+        }
+    }
+
     /** The view's size changed after the game started: its window and the touch scale follow. */
     private void resizeGame(int vw, int vh) {
         if (CallbackBridge.windowWidth == 0 || vw <= 0 || vh <= 0) return;
+        note("view is now " + vw + "x" + vh);
         int[] size = JavaEngine.size(getResources().getDisplayMetrics(), vw, vh);
         input.scale = (float) size[0] / vw;
         if (size[0] == CallbackBridge.windowWidth && size[1] == CallbackBridge.windowHeight) return;
@@ -213,6 +224,7 @@ public class JavaGameActivity extends Activity implements SurfaceHolder.Callback
 
     @Override
     public void surfaceChanged(SurfaceHolder h, int format, int width, int height) {
+        note("surface changed, " + width + "x" + height);
         if (CallbackBridge.windowWidth == 0) return;
         SDLSurface s = sdl ? SDLActivity.getSDLSurface() : null;
         if (s != null && CallbackBridge.sdlEnabled) {
@@ -228,6 +240,7 @@ public class JavaGameActivity extends Activity implements SurfaceHolder.Callback
 
     @Override
     public void surfaceDestroyed(SurfaceHolder h) {
+        note("surface destroyed");
         SDLSurface s = sdl ? SDLActivity.getSDLSurface() : null;
         if (s != null) s.surfaceDestroyed(h);
     }
