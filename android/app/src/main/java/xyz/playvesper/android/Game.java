@@ -442,6 +442,9 @@ final class Game {
         File exit = exitFile(c);
         exit.delete();
         env.add("VESPER_EXIT_FILE=" + exit.getPath());
+        // Wasm mods' standard library, from the APK (horizon/build.sh); the game looks for it beside its program.
+        File wasmStd = wasmStd(c);
+        if (wasmStd != null) env.add("VESPER_WASM_STD=" + wasmStd.getPath());
         launched = true;
         // One start per Play: the game activity takes this token, so Android starting it again (after the game
         // ended or crashed) goes back to the launcher instead of into a loop.
@@ -484,6 +487,31 @@ final class Game {
 
     /** A game this process started that hasn't been seen to end yet. */
     static volatile boolean launched;
+
+    /** Wasm mods' standard library, copied out of the APK once per app version; null when the APK has none. */
+    private static File wasmStd(Context c) {
+        File out = new File(c.getFilesDir(), "horizon-wasm-std.wasm");
+        File stamp = new File(c.getFilesDir(), "horizon-wasm-std.version");
+        String version = String.valueOf(BuildConfig.VERSION_CODE) + "-" + apkTime(c);
+        if (out.isFile() && version.equals(read(stamp))) return out;
+        try (java.io.InputStream in = c.getAssets().open("horizon/horizon-wasm-std.wasm")) {
+            File part = new File(out.getPath() + ".part");
+            java.nio.file.Files.copy(in, part.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            if (!part.renameTo(out)) return null;
+            write(stamp, version);
+            return out;
+        } catch (java.io.IOException e) {
+            return null; // a build without it: the game runs, wasm mods don't load
+        }
+    }
+
+    private static long apkTime(Context c) {
+        try {
+            return c.getPackageManager().getPackageInfo(c.getPackageName(), 0).lastUpdateTime;
+        } catch (Exception e) {
+            return 0;
+        }
+    }
 
     static File exitFile(Context c) {
         return new File(c.getFilesDir(), "game-exit");

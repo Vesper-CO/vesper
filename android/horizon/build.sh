@@ -66,6 +66,19 @@ cp "target/$TARGET/$PROFILE/libvesper_horizon.so" "$OUT/"
 "$TC/llvm-strip" --strip-unneeded -o "$OUT/libvesper_horizon.stripped.so" "$OUT/libvesper_horizon.so"
 echo "Horizon library: $(du -h "$OUT/libvesper_horizon.so" | cut -f1), stripped $(du -h "$OUT/libvesper_horizon.stripped.so" | cut -f1)"
 
+# Wasm mods' shared standard library (the game links each wasm mod against it at load), built by Horizon's own
+# tool and toolchain pin so it matches the member mods were built for. It goes in the APK's assets; the app copies
+# it out and names it in VESPER_WASM_STD (prepare.py). Without it the game still runs, only wasm mods don't load.
+WASM_STD="$ANDROID/build/horizon-assets/horizon/horizon-wasm-std.wasm"
+rm -rf "$ANDROID/build/horizon-assets"
+mkdir -p "$(dirname "$WASM_STD")"
+if CARGO_TARGET_DIR="$SRC/target/wasm-std" cargo run --locked -p cargo-horizon-mod -- wasm-std "$WASM_STD" 2>&1 | tee "$OUT/cargo-wasm-std.log"; then
+  echo "Wasm standard library: $(du -h "$WASM_STD" | cut -f1)"
+else
+  echo "::warning::No wasm standard library: wasm mods won't load (see cargo-wasm-std.log)"
+  rm -f "$WASM_STD"
+fi
+
 # Set up on this phone: horizon-prepare for Android, packed with Java 25 and Horizon's exporter sources into the
 # APK's assets (pack_tools.py). Its own target folder: the game's link flags (--wrap=exit) aren't for it, and
 # changing them would rebuild the game's cached crates.

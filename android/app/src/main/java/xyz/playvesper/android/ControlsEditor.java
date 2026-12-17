@@ -35,6 +35,7 @@ import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -105,6 +106,7 @@ public final class ControlsEditor extends Activity {
         toolbar.addView(chip("Cancel", false, v -> cancel()));
         toolbar.addView(chip("Reset", false, v -> confirmReset()));
         toolbar.addView(chip("+ Add", false, v -> showPalette()));
+        toolbar.addView(chip("Share", false, v -> share()));
         toolbar.addView(chip("Done", true, v -> done()));
         FrameLayout.LayoutParams tl = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL | Gravity.TOP);
         root.addView(toolbar, tl);
@@ -216,6 +218,103 @@ public final class ControlsEditor extends Activity {
                 .show();
     }
 
+    // ---------- sharing layouts: a code to paste, or a file ----------
+
+    private static final int SAVE_FILE = 1, OPEN_FILE = 2;
+
+    private void share() {
+        String[] choices = {"Copy the layout code", "Send the layout code", "Save as a file", "Paste a layout code", "Open a layout file"};
+        new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+                .setTitle("Share layouts")
+                .setItems(choices, (d, which) -> {
+                    try {
+                        switch (which) {
+                            case 0: {
+                                android.content.ClipboardManager cb = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                                cb.setPrimaryClip(android.content.ClipData.newPlainText("Vesper touch controls", code()));
+                                Toast.makeText(this, "Copied. Paste it to a friend: they paste it here under Share › Paste a layout code.", Toast.LENGTH_LONG).show();
+                                break;
+                            }
+                            case 1:
+                                startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain")
+                                        .putExtra(Intent.EXTRA_TEXT, "My Vesper touch controls. In Vesper, open Edit touch controls › Share › Paste a layout code:\n" + code()),
+                                        "Send the layout"));
+                                break;
+                            case 2:
+                                startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                                        .setType("application/json").putExtra(Intent.EXTRA_TITLE, "vesper-controls.json"), SAVE_FILE);
+                                break;
+                            case 3: {
+                                android.content.ClipboardManager cb = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                                android.content.ClipData clip = cb.getPrimaryClip();
+                                CharSequence text = clip != null && clip.getItemCount() > 0 ? clip.getItemAt(0).coerceToText(this) : null;
+                                importShared(text == null ? null : text.toString());
+                                break;
+                            }
+                            default:
+                                startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                                        .setType("*/*"), OPEN_FILE);
+                                break;
+                        }
+                    } catch (Exception e) {
+                        Toast.makeText(this, "Couldn't share the layout: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                    }
+                })
+                .show();
+    }
+
+    private String code() throws Exception {
+        return TouchLayout.code(items != null ? items : TouchLayout.defaults(screen()), screenGestures);
+    }
+
+    @Override
+    protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        hideBars();
+        if (result != RESULT_OK || data == null || data.getData() == null) return;
+        try {
+            if (request == SAVE_FILE) {
+                String json = TouchLayout.json(items != null ? items : TouchLayout.defaults(screen()), screenGestures);
+                try (java.io.OutputStream out = getContentResolver().openOutputStream(data.getData(), "wt")) {
+                    out.write(json.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                }
+                Toast.makeText(this, "Saved. Open it in Vesper on another phone, iPhone included, under Share › Open a layout file.", Toast.LENGTH_LONG).show();
+            } else if (request == OPEN_FILE) {
+                try (java.io.InputStream in = getContentResolver().openInputStream(data.getData())) {
+                    byte[] b = new byte[256 * 1024];
+                    int n = 0, k;
+                    while (n < b.length && (k = in.read(b, n, b.length - n)) > 0) n += k;
+                    importShared(new String(b, 0, n, java.nio.charset.StandardCharsets.UTF_8));
+                }
+            }
+        } catch (Exception e) {
+            Toast.makeText(this, "Couldn't do that: " + e.getMessage(), Toast.LENGTH_LONG).show();
+        }
+    }
+
+    /** Someone else's layout (a code or the file's JSON), in place of this one once you say so. */
+    private void importShared(String text) {
+        String json = TouchLayout.fromShared(text);
+        List<TouchLayout.Item> got = json == null ? null : TouchLayout.parse(json);
+        if (got == null || got.isEmpty()) {
+            Toast.makeText(this, "That isn't a Vesper layout. Copy the whole code (it starts with " + TouchLayout.CODE_PREFIX + ") or pick a layout file.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        boolean gesturesThere = TouchLayout.screenGesturesOf(json);
+        new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+                .setTitle("Use this layout?")
+                .setMessage("It has " + got.size() + " controls and takes the place of yours. Done saves it; Cancel keeps yours.")
+                .setPositiveButton("Use it", (d, w) -> {
+                    items = got;
+                    select(null);
+                    gestures.setChecked(gesturesThere);
+                    screenGestures = gesturesThere;
+                    changed();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
     private void confirmReset() {
         new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
                 .setTitle("Reset the controls?")
@@ -241,6 +340,13 @@ public final class ControlsEditor extends Activity {
         if ("key".equals(kind)) {
             it.key = "KeyF";
             it.label = "";
+        }
+        if ("item".equals(kind)) {
+            // The first slot without a button yet.
+            boolean[] used = new boolean[10];
+            for (TouchLayout.Item o : items) if ("item".equals(o.kind)) used[o.slot] = true;
+            it.slot = 1;
+            while (it.slot < 9 && used[it.slot]) it.slot++;
         }
         if ("hotbar".equals(kind)) {
             it.x = s.hotbar.centerX() / s.w;
@@ -396,6 +502,24 @@ public final class ControlsEditor extends Activity {
             });
             panel.addView(text);
         }
+        if ("item".equals(it.kind)) {
+            panel.addView(label("Hotbar slot", 13, false, 0xFFBDB8D6));
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            for (int n = 1; n <= 9; n++) {
+                final int slot = n;
+                TextView c = chip(String.valueOf(n), n == it.slot, v -> {
+                    it.slot = slot;
+                    changed();
+                    select(it); // redraws the panel with this slot picked
+                });
+                c.setPadding(px(7), px(5), px(7), px(5));
+                row.addView(c);
+            }
+            HorizontalScrollView scroll = new HorizontalScrollView(this);
+            scroll.addView(row);
+            panel.addView(scroll);
+        }
         TextView remove = chip("Remove", false, v -> {
             items.remove(it);
             select(null);
@@ -484,6 +608,7 @@ public final class ControlsEditor extends Activity {
         if ("joystick".equals(k.id)) art = ControlArt.stick(false);
         else if ("hotbar".equals(k.id)) art = hotbarIcon();
         else if ("key".equals(k.id)) art = keyIcon();
+        else if ("item".equals(k.id)) art = slotIcon();
         else art = ControlArt.button(k.glyph, false);
         BitmapDrawable d = new BitmapDrawable(getResources(), art);
         d.setFilterBitmap(false);
@@ -503,6 +628,14 @@ public final class ControlsEditor extends Activity {
             select(add(k.id));
         });
         return t;
+    }
+
+    private Bitmap slotIcon() {
+        Bitmap b = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888);
+        Paint p = new Paint();
+        p.setFilterBitmap(false);
+        ControlArt.slot(new Canvas(b), new RectF(0, 0, 64, 64), 1, false, true, p);
+        return b;
     }
 
     private Bitmap keyIcon() {
@@ -628,6 +761,8 @@ public final class ControlsEditor extends Activity {
                     canvas.drawBitmap(ControlArt.stick(true), null, new RectF(f.centerX() - k, f.centerY() - k, f.centerX() + k, f.centerY() + k), pixels);
                 } else if ("key".equals(it.kind)) {
                     ControlArt.key(canvas, f, Controls.label(it), false, pixels);
+                } else if ("item".equals(it.kind)) {
+                    ControlArt.slot(canvas, f, it.slot, it == dragging, false, pixels);
                 } else {
                     canvas.drawBitmap(ControlArt.button(TouchLayout.kind(it.kind).glyph, it == dragging), null, f, pixels);
                 }

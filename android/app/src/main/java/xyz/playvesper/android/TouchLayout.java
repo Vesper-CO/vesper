@@ -74,6 +74,8 @@ final class TouchLayout {
         kind("playerlist", "Player list", "players", SMALL, GameInput.K_TAB, -1, false, false, false);
         kind("hotbar", "Hotbar", "hotbar", 0, -1, -1, false, false, true);
         kind("key", "Custom key", "key", KEY, -1, -1, true, false, false);
+        // Selects a hotbar slot ("slot", 1 to 9), drawn as that slot.
+        kind("item", "Hotbar slot", "item", ACTION, -1, -1, false, false, false);
     }
 
     static Kind kind(String id) {
@@ -231,6 +233,7 @@ final class TouchLayout {
         String id, kind, key = "", label = "";
         float x, y, size = 1, opacity = 1;
         boolean toggle;
+        int slot = 1; // "item": the hotbar slot, 1 to 9
 
         Item copy() {
             Item i = new Item();
@@ -243,6 +246,7 @@ final class TouchLayout {
             i.size = size;
             i.opacity = opacity;
             i.toggle = toggle;
+            i.slot = slot;
             return i;
         }
     }
@@ -255,7 +259,16 @@ final class TouchLayout {
     static List<Item> read(File f) {
         if (!f.isFile()) return null;
         try {
-            JSONObject o = new JSONObject(new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8));
+            return parse(new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8));
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** A layout's controls from its JSON; null when it isn't one. Kinds from a newer Vesper are left out. */
+    static List<Item> parse(String json) {
+        try {
+            JSONObject o = new JSONObject(json);
             JSONArray a = o.getJSONArray("controls");
             List<Item> out = new ArrayList<>();
             for (int i = 0; i < a.length(); i++) {
@@ -274,6 +287,7 @@ final class TouchLayout {
                 it.label = j.optString("label", "");
                 if (it.label.length() > LABEL) it.label = it.label.substring(0, LABEL);
                 if ("key".equals(it.kind) && Keys.index(it.key) < 0) continue;
+                it.slot = Math.max(1, Math.min(9, j.optInt("slot", 1)));
                 out.add(it);
             }
             return out;
@@ -293,18 +307,77 @@ final class TouchLayout {
     }
 
     static void write(File f, List<Item> items, boolean screenGestures) throws Exception {
+        String text = json(items, screenGestures);
+        File part = new File(f.getPath() + ".part");
+        Files.write(part.toPath(), text.getBytes(StandardCharsets.UTF_8));
+        if (!part.renameTo(f)) throw new Exception("Couldn't save the controls.");
+    }
+
+    /** The layout file's JSON (the same on iOS). */
+    static String json(List<Item> items, boolean screenGestures) throws Exception {
         JSONArray a = new JSONArray();
         for (Item it : items) {
             JSONObject j = new JSONObject().put("id", it.id).put("kind", it.kind)
                     .put("x", round(it.x)).put("y", round(it.y)).put("size", round(it.size)).put("opacity", round(it.opacity))
                     .put("toggle", it.toggle);
             if ("key".equals(it.kind)) j.put("key", it.key).put("label", it.label);
+            if ("item".equals(it.kind)) j.put("slot", it.slot);
             a.put(j);
         }
-        String text = new JSONObject().put("version", 1).put("screenGestures", screenGestures).put("controls", a).toString(1);
-        File part = new File(f.getPath() + ".part");
-        Files.write(part.toPath(), text.getBytes(StandardCharsets.UTF_8));
-        if (!part.renameTo(f)) throw new Exception("Couldn't save the controls.");
+        return new JSONObject().put("version", 1).put("screenGestures", screenGestures).put("controls", a).toString(1);
+    }
+
+    // ---------- sharing: a layout as a short text code ----------
+
+    static final String CODE_PREFIX = "VSPL1:";
+
+    /** "VSPL1:" and the layout's JSON, deflated, in URL-safe base64 (the same on iOS). */
+    static String code(List<Item> items, boolean screenGestures) throws Exception {
+        byte[] raw = json(items, screenGestures).getBytes(StandardCharsets.UTF_8);
+        java.util.zip.Deflater d = new java.util.zip.Deflater(java.util.zip.Deflater.BEST_COMPRESSION, true);
+        d.setInput(raw);
+        d.finish();
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        byte[] buf = new byte[4096];
+        while (!d.finished()) out.write(buf, 0, d.deflate(buf));
+        d.end();
+        return CODE_PREFIX + android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.URL_SAFE | android.util.Base64.NO_WRAP | android.util.Base64.NO_PADDING);
+    }
+
+    /** A layout's JSON from a code or from the JSON itself (pasted, or a shared file); null when it's neither. */
+    static String fromShared(String text) {
+        if (text == null) return null;
+        String s = text.trim();
+        int at = s.indexOf(CODE_PREFIX);
+        if (at >= 0) {
+            String body = s.substring(at + CODE_PREFIX.length()).split("\\s")[0];
+            try {
+                byte[] packed = android.util.Base64.decode(body, android.util.Base64.URL_SAFE | android.util.Base64.NO_WRAP | android.util.Base64.NO_PADDING);
+                java.util.zip.Inflater in = new java.util.zip.Inflater(true);
+                in.setInput(packed);
+                java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+                byte[] buf = new byte[4096];
+                while (!in.finished()) {
+                    int n = in.inflate(buf);
+                    if (n == 0 && (in.needsInput() || in.needsDictionary())) break;
+                    out.write(buf, 0, n);
+                    if (out.size() > 1 << 20) return null;
+                }
+                in.end();
+                s = new String(out.toByteArray(), StandardCharsets.UTF_8);
+            } catch (Exception e) {
+                return null;
+            }
+        }
+        return parse(s) == null ? null : s;
+    }
+
+    static boolean screenGesturesOf(String json) {
+        try {
+            return new JSONObject(json).optBoolean("screenGestures", true);
+        } catch (Exception e) {
+            return true;
+        }
     }
 
     private static double round(float v) {
