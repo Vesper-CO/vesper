@@ -1,0 +1,818 @@
+// Vesper's interface without a web view: the window, the menu, the pages and the What's new window.
+// Colours, sizes and motion follow src/styles.css (dark + Christmas theme).
+import { Sky, Star, Flake, Spark } from "sky.slint";
+import { Theme, Account } from "theme.slint";
+import { ListView } from "std-widgets.slint";
+import { Glass, Icon, IconButton, Chip, Head, Button, TextField, Select, Field, Slider } from "widgets.slint";
+import { InstanceData, NewsItem, ModHit, InstalledItem, AccountRow, StorageRow, LogEntry, HudEl, LogLine, TitleRun } from "data.slint";
+import { HomePage } from "pages/home.slint";
+import { InstancesPage } from "pages/instances.slint";
+import { ModsPage } from "pages/mods.slint";
+import { HudPage } from "pages/hud.slint";
+import { AccountsPage } from "pages/accounts.slint";
+import { SettingsPage } from "pages/settings.slint";
+export { Star, Flake, Spark, Theme, Account, InstanceData, NewsItem, ModHit, InstalledItem, AccountRow, StorageRow, LogEntry, HudEl, LogLine, TitleRun }
+
+component NavItem inherits Rectangle {
+    in property <image> icon;
+    in property <string> label;
+    in property <bool> active;
+    in property <bool> dot;
+    in property <bool> collapsed;
+    callback clicked();
+    callback hovered(bool, length); // for the label tooltip while the menu is collapsed
+    out property <bool> hover: ta.has-hover;
+    height: 44px;
+    property <color> fg: active ? Theme.accent : ta.has-hover ? Theme.text : Theme.muted;
+    HorizontalLayout {
+        x: ta.has-hover && !active && !collapsed ? 3px : 0;
+        animate x { duration: 200ms; easing: cubic-bezier(0.2, 0.8, 0.2, 1); }
+        padding-left: 15.5px;
+        padding-right: 14px;
+        spacing: 12px;
+        Icon {
+            source: icon;
+            tint: fg;
+            width: ta.has-hover ? 22px : 19px;
+            height: self.width;
+            y: (parent.height - self.height) / 2;
+            transform-rotation: ta.has-hover ? -6deg : 0;
+            animate tint { duration: 200ms; }
+            animate width, transform-rotation { duration: 300ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+        }
+        Text { text: label; color: fg; font-size: 14px; font-weight: active ? 650 : 400; vertical-alignment: center; opacity: collapsed ? 0 : 1; animate color, opacity { duration: 300ms; } }
+    }
+    // the What's new dot, pulsing until the changelog has been opened
+    if root.dot: Rectangle {
+        property <float> p: (1 - cos(animation-tick() / 2s * 360deg)) / 2;
+        x: 29px - 4px * p * 0.25; y: 9px - 4px * p * 0.25;
+        width: 8px * (1 + p * 0.25); height: self.width;
+        border-radius: self.width / 2;
+        background: Theme.accent;
+        border-width: 2px;
+        border-color: Theme.glass-strong;
+        drop-shadow-blur: 10px;
+        drop-shadow-color: Theme.accent.with-alpha(0.8);
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+        changed has-hover => { root.hovered(self.has-hover, root.absolute-position.y + root.height / 2); }
+    }
+}
+
+component WinButton inherits Rectangle {
+    in property <image> icon;
+    in property <bool> danger;
+    callback clicked();
+    width: 46px;
+    background: ta.has-hover ? (danger ? #e5484d : Theme.accent.with-alpha(0.14)) : transparent;
+    animate background { duration: 150ms; }
+    Icon { source: icon; width: 12px; height: 12px; tint: ta.has-hover ? (danger ? #ffffff : Theme.titlebar) : Theme.wc; }
+    ta := TouchArea { clicked => { root.clicked(); } }
+}
+
+// One release in What's new (.log-entry): click it to open or close its list.
+component LogItem inherits Rectangle {
+    in property <LogEntry> entry;
+    in-out property <bool> open;
+    border-radius: 14px;
+    background: Theme.glass2;
+    border-width: 1px;
+    border-color: open ? Theme.accent.with-alpha(0.4) : Theme.line;
+    animate border-color { duration: 250ms; }
+    height: lay.preferred-height;
+    lay := VerticalLayout {
+        Rectangle {
+            height: 58px;
+            HorizontalLayout {
+                padding-left: 14px;
+                padding-right: 14px;
+                spacing: 12px;
+                VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: vt.preferred-width + 10px;
+                        height: 16px;
+                        border-radius: 5px;
+                        background: Theme.accent-soft;
+                        vt := Text { text: root.entry.version; font-family: Theme.mono; font-size: 10px; font-weight: 600; color: Theme.accent; }
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    horizontal-stretch: 1;
+                    Text { text: root.entry.title; font-weight: 700; color: Theme.text; overflow: elide; }
+                    Text { text: root.entry.date; font-size: 12px; color: Theme.muted; }
+                }
+                if root.entry.here: VerticalLayout { alignment: center; Chip { label: "You have this"; accent: true; } }
+            }
+            TouchArea { mouse-cursor: pointer; clicked => { root.open = !root.open; } }
+        }
+        if root.open: VerticalLayout {
+            padding-left: 22px;
+            padding-right: 14px;
+            padding-bottom: 14px;
+            spacing: 6px;
+            for t in root.entry.items: HorizontalLayout {
+                spacing: 8px;
+                Text { text: "•"; color: Theme.accent; width: 10px; }
+                Text { text: t; color: Theme.text; wrap: word-wrap; horizontal-stretch: 1; }
+            }
+        }
+    }
+}
+
+// A dimmed window over everything (.scrim + .modal); clicking outside closes it unless `locked`.
+component Modal inherits Rectangle {
+    in property <length> modal-width: 460px;
+    in property <bool> locked;
+    callback close();
+    background: #050510a6;
+    TouchArea { clicked => { if (!root.locked) { root.close(); } } }
+    property <float> shown: 0;
+    // set a frame after it appears: a value set while it is created is not animated
+    Timer { interval: 1ms; running: true; triggered => { parent.shown = 1; self.running = false; } }
+    opacity: shown;
+    animate opacity { duration: 200ms; }
+    Rectangle {
+        width: min(root.modal-width, root.width * 0.92);
+        height: min(root.height * 0.9, body.preferred-height + 48px);
+        y: (root.height - self.height) / 2 + (1 - root.shown) * 20px;
+        animate y { duration: 350ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+        border-radius: 22px;
+        background: Theme.glass-strong;
+        border-width: 1px;
+        border-color: Theme.line;
+        drop-shadow-blur: 80px;
+        drop-shadow-offset-y: 30px;
+        drop-shadow-color: #0000008c;
+        TouchArea { }
+        body := VerticalLayout {
+            x: 24px;
+            y: 24px;
+            width: parent.width - 48px;
+            spacing: 12px;
+            @children
+        }
+    }
+}
+
+component ModalTitle inherits Text { font-size: 19px; font-weight: 650; color: Theme.text; }
+
+export component AppWindow inherits Window {
+    in property <[Star]> stars;
+    in property <[Flake]> snow;
+    in property <[Spark]> sparks;
+    in property <bool> dbg-stars: true;
+    in property <bool> dbg-snow: true;
+    in property <bool> dbg-empty: false;
+    in property <bool> dbg-paths: true;
+    in property <bool> dbg-hills: true;
+    in property <float> time;
+
+    // page contents
+    in property <[InstanceData]> instances;
+    in property <[NewsItem]> news;
+    in property <bool> news-loading: true;
+    in property <string> greeting: "Good evening";
+    in property <[string]> mod-targets;
+    in property <[ModHit]> mod-hits;
+    in property <string> mod-count;
+    in property <[AccountRow]> accounts;
+    in property <[StorageRow]> storage;
+    in property <[LogEntry]> changelog;
+    in property <string> version;
+    in-out property <[HudEl]> hud;
+    in-out property <int> page: 0;
+    in-out property <bool> whats-new-open;
+    in-out property <bool> whats-new-dot: true;
+
+    // Mod Library
+    in-out property <int> mod-target;
+    in-out property <int> mod-tab;
+    in-out property <string> mod-query;
+    in-out property <int> mod-sort;
+    in-out property <int> mod-category;
+    in-out property <bool> mod-compatible: true;
+    in property <bool> mod-rust;
+    in property <bool> mod-horizon;
+    in-out property <int> mod-source;
+    in-out property <int> mod-sub;
+    in property <string> mod-banner;
+    in property <bool> mod-native-note;
+    callback mod-native(int);
+    callback mod-update-game();
+    in property <[string]> mod-categories: ["All categories"];
+    in property <bool> mod-more;
+    in property <bool> mod-loading;
+    in property <string> mod-empty;
+    in property <[InstalledItem]> mod-installed;
+    in property <string> mod-installed-note;
+    callback mod-search();
+    callback mod-load-more();
+    callback mod-install(int);
+    callback mod-toggle(int);
+    callback mod-remove(int);
+    callback mod-update-all();
+    callback mod-open-folder();
+
+    // Instances
+    callback instance-act(int, string);
+    callback goo(int);
+    in-out property <int> home-current;
+
+    // Accounts
+    callback account-add();
+    callback account-use(int);
+    callback account-remove(int);
+
+    // Settings
+    in-out property <bool> set-dark: true;
+    in-out property <bool> set-christmas: true;
+    in-out property <float> set-ram: 4096;
+    in-out property <string> set-java;
+    in-out property <bool> set-presence: true;
+    in-out property <bool> set-auto-update: true;
+    in property <bool> set-presence-available: true;
+    callback settings-save();
+    callback send-to-phone();
+    callback check-updates();
+    callback open-data();
+    callback delete-storage(int);
+
+    // In-game HUD (the selected element's style is copied in and out by Rust)
+    in-out property <int> hud-selected;
+    in-out property <bool> hud-shown: true;
+    in-out property <float> hud-overall: 1;
+    in-out property <float> hud-size: 1;
+    in-out property <float> hud-bg-opacity: 0.55;
+    in-out property <float> hud-corner: 4;
+    in-out property <bool> hud-rainbow;
+    in-out property <bool> hud-shadow: true;
+    in property <string> hud-status;
+    in-out property <string> hud-template;
+    in-out property <color> hud-label-color;
+    in-out property <color> hud-value-color;
+    in-out property <color> hud-bg-color;
+    in-out property <color> hud-border-color;
+    in-out property <float> hud-border-opacity: 0.35;
+    in-out property <float> hud-border-width: 1;
+    in-out property <float> hud-padding: 4;
+    callback hud-color(string);
+    callback hud-quick(string);
+    callback hud-changed();
+    callback hud-picked(int);
+    callback hud-preset(string);
+    callback hud-reset();
+
+    in property <[TitleRun]> title-runs;
+    // the game log (.console): slides up from the bottom while a game starts or runs
+    in-out property <bool> console-open;
+    in property <string> console-title;
+    in property <[LogLine]> console-lines;
+    in property <string> console-copy-label: "Copy";
+    callback console-kill();
+    callback console-copy();
+    callback console-clear();
+    // after lines are added: keep the newest in view if it was already at the bottom
+    public function console-follow(was-at-bottom: bool) { if was-at-bottom { log.content-y = min(0, log.visible-height - log.content-height); } }
+    public pure function console-at-bottom() -> bool { return log.content-height + log.content-y - log.visible-height < 80px; }
+
+    // the menu folds to its icons (the button at its top, or Ctrl+B)
+    in-out property <bool> side-collapsed;
+    out property <length> side: side-collapsed ? 90px : 228px;
+    animate side { duration: 500ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    callback side-changed(bool);
+    property <bool> tip-on;
+    property <string> tip-text;
+    property <length> tip-y;
+    function tip(on: bool, text: string, y: length) { if on { self.tip-text = text; self.tip-y = y; } self.tip-on = on; }
+    function toggle-side() { self.side-collapsed = !self.side-collapsed; self.side-changed(self.side-collapsed); }
+
+    // the progress dock: a label, "done / total" and a bar (hidden when progress-total is 0)
+    in property <string> progress-label;
+    in property <float> progress-done;
+    in property <float> progress-total;
+    // a toast: 0 plain, 1 ok, 2 error
+    in property <string> toast-text;
+    in property <int> toast-kind;
+    in property <bool> toast-shown;
+
+    // a question (ask() in util.js)
+    in property <bool> ask-open;
+    in property <string> ask-text;
+    in property <string> ask-ok;
+    callback ask-answer(bool);
+
+    // the New / Edit instance window
+    in property <bool> form-open;
+    in property <bool> form-edit;
+    in-out property <string> form-name;
+    in-out property <int> form-type;
+    in property <[string]> form-versions;
+    in-out property <int> form-version;
+    in-out property <int> form-loader;
+    in property <[string]> form-loader-versions;
+    in-out property <int> form-loader-version;
+    in property <bool> form-loader-enabled;
+    in-out property <float> form-ram: 4096;
+    in-out property <int> form-perf;
+    in-out property <string> form-jvm;
+    in property <string> form-note;
+    in property <bool> form-ready: true;
+    callback form-changed(string);
+    callback form-save();
+    callback form-cancel();
+
+    // signing in: the code to enter on microsoft.com/link
+    in property <bool> signin-open;
+    in property <string> signin-code;
+    in property <string> signin-copied;
+    callback signin-link();
+    callback signin-copy();
+    callback signin-cancel();
+
+    // Send to phone
+    in property <bool> phone-open;
+    in property <string> phone-intro;
+    in property <string> phone-code;
+    in property <string> phone-address;
+    in property <string> phone-state;
+    in property <float> phone-progress: -1;
+    callback phone-stop();
+
+    callback drag();
+    callback minimize();
+    callback maximize();
+    callback close-window();
+    callback community();
+    callback play(int);
+    callback open-news();
+    callback hud-move(int, float, float);
+    callback hud-toggle(int, bool);
+
+    title: "Vesper";
+    no-frame: true;
+    preferred-width: 1200px;
+    preferred-height: 760px;
+    min-width: 820px;
+    min-height: 560px;
+    background: #0b0b17;
+    default-font-family: Theme.font;
+    default-font-size: 14px;
+
+    if dbg-empty: Rectangle { background: #1b1745; Rectangle { x: 100px + mod(time * 1000, 1000) * 0.5px; y: 100px; width: 40px; height: 40px; background: red; } }
+    if !dbg-empty: Sky { x: 0; y: 0; width: parent.width; height: parent.height; stars: root.stars; snow: root.snow; sparks: root.sparks; t: root.time; back: Theme.bg; hills: Theme.hills; hills-y: Theme.hills-y; moon: Theme.moon; dbg-stars: root.dbg-stars; dbg-snow: root.dbg-snow; xmas: Theme.xmas; dbg-paths: root.dbg-paths; dbg-hills: root.dbg-hills; }
+
+    // title bar: the logo and name, dragging moves the window, and the window buttons
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: 40px;
+        TouchArea {
+            pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { root.drag(); } }
+            double-clicked => { root.maximize(); }
+        }
+        HorizontalLayout {
+            padding-left: 16px;
+            spacing: 9px;
+            Image { source: @image-url("../../src/assets/logo.svg"); width: 20px; height: 20px; y: 10px; }
+            Text { text: "Vesper"; font-weight: 700; letter-spacing: 0.3px; color: Theme.titlebar; vertical-alignment: center; }
+            Rectangle { }
+            WinButton { icon: @image-url("icons/wc-min.svg"); clicked => { root.minimize(); } }
+            WinButton { icon: @image-url("icons/wc-max.svg"); clicked => { root.maximize(); } }
+            WinButton { icon: @image-url("icons/close.svg"); danger: true; clicked => { root.close-window(); } }
+        }
+    }
+
+    // Ctrl+B folds the menu (keys typed into a text box stay there)
+    keys := FocusScope {
+        width: 0; height: 0;
+        init => { self.focus(); }
+        key-pressed(e) => {
+            if e.modifiers.control && (e.text == "b" || e.text == "B" || e.text == "\u{2}") { root.toggle-side(); return accept; }
+            reject
+        }
+    }
+    callback page-changed(int);
+    changed page => { keys.focus(); root.page-changed(self.page); }
+
+    // the page, behind the menu so a card lifting at its edge never covers it
+    Rectangle {
+        x: root.side;
+        y: 40px;
+        width: root.width - root.side;
+        height: root.height - 40px;
+        if root.page == 0: HomePage { instances: root.instances; news: root.news; news-loading: root.news-loading; greeting: root.greeting; title-runs: root.title-runs; current <=> root.home-current; play(i) => { root.play(i); } open-news => { root.open-news(); } }
+        if root.page == 1: InstancesPage { instances: root.instances; play(i) => { root.play(i); } act(i, a) => { root.instance-act(i, a); } goo(n) => { root.goo(n); } }
+        if root.page == 2: ModsPage {
+            targets: root.mod-targets; hits: root.mod-hits; count: root.mod-count; categories: root.mod-categories; more: root.mod-more; loading: root.mod-loading;
+            empty-text: root.mod-empty; installed: root.mod-installed; installed-note: root.mod-installed-note;
+            target <=> root.mod-target; tab <=> root.mod-tab; query <=> root.mod-query; sort <=> root.mod-sort; category <=> root.mod-category; compatible <=> root.mod-compatible;
+            rust: root.mod-rust; horizon: root.mod-horizon; source <=> root.mod-source; sub <=> root.mod-sub; banner: root.mod-banner; native-note: root.mod-native-note;
+            native(i) => { root.mod-native(i); } update-game => { root.mod-update-game(); }
+            search => { root.mod-search(); } load-more => { root.mod-load-more(); } install(i) => { root.mod-install(i); }
+            toggle(i) => { root.mod-toggle(i); } remove(i) => { root.mod-remove(i); } update-all => { root.mod-update-all(); } open-folder => { root.mod-open-folder(); }
+        }
+        if root.page == 3: HudPage {
+            elements <=> root.hud; selected <=> root.hud-selected; shown <=> root.hud-shown; overall <=> root.hud-overall; el-size <=> root.hud-size;
+            bg-opacity <=> root.hud-bg-opacity; corner <=> root.hud-corner; rainbow <=> root.hud-rainbow; shadow <=> root.hud-shadow; status: root.hud-status;
+            template <=> root.hud-template; label-color: root.hud-label-color; value-color: root.hud-value-color; bg-color: root.hud-bg-color; el-border: root.hud-border-color;
+            el-border-a <=> root.hud-border-opacity; el-border-w <=> root.hud-border-width; el-pad <=> root.hud-padding;
+            color(k) => { root.hud-color(k); } quick(q) => { root.hud-quick(q); }
+            move(i, x, y) => { root.hud-move(i, x, y); } toggle(i, v) => { root.hud-toggle(i, v); } changed => { root.hud-changed(); } picked(i) => { root.hud-picked(i); }
+            preset(n) => { root.hud-preset(n); } reset => { root.hud-reset(); }
+        }
+        if root.page == 4: AccountsPage { accounts: root.accounts; add => { root.account-add(); } use(i) => { root.account-use(i); } remove(i) => { root.account-remove(i); } }
+        if root.page == 5: SettingsPage {
+            storage: root.storage; dark <=> root.set-dark; christmas <=> root.set-christmas; ram <=> root.set-ram; java-path <=> root.set-java;
+            presence <=> root.set-presence; presence-available: root.set-presence-available; auto-update <=> root.set-auto-update;
+            save => { root.settings-save(); } send-to-phone => { root.send-to-phone(); } check-updates => { root.check-updates(); }
+            open-data => { root.open-data(); } delete-storage(i) => { root.delete-storage(i); }
+        }
+    }
+
+    // the menu
+    Glass {
+        x: 14px;
+        y: 44px;
+        width: root.side - 14px;
+        height: root.height - 58px;
+        radius: 20px;
+        drop-shadow-blur: Theme.dbg-shadow ? 40px : 0;
+        drop-shadow-offset-y: 12px;
+        drop-shadow-color: Theme.shadow;
+        // the Christmas theme tints the menu's top edge green (border-top-color)
+        Rectangle { x: 14px; y: 0; width: parent.width - 28px; height: 1px; background: Theme.xmas ? #63e08f40 : transparent; }
+        VerticalLayout {
+            padding: 12px;
+            VerticalLayout {
+                padding-left: 9px;
+                padding-bottom: 10px;
+                HorizontalLayout {
+                    spacing: 8px;
+                    Rectangle {
+                        width: 32px;
+                        height: 32px;
+                        border-radius: 10px;
+                        background: cta.has-hover ? Theme.accent-soft : transparent;
+                        Icon { source: root.side-collapsed ? @image-url("icons/expand.svg") : @image-url("icons/collapse.svg"); width: 18px; height: 18px; tint: cta.has-hover ? Theme.text : Theme.muted; }
+                        cta := TouchArea { mouse-cursor: pointer; clicked => { root.toggle-side(); } }
+                    }
+                    Text { text: "MENU"; font-size: 11px; font-weight: 650; letter-spacing: 1px; color: Theme.muted; vertical-alignment: center; opacity: root.side-collapsed ? 0 : 1; animate opacity { duration: 300ms; } }
+                }
+            }
+            Rectangle { height: 1px; background: Theme.line; }
+            Rectangle { height: 8px; }
+            Rectangle {
+                height: 6 * 44px + 5 * 4px;
+                // the active page's highlight slides to it with a spring (.nav-ind)
+                Rectangle {
+                    y: root.page * 48px;
+                    animate y { duration: 420ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+                    height: 44px;
+                    border-radius: 12px;
+                    // clipped to the round corners (the software renderer draws a gradient square otherwise)
+                    clip: true;
+                    Rectangle { background: @linear-gradient(90deg, Theme.accent-soft 0%, transparent 90%); }
+                    // box-shadow: inset 3px 0 0: a 3px edge that bends with the corners
+                    Rectangle {
+                        x: 0; width: 3px; clip: true;
+                        Rectangle { x: 0; width: 24px; border-top-left-radius: 12px; border-bottom-left-radius: 12px; background: Theme.accent; }
+                    }
+                }
+                for item[i] in [
+                    { icon: @image-url("icons/home.svg"), label: "Home" },
+                    { icon: @image-url("icons/instances.svg"), label: "Instances" },
+                    { icon: @image-url("icons/mods.svg"), label: "Mod Library" },
+                    { icon: @image-url("icons/hud.svg"), label: "In-game HUD" },
+                    { icon: @image-url("icons/accounts.svg"), label: "Accounts" },
+                    { icon: @image-url("icons/settings.svg"), label: "Settings" },
+                ]: NavItem {
+                    y: i * 48px;
+                    icon: item.icon;
+                    label: item.label;
+                    active: root.page == i;
+                    collapsed: root.side-collapsed;
+                    clicked => { root.page = i; }
+                    hovered(on, y) => { root.tip(on, item.label, y); }
+                }
+            }
+            Rectangle { vertical-stretch: 1; }
+            VerticalLayout {
+                spacing: 4px;
+                NavItem { icon: @image-url("icons/news.svg"); label: "What's new"; dot: root.whats-new-dot; collapsed: root.side-collapsed; clicked => { root.whats-new-open = true; root.whats-new-dot = false; } hovered(on, y) => { root.tip(on, "What's new", y); } }
+                NavItem { icon: @image-url("icons/community.svg"); label: "Community"; collapsed: root.side-collapsed; clicked => { root.community(); } hovered(on, y) => { root.tip(on, "Community", y); } }
+            }
+            Rectangle { height: 6px; }
+            Rectangle {
+                height: 50px;
+                border-radius: 14px;
+                Rectangle {
+                y: chip-ta.has-hover ? -2px : 0;
+                animate y { duration: 200ms; easing: cubic-bezier(0.2, 0.8, 0.2, 1); }
+                height: parent.height;
+                border-radius: 14px;
+                background: chip-ta.has-hover ? Theme.accent-soft : Theme.glass2;
+                animate background { duration: 200ms; }
+                HorizontalLayout {
+                    padding: 8px;
+                    spacing: 10px;
+                    Head { face: Account.face; hat: Account.hat; }
+                    VerticalLayout {
+                        alignment: center;
+                        opacity: root.side-collapsed ? 0 : 1;
+                        animate opacity { duration: 300ms; }
+                        Text { text: Account.name; font-weight: 700; color: Theme.text; overflow: elide; }
+                        Text { text: Account.status; font-size: 12px; color: Theme.muted; }
+                    }
+                }
+                }
+                chip-ta := TouchArea { mouse-cursor: pointer; clicked => { root.page = 4; } }
+            }
+        }
+    }
+
+    // a menu label as a tooltip while the menu is collapsed (.nav-item::after)
+    Rectangle {
+        x: root.side + 2px + (root.tip-on ? 0 : -6px);
+        animate x { duration: 300ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+        y: root.tip-y - self.height / 2;
+        width: tipt.preferred-width + 22px;
+        height: 30px;
+        opacity: root.tip-on && root.side-collapsed ? 1 : 0;
+        animate opacity { duration: 200ms; }
+        border-radius: 9px;
+        background: Theme.glass-strong;
+        border-width: 1px;
+        border-color: Theme.line;
+        drop-shadow-blur: 24px;
+        drop-shadow-offset-y: 8px;
+        drop-shadow-color: Theme.shadow;
+        tipt := Text { text: root.tip-text; font-size: 12.5px; font-weight: 600; color: Theme.text; }
+    }
+
+    // What's new: a dimmed window over everything (.scrim + .modal)
+    if root.whats-new-open: Rectangle {
+        background: #050510a6;
+        TouchArea { clicked => { root.whats-new-open = false; } }
+        property <float> shown: 0;
+        // set a frame after it appears: a value set while it is created is not animated
+    Timer { interval: 1ms; running: true; triggered => { parent.shown = 1; self.running = false; } }
+        opacity: shown;
+        animate opacity { duration: 200ms; }
+        modal := Rectangle {
+            width: min(540px, parent.width * 0.92);
+            height: min(parent.height * 0.88, body.preferred-height + 48px);
+            y: (parent.height - self.height) / 2 + (1 - parent.shown) * 20px;
+            animate y { duration: 350ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+            border-radius: 22px;
+            background: Theme.glass-strong;
+            border-width: 1px;
+            border-color: Theme.line;
+            drop-shadow-blur: 80px;
+            drop-shadow-offset-y: 30px;
+            drop-shadow-color: #0000008c;
+            clip: true;
+            TouchArea { } // clicks inside don't close it
+            Flickable {
+                x: 24px;
+                y: 24px;
+                width: parent.width - 48px;
+                height: parent.height - 48px;
+                content-height: body.preferred-height;
+                body := VerticalLayout {
+                    HorizontalLayout {
+                        Text { text: "What's new in Vesper"; font-size: 19px; font-weight: 650; color: Theme.text; vertical-alignment: center; horizontal-stretch: 1; }
+                        IconButton { icon: @image-url("icons/close.svg"); clicked => { root.whats-new-open = false; } }
+                    }
+                    Text { text: "You have version " + root.version + ". Click an update to see what changed."; color: Theme.muted; }
+                    Rectangle { height: 14px; }
+                    VerticalLayout {
+                        spacing: 8px;
+                        for e[i] in root.changelog: LogItem { entry: e; open: i < 2; }
+                    }
+                }
+            }
+        }
+    }
+
+    // the progress dock (.dock .progress), bottom right
+    if root.progress-total > 0: Rectangle {
+        property <float> shown: 0;
+        // set a frame after it appears: a value set while it is created is not animated
+    Timer { interval: 1ms; running: true; triggered => { parent.shown = 1; self.running = false; } }
+        animate shown { duration: 350ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+        opacity: min(1, shown);
+        x: root.width - self.width - 18px;
+        y: root.height - self.height - 18px + (1 - shown) * 20px;
+        width: 320px;
+        height: 64px;
+        border-radius: 14px;
+        background: Theme.glass-strong;
+        border-width: 1px;
+        border-color: Theme.accent.with-alpha(0.35);
+        drop-shadow-blur: 30px;
+        drop-shadow-offset-y: 10px;
+        drop-shadow-color: Theme.shadow;
+        VerticalLayout {
+            padding: 12px;
+            spacing: 8px;
+            HorizontalLayout {
+                Text { text: root.progress-label; font-weight: 700; color: Theme.text; overflow: elide; horizontal-stretch: 1; }
+                Text { text: round(root.progress-done) + " / " + round(root.progress-total); font-size: 12px; color: Theme.muted; }
+            }
+            track := Rectangle {
+                height: 6px;
+                border-radius: 3px;
+                background: Theme.track;
+                Rectangle {
+                    x: 0;
+                    // the fraction is animated, not the width, so folding the menu doesn't make it lag
+                    property <float> f: min(1, root.progress-done / max(1, root.progress-total));
+                    animate f { duration: 250ms; }
+                    width: parent.width * f;
+                    border-radius: 3px;
+                    clip: true;
+                    // accent, accent2, accent at twice the bar's width, sliding left forever
+                    Rectangle {
+                        property <length> w: max(1px, track.width);
+                        width: w * 2;
+                        x: -mod(animation-tick() / 1.4s, 1) * w;
+                        background: @linear-gradient(90deg, Theme.accent 0%, Theme.accent2 25%, Theme.accent 50%, Theme.accent2 75%, Theme.accent 100%);
+                    }
+                }
+            }
+        }
+    }
+
+    // the game log, at the bottom right of the menu (#console-root)
+    Rectangle {
+        x: root.side + 14px + 16px;
+        width: root.width - root.side - 14px - 32px;
+        height: 300px;
+        y: root.height - (root.console-open ? self.height : -10px);
+        animate y { duration: 350ms; easing: cubic-bezier(0.2, 0.8, 0.2, 1); }
+        opacity: root.console-open ? 1 : 0;
+        animate opacity { duration: 300ms; }
+        visible: self.opacity > 0;
+        border-top-left-radius: 18px;
+        border-top-right-radius: 18px;
+        background: #080812eb;
+        border-width: 1px;
+        border-color: Theme.line;
+        clip: true;
+        TouchArea { } // clicks on the log don't fall through to the page
+        VerticalLayout {
+            HorizontalLayout {
+                padding-left: 14px;
+                padding-right: 14px;
+                padding-top: 9px;
+                padding-bottom: 9px;
+                spacing: 8px;
+                Text { text: root.console-title; font-weight: 700; color: #d7d9e6; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                Button { label: "Stop game"; danger: true; clicked => { root.console-kill(); } }
+                Button { label: root.console-copy-label; clicked => { root.console-copy(); } }
+                Button { label: "Clear"; clicked => { root.console-clear(); } }
+                IconButton { icon: @image-url("icons/close.svg"); clicked => { root.console-open = false; } }
+            }
+            Rectangle { height: 1px; background: #a096ff1f; }
+            log := ListView {
+                vertical-stretch: 1;
+                for l in root.console-lines: Text {
+                    x: 14px;
+                    width: log.visible-width - 28px;
+                    text: l.text;
+                    font-family: Theme.mono;
+                    font-size: 12px;
+                    color: l.kind == 1 ? #ff8b97 : l.kind == 2 ? #f2c35b : #d7d9e6;
+                    wrap: char-wrap;
+                }
+            }
+        }
+    }
+
+    // a toast, top right (.toast): a coloured left edge, and a tick when something worked
+    Rectangle {
+        property <length> w: min(380px, trow.preferred-width + 35px);
+        x: root.width - 20px - self.w + (root.toast-shown ? 0 : 40px);
+        animate x { duration: 450ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+        y: 52px;
+        opacity: root.toast-shown ? 1 : 0;
+        animate opacity { duration: 350ms; }
+        width: self.w;
+        height: trow.preferred-height + 22px;
+        border-radius: 13px;
+        background: Theme.glass-strong;
+        border-width: 1px;
+        border-color: Theme.line;
+        drop-shadow-blur: 34px;
+        drop-shadow-offset-y: 12px;
+        drop-shadow-color: #00000066;
+        clip: true;
+        Rectangle { x: 0; width: 3px; background: root.toast-kind == 2 ? Theme.danger : root.toast-kind == 1 ? Theme.ok : Theme.accent; }
+        trow := HorizontalLayout {
+            x: 16px;
+            y: 11px;
+            width: parent.width - 32px;
+            height: parent.height - 22px;
+            spacing: 10px;
+            if root.toast-kind == 1: Image { source: @image-url("icons/check.svg"); colorize: Theme.ok; width: 18px; height: 18px; y: 1px; }
+            Text { text: root.toast-text; color: Theme.text; wrap: word-wrap; horizontal-stretch: 1; }
+        }
+    }
+
+    if root.ask-open: Modal {
+        modal-width: 420px;
+        close => { root.ask-answer(false); }
+        Text { text: root.ask-text; color: Theme.text; wrap: word-wrap; }
+        HorizontalLayout {
+            alignment: end;
+            spacing: 8px;
+            padding-top: 6px;
+            Button { label: "Cancel"; small: false; clicked => { root.ask-answer(false); } }
+            Button { label: root.ask-ok; small: false; danger: root.ask-ok == "Delete" || root.ask-ok == "Remove"; primary: root.ask-ok != "Delete" && root.ask-ok != "Remove"; clicked => { root.ask-answer(true); } }
+        }
+    }
+
+    if root.form-open: Modal {
+        modal-width: 520px;
+        close => { root.form-cancel(); }
+        ModalTitle { text: root.form-edit ? "Edit instance" : "New instance"; }
+        Field { label: "Name"; TextField { text <=> root.form-name; placeholder: "My survival world"; } }
+        if root.form-loader != 5: HorizontalLayout {
+            spacing: 10px;
+            Field { label: "Minecraft"; horizontal-stretch: 1; Select { options: root.form-versions; current <=> root.form-version; chosen => { root.form-changed("version"); } } }
+            Field { label: "Show"; width: 150px; Select { options: ["Releases", "Snapshots", "Old versions"]; current <=> root.form-type; chosen => { root.form-changed("type"); } } }
+        }
+        HorizontalLayout {
+            spacing: 10px;
+            Field { label: "Mod loader"; horizontal-stretch: 1; Select { options: ["Vanilla", "Fabric", "Quilt", "Forge", "NeoForge", "Rust"]; current <=> root.form-loader; chosen => { root.form-changed("loader"); } } }
+            if root.form-loader != 5: Field { label: "Loader version"; horizontal-stretch: 1; Select { options: root.form-loader-versions; current <=> root.form-loader-version; } }
+        }
+        if root.form-note != "": Text { text: root.form-note; color: Theme.muted; wrap: word-wrap; }
+        if root.form-loader != 5: VerticalLayout {
+            spacing: 6px;
+            Text { text: "Memory: " + (mod(root.form-ram, 1024) == 0 ? (root.form-ram / 1024) + " GB" : round(root.form-ram / 1024 * 10) / 10 + " GB"); font-size: 13px; font-weight: 600; color: Theme.text; }
+            Slider { minimum: 1024; maximum: 16384; step: 512; value <=> root.form-ram; }
+        }
+        if root.form-loader != 5: Field { label: "Performance"; Select { options: ["Auto (recommended)", "Max FPS", "Low memory", "Off: use only my own settings"]; current <=> root.form-perf; } }
+        if root.form-loader != 5: Field { label: "Extra JVM arguments"; TextField { text <=> root.form-jvm; placeholder: "Added last, so they override the performance settings"; } }
+        HorizontalLayout {
+            alignment: end;
+            spacing: 8px;
+            padding-top: 6px;
+            padding-bottom: 2px;
+            Button { label: "Cancel"; small: false; clicked => { root.form-cancel(); } }
+            Button { label: root.form-edit ? "Save" : "Create"; small: false; primary: true; enabled: root.form-ready; clicked => { root.form-save(); } }
+        }
+    }
+
+    if root.signin-open: Modal {
+        modal-width: 440px;
+        locked: true;
+        ModalTitle { text: "Sign in with Microsoft"; }
+        Text { text: "Open the Microsoft page and enter this code:"; color: Theme.text; }
+        Rectangle {
+            height: 64px;
+            border-radius: 14px;
+            background: Theme.glass2;
+            border-width: 1px;
+            border-color: Theme.line;
+            Text { text: root.signin-code; font-family: Theme.mono; font-size: 30px; font-weight: 700; letter-spacing: 4px; color: Theme.text; }
+        }
+        HorizontalLayout {
+            alignment: center;
+            spacing: 8px;
+            Button { label: "Open microsoft.com/link"; small: false; primary: true; clicked => { root.signin-link(); } }
+            Button { label: root.signin-copied != "" ? root.signin-copied : "Copy code"; small: false; clicked => { root.signin-copy(); } }
+        }
+        Text { text: "Waiting for you to finish. This window updates by itself."; color: Theme.muted; horizontal-alignment: center; }
+        HorizontalLayout { alignment: end; Button { label: "Cancel"; small: false; clicked => { root.signin-cancel(); } } }
+    }
+
+    if root.phone-open: Modal {
+        modal-width: 480px;
+        locked: true;
+        ModalTitle { text: "Send to phone"; }
+        Text { text: root.phone-intro; color: Theme.muted; wrap: word-wrap; }
+        Text { text: root.phone-code; font-family: Theme.mono; font-size: 40px; font-weight: 700; letter-spacing: 7px; color: Theme.text; horizontal-alignment: center; }
+        if root.phone-address != "": Text { text: "Not listed on the phone? Type " + root.phone-address + " there instead."; color: Theme.muted; horizontal-alignment: center; wrap: word-wrap; }
+        Text { text: root.phone-state; color: Theme.text; wrap: word-wrap; }
+        if root.phone-progress >= 0: Rectangle {
+            height: 6px;
+            border-radius: 3px;
+            background: Theme.track;
+            Rectangle { x: 0; width: parent.width * root.phone-progress; border-radius: 3px; background: Theme.btn-grad; }
+        }
+        Text {
+            text: "The phone and this computer must be on the same Wi-Fi. If Windows asks whether Vesper may use the network, allow it, and tick Public networks too if your Wi-Fi is set to Public, or the phone won't find this computer.";
+            font-size: 12.5px;
+            color: Theme.muted;
+            wrap: word-wrap;
+        }
+        HorizontalLayout { alignment: end; Button { label: "Stop sharing"; small: false; clicked => { root.phone-stop(); } } }
+    }
+}

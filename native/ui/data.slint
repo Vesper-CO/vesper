@@ -1,0 +1,56 @@
+// What the pages show, filled in from Rust.
+
+export struct InstanceData {
+    id: string,
+    name: string,
+    loader: string,
+    loader-name: string,
+    mc: string,
+    extra: string,
+    played: string,
+    fav: bool,
+    hud: bool,
+    rust: bool,
+    // "" when not running, "Running" once the game is up, else what Play is doing ("Downloading the game"...)
+    stage: string,
+}
+
+export struct NewsItem { title: string, version: string, image: image }
+
+export struct ModHit {
+    name: string,
+    author: string,
+    summary: string,
+    downloads: string,
+    tags: [string], // the chips after the downloads
+    fresh: bool, // "New" before the downloads (Horizon)
+    update: bool, // installed, with a newer version (Horizon)
+    switch: bool, // built into the Rust client: a switch instead of a button
+    on: bool,
+    icon: image,
+    installed: bool,
+    id: string,
+    busy: bool,
+    note: string, // when set, the button shows it and can't be pressed ("Not supported"...)
+}
+
+// Something installed in an instance (Mod Library > Installed)
+export struct InstalledItem { title: string, sub: string, icon: image, on: bool, can-toggle: bool, removable: bool }
+
+export struct AccountRow { name: string, active: bool, face: image, hat: image }
+
+export struct StorageRow { title: string, sub: string, deletable: bool, header: bool } // header: a heading row ("Rust edition")
+
+export struct LogEntry { version: string, date: string, title: string, items: [string], here: bool }
+
+export struct HudEl {
+    id: string, pre: string, post: string, has-value: bool, shadow: bool, rainbow: bool, special: bool, // pre {v} post: the text template
+    name: string, on: bool, sample: string, x: float, y: float, addon: bool,
+    scale: float, label: color, value: color, bg: color, bg-a: float, border: color, border-a: float, border-w: float, radius: float, pad: float,
+}
+
+// One line of the game log: 0 normal, 1 error (stderr, ERROR, FATAL), 2 warning
+export struct LogLine { text: string, kind: int }
+
+// One letter of Home's title, in its colour along the title's gradient
+export struct TitleRun { t: string, c: color }

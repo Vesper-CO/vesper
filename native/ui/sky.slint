@@ -1,0 +1,121 @@
+// The animated night sky of src/js/background.js, for Slint's software renderer (no GPU).
+//
+// Rust (background.rs) draws the parts that change slowly, 15 times a second: the sky with the moon's glow, and the
+// hills with their trees and lights. Slint draws everything that moves visibly at 60 frames a second on top: the
+// twinkling stars and sparks, the shooting star, the moon (a picture made once, moved here) and the snow.
+
+export struct Star { x: float, y: float, r: float, p: float, s: float, a: float }
+export struct Flake { x: float, y: float, r: float, v: float, p: float, s: float, a: float }
+export struct Spark { x: float, y: float, s: float, p: float }
+
+component Twinkle inherits Path {
+    // a four-point spark, 2 x 2 units
+    commands: "M 1 0 L 1.26 0.74 L 2 1 L 1.26 1.26 L 1 2 L 0.74 1.26 L 0 1 L 0.74 0.74 Z";
+    viewbox-width: 2;
+    viewbox-height: 2;
+    fill: white;
+}
+
+export component Sky inherits Rectangle {
+    in property <[Star]> stars;
+    in property <[Flake]> snow;
+    in property <[Spark]> sparks;
+    in property <bool> xmas: true;
+    in property <image> back;   // sky and glow, window-sized
+    in property <image> hills;  // hills, trees and lights, from hills-y down
+    in property <length> hills-y;
+    in property <image> moon;   // the crescent, 430 x 430 scene units
+    in property <bool> dbg-stars: true;
+    in property <bool> dbg-snow: true;
+    in property <bool> dbg-paths: true;
+    in property <bool> dbg-hills: true;
+
+    in property <float> t; // seconds, set by Rust 60 times a second
+    property <float> sc: max(self.width / 1500px, self.height / 900px);
+    property <length> ox: (self.width - 1500px * sc) / 2;
+    property <length> oy: (self.height - 900px * sc) / 2;
+    property <float> mx: sin(t * 0.18 * 1rad) * 0.25;
+    property <float> my: cos(t * 0.15 * 1rad) * 0.12;
+    property <float> mxp: 1070 - mx * 5;
+    property <float> myp: 330 + sin(t * 0.6 * 1rad) * 5 - my * 3;
+    property <length> u: sc * 1px; // one scene unit
+
+    background: #0b0b17;
+    clip: true;
+
+    Image { x: 0; y: 0; width: root.width; height: root.height; source: back; image-fit: fill; }
+
+    for s in dbg-stars ? stars : []: Rectangle {
+        x: ox + (s.x - mx * 3 - s.r) * u;
+        y: oy + (s.y - my * 2 - s.r) * u;
+        width: s.r * 2 * u;
+        height: self.width;
+        border-radius: self.width / 2;
+        background: white;
+        opacity: s.a * (0.55 + 0.45 * sin((t * s.s + s.p) * 1rad));
+    }
+    for k in dbg-paths ? sparks : []: Twinkle {
+        property <float> size: k.s * (0.85 + 0.15 * sin((t * 1.6 + k.p) * 1rad));
+        x: ox + (k.x - mx * 4 - size) * u;
+        y: oy + (k.y - my * 3 - size) * u;
+        width: size * 2 * u;
+        height: self.width;
+        opacity: 0.55 + 0.45 * sin((t * 1.6 + k.p) * 1rad);
+    }
+
+    // a shooting star every 9.5 s, along a different path each time; drawn in a box around its streak only
+    property <float> cycle: 9.5;
+    property <int> n: floor(t / cycle);
+    property <float> life: t - n * cycle;
+    property <float> r1: abs(sin(n * 12.9898 * 1rad) * 43758.5453) - floor(abs(sin(n * 12.9898 * 1rad) * 43758.5453));
+    property <float> r2: abs(sin(n * 78.233 * 1rad) * 24634.6345) - floor(abs(sin(n * 78.233 * 1rad) * 24634.6345));
+    property <float> svx: 520 + r2 * 240;
+    property <float> svy: 220 + r1 * 120;
+    property <float> sx: 200 + r1 * 900 + svx * life;
+    property <float> sy: 30 + r2 * 190 + svy * life;
+    if dbg-paths && life < 1.1: Path {
+        x: ox + (sx - svx * 0.16 - 3) * u;
+        y: oy + (sy - svy * 0.16 - 3) * u;
+        width: (svx * 0.16 + 6) * u;
+        height: (svy * 0.16 + 6) * u;
+        viewbox-width: svx * 0.16 + 6;
+        viewbox-height: svy * 0.16 + 6;
+        commands: "M " + (svx * 0.16 + 3) + " " + (svy * 0.16 + 3) + " L 3 3";
+        stroke: white;
+        stroke-width: 2.5 * u;
+        stroke-line-cap: round;
+        opacity: max(0, 1 - life / 1.1);
+    }
+
+    Image {
+        x: ox + (mxp - 235) * u;
+        y: oy + (myp - 205) * u;
+        width: 430 * u;
+        height: 430 * u;
+        source: moon;
+    }
+
+    if dbg-hills: Image {
+        x: 0;
+        y: hills-y;
+        width: root.width;
+        height: root.height - hills-y;
+        source: hills;
+        image-fit: fill;
+    }
+
+    // falling snow in front of everything
+    if xmas && dbg-snow: Rectangle {
+        for f in snow: Rectangle {
+            property <float> fy: mod(f.y + f.v * t + 10, 920) - 10;
+            property <float> fx: mod(f.x + 7 * t - 14 / f.s * cos((t * f.s + f.p) * 1rad) + 10 + 15200, 1520) - 10;
+            x: ox + (fx - mx * (2 + f.r * 2) - f.r) * u;
+            y: oy + (fy - my * f.r - f.r) * u;
+            width: f.r * 2 * u;
+            height: self.width;
+            border-radius: self.width / 2;
+            background: white;
+            opacity: f.a * (0.8 + 0.2 * sin((t * 2 + f.p) * 1rad));
+        }
+    }
+}

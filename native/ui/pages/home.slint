@@ -1,0 +1,305 @@
+// Home (src/js/views/home.js): a greeting, the instance picker with the big Play button, recent instances and
+// Minecraft news.
+import { Theme, Account } from "../theme.slint";
+import { Glass, Card, Chip, Icon } from "../widgets.slint";
+import { Page, Grid } from "../page.slint";
+import { InstanceData, NewsItem, TitleRun } from "../data.slint";
+
+component BigPlay inherits Rectangle {
+    in property <string> stage;
+    callback clicked();
+    height: 58px;
+    border-radius: 16px;
+    // the slow pulse of .play: the glow swells and a soft ring appears every 2.8 s
+    property <float> pulse: (1 - cos(animation-tick() / 2.8s * 360deg)) / 2;
+    Rectangle {
+        y: ta.has-hover ? -1px : 0;
+        animate y { duration: 350ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+        width: parent.width;
+        height: parent.height;
+        border-radius: 16px;
+        background: Theme.btn-grad;
+        drop-shadow-blur: 20px + pulse * 14px;
+        drop-shadow-offset-y: 6px + pulse * 2px;
+        drop-shadow-color: Theme.btn-glow.with-alpha(0.4 + pulse * 0.35);
+        Rectangle {
+            x: -6px * pulse; y: -6px * pulse;
+            width: parent.width + 12px * pulse; height: parent.height + 12px * pulse;
+            border-radius: 16px + 6px * pulse;
+            border-width: 6px * pulse;
+            border-color: Theme.btn.with-alpha(0.14);
+        }
+        Rectangle {
+            border-radius: 16px;
+            clip: true;
+            Rectangle {
+                width: parent.width;
+                x: (ta.has-hover ? 1.2 : -1.2) * parent.width;
+                // across in 0.7 s on hover, straight back when the mouse leaves
+                animate x { duration: ta.has-hover ? 700ms : 0ms; easing: cubic-bezier(0.2, 0.8, 0.2, 1); }
+                background: @linear-gradient(105deg, #ffffff00 35%, #ffffff73 50%, #ffffff00 65%);
+            }
+        }
+        HorizontalLayout {
+            alignment: center;
+            spacing: 12px;
+            Icon {
+                source: @image-url("../icons/play.svg");
+                tint: Theme.accent-ink;
+                width: ta.has-hover ? 22px : 19px;
+                height: self.width;
+                y: (parent.height - self.height) / 2;
+                animate width { duration: 300ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+            }
+            Text { text: root.stage == "" ? "Play" : root.stage == "Running" ? "Running" : "Starting"; font-size: 21px; font-weight: 750; color: Theme.accent-ink; vertical-alignment: center; }
+        }
+    }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+export component HomePage inherits Page {
+    in property <[InstanceData]> instances;
+    in property <[NewsItem]> news;
+    in property <bool> news-loading: true;
+    in property <string> greeting: "Good evening";
+    in property <[TitleRun]> title-runs;
+    in-out property <int> current: 0;
+    callback play(int);
+    callback open-news();
+
+    column-height: col.preferred-height;
+    col := VerticalLayout {
+        // .hero
+        Rectangle { height: 14px; }
+        hero := Card {
+            height: 164px;
+            radius: 24px;
+            pad: 34px;
+            lift: false;
+            rest-shadow: 60px;
+            rest-offset: 20px;
+            // the drifting glow in the top right corner (.hero::after)
+            Rectangle {
+                property <float> d: (1 - cos(animation-tick() / 18s * 360deg)) / 2;
+                x: parent.width - 420px + 76px - 60px * d;
+                y: -0.4 * 420px - 34px + 40px * d;
+                width: 420px * (1 + 0.15 * d);
+                height: self.width;
+                background: Theme.xmas ? @radial-gradient(circle, #d6303a66 0%, #d6303a00 46%) : @radial-gradient(circle, #8f7cff59 0%, #8f7cff00 46%);
+            }
+            HorizontalLayout {
+                spacing: 24px;
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 6px;
+                    // the title's gradient, a letter at a time (.hero h1)
+                    HorizontalLayout {
+                        alignment: start;
+                        for r in root.title-runs: Text { text: r.t; font-size: 34px; font-weight: 750; letter-spacing: -0.4px; color: r.c; }
+                    }
+                    Text {
+                        text: Account.name == "Sign in" ? "Sign in with Microsoft to start playing." : "Pick an instance and jump in.";
+                        color: Theme.muted;
+                    }
+                }
+                VerticalLayout {
+                    width: 270px;
+                    spacing: 10px;
+                    alignment: center;
+                    // the instance picker (.picker)
+                    Rectangle {
+                        height: 40px;
+                        border-radius: 12px;
+                        background: pta.has-hover ? Theme.glass2 : Theme.glass;
+                        border-width: 1px;
+                        border-color: pta.has-hover ? Theme.accent.with-alpha(0.5) : Theme.line;
+                        animate background, border-color { duration: 250ms; }
+                        HorizontalLayout {
+                            padding-left: 14px;
+                            padding-right: 12px;
+                            spacing: 8px;
+                            Text {
+                                text: root.instances[root.current].name;
+                                font-weight: 650;
+                                color: Theme.text;
+                                vertical-alignment: center;
+                                overflow: elide;
+                                horizontal-stretch: 1;
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                Chip { label: root.instances[root.current].loader-name + " " + root.instances[root.current].mc; accent: true; }
+                            }
+                            Icon { source: @image-url("../icons/caret.svg"); width: 14px; height: 14px; y: 13px; }
+                        }
+                        pta := TouchArea { mouse-cursor: pointer; clicked => { menu.show(); } }
+                        menu := PopupWindow {
+                            x: 0;
+                            y: 46px;
+                            width: parent.width;
+                            Rectangle {
+                                border-radius: 16px;
+                                background: #1a1736;
+                                border-width: 1px;
+                                border-color: Theme.line;
+                                drop-shadow-blur: 60px;
+                                drop-shadow-offset-y: 24px;
+                                drop-shadow-color: #00000080;
+                                VerticalLayout {
+                                    padding: 6px;
+                                    spacing: 2px;
+                                    for inst[i] in root.instances: Rectangle {
+                                        height: 46px;
+                                        border-radius: 11px;
+                                        background: ita.has-hover ? Theme.accent-soft : transparent;
+                                        HorizontalLayout {
+                                            padding-left: 12px;
+                                            padding-right: 12px;
+                                            VerticalLayout {
+                                                alignment: center;
+                                                horizontal-stretch: 1;
+                                                Text { text: inst.name; font-weight: 700; color: i == root.current ? Theme.accent : Theme.text; }
+                                                Text { text: inst.loader-name + " " + inst.mc; font-size: 12px; color: Theme.muted; }
+                                            }
+                                            if inst.fav: Text { text: "♥"; color: #ff6b8b; font-size: 12px; vertical-alignment: center; }
+                                        }
+                                        ita := TouchArea { mouse-cursor: pointer; clicked => { root.current = i; } }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    BigPlay { stage: root.instances[root.current].stage; clicked => { root.play(root.current); } }
+                    // what Play is doing (#stage)
+                    Text {
+                        height: 18px;
+                        property <string> st: root.instances[root.current].stage;
+                        text: st == "Running" ? "" : st;
+                        font-size: 12.5px;
+                        color: Theme.muted;
+                        horizontal-alignment: center;
+                        overflow: elide;
+                    }
+                }
+            }
+        }
+
+        // recent instances
+        Rectangle { height: 30px; }
+        Text { text: "Recent instances"; font-size: 16px; font-weight: 650; color: Theme.text; }
+        Rectangle { height: 12px; }
+        Rectangle {
+            property <int> n: min(4, root.instances.length);
+            property <int> cols: Grid.cols(self.width, 270px);
+            property <length> tw: Grid.tile(self.width, 270px);
+            height: ceil(n / cols) * (96px + 16px) - 16px;
+            for inst[i] in root.instances: Card {
+                visible: i < 4;
+                x: mod(i, parent.cols) * (parent.tw + 16px);
+                y: floor(i / parent.cols) * (96px + 16px);
+                width: parent.tw;
+                height: 96px;
+                order: i;
+                VerticalLayout {
+                    spacing: 10px;
+                    alignment: start;
+                    Text { text: inst.name; font-size: 15px; font-weight: 650; color: Theme.text; overflow: elide; }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        alignment: start;
+                        Chip { label: inst.loader-name; accent: true; }
+                        Chip { label: inst.mc; }
+                        if !inst.rust: Chip { label: inst.extra; }
+                    }
+                }
+                TouchArea { mouse-cursor: pointer; clicked => { root.current = i; root.content-y = 0; } }
+            }
+        }
+
+        // Minecraft news (.news: minmax(240px, 1fr), 16:9 pictures)
+        Rectangle { height: 30px; }
+        Text { text: "Minecraft news"; font-size: 16px; font-weight: 650; color: Theme.text; }
+        Rectangle { height: 12px; }
+        newsbox := Rectangle {
+            property <int> cols: Grid.cols(self.width, 240px);
+            property <length> tw: Grid.tile(self.width, 240px);
+            property <length> th: tw * 9 / 16 + 84px;
+            property <int> n: root.news-loading ? 3 : root.news.length;
+            height: n == 0 ? 24px : ceil(n / cols) * (th + 16px) - 16px;
+            if root.news-loading: Rectangle {
+                for i in 3: Card {
+                    x: mod(i, newsbox.cols) * (newsbox.tw + 16px);
+                    y: floor(i / newsbox.cols) * (newsbox.th + 16px);
+                    width: newsbox.tw;
+                    height: newsbox.th;
+                    lift: false;
+                    pad: 0;
+                    order: i;
+                    // the shimmer sweeping across a skeleton (.skel::after)
+                    Rectangle {
+                        property <float> s: mod(animation-tick() / 1.3s, 1);
+                        x: (s * 2 - 1) * parent.width;
+                        width: parent.width;
+                        background: @linear-gradient(100deg, transparent 30%, Theme.accent.with-alpha(0.18) 50%, transparent 70%);
+                    }
+                }
+            }
+            if !root.news-loading && root.news.length == 0: Text { text: "News could not be loaded. Check your connection."; color: Theme.muted; }
+            for item[i] in root.news: Card {
+                x: mod(i, parent.cols) * (parent.tw + 16px);
+                y: floor(i / parent.cols) * (parent.th + 16px);
+                width: parent.tw;
+                height: parent.th;
+                pad: 0;
+                order: i;
+                Rectangle {
+                    y: 0;
+                    height: parent.width * 9 / 16;
+                    clip: true;
+                    background: Theme.glass2;
+                    Image {
+                        source: item.image;
+                        image-fit: cover;
+                        // only the hover zoom is animated, so the picture follows the card's size right away
+                        // (the menu folding resizes the cards)
+                        property <float> zoom: nta.has-hover ? 1.06 : 1;
+                        animate zoom { duration: 500ms; easing: cubic-bezier(0.2, 0.8, 0.2, 1); }
+                        width: parent.width * zoom;
+                        height: parent.height * zoom;
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                    }
+                }
+                VerticalLayout {
+                    y: parent.width * 9 / 16;
+                    height: parent.height - parent.width * 9 / 16;
+                    padding-left: 14px;
+                    padding-right: 14px;
+                    padding-top: 11px;
+                    padding-bottom: 14px;
+                    spacing: 2px;
+                    Text { text: item.title; font-weight: 650; color: Theme.text; overflow: elide; }
+                    Text { text: "Java Edition " + item.version; font-size: 12px; color: Theme.muted; }
+                    HorizontalLayout {
+                        alignment: start;
+                        spacing: 5px;
+                        padding-top: 4px;
+                        Text { text: "Read more"; font-size: 12.5px; font-weight: 600; color: Theme.accent; }
+                        Rectangle {
+                            width: 16px;
+                            Icon {
+                                source: @image-url("../icons/arrow.svg");
+                                tint: Theme.accent;
+                                width: 14px;
+                                height: 14px;
+                                x: nta.has-hover ? 2px : 0;
+                                animate x { duration: 350ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+                            }
+                        }
+                    }
+                }
+                nta := TouchArea { mouse-cursor: pointer; clicked => { root.open-news(); } }
+            }
+        }
+    }
+}

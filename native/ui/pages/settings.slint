@@ -1,0 +1,199 @@
+// Settings (src/js/views/settings.js): appearance, game defaults, phone, Discord, storage and updates.
+import { Theme } from "../theme.slint";
+import { Card, Button, Switch, Slider, TextField, Field, SettingRow, PageHead, Icon } from "../widgets.slint";
+import { Page } from "../page.slint";
+import { StorageRow } from "../data.slint";
+
+// a button with an icon before its label (the Dark and Light buttons)
+component IconLabelButton inherits Rectangle {
+    in property <image> icon;
+    in property <string> label;
+    in property <bool> primary;
+    callback clicked();
+    height: 38px;
+    width: row.preferred-width + 32px;
+    border-radius: 11px;
+    Rectangle {
+        y: ta.has-hover ? -1px : 0;
+        animate y { duration: 350ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+        width: parent.width;
+        height: parent.height;
+        border-radius: 11px;
+        background: root.primary ? Theme.btn-grad : ta.has-hover ? Theme.accent-soft : Theme.glass2;
+        border-width: root.primary ? 0 : 1px;
+        border-color: Theme.line;
+        drop-shadow-blur: Theme.dbg-shadow && root.primary ? 20px : 0;
+        drop-shadow-offset-y: 6px;
+        drop-shadow-color: root.primary ? Theme.btn-glow : transparent;
+        row := HorizontalLayout {
+            alignment: center;
+            spacing: 8px;
+            Icon { source: root.icon; tint: root.primary ? Theme.accent-ink : Theme.text; y: 11px; }
+            Text { text: root.label; font-weight: root.primary ? 700 : 400; color: root.primary ? Theme.accent-ink : Theme.text; vertical-alignment: center; }
+        }
+    }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+// a card whose height follows what's in it
+component Section inherits Card {
+    in property <length> body: 0;
+    height: body + 36px;
+    lift: false;
+}
+
+export component SettingsPage inherits Page {
+    in-out property <bool> dark: true;
+    in-out property <bool> christmas: true;
+    in-out property <float> ram: 4096;
+    in-out property <string> java-path;
+    in-out property <bool> presence: true;
+    in property <bool> presence-available: true;
+    in-out property <bool> auto-update: true;
+    in property <[StorageRow]> storage;
+    callback save();
+    callback send-to-phone();
+    callback check-updates();
+    callback open-data();
+    callback delete-storage(int);
+
+    pure function gb(mb: float) -> string {
+        return mod(mb, 1024) == 0 ? (mb / 1024) + " GB" : round(mb / 1024 * 10) / 10 + " GB";
+    }
+
+    column-height: col.preferred-height;
+    col := VerticalLayout {
+        width: min(720px, root.content-w);
+        x: (root.content-w - self.width) / 2; // .page is centred
+        Rectangle { height: 14px; }
+        PageHead { title: "Settings"; }
+        Rectangle { height: 18px; }
+
+        Section {
+            body: ap.preferred-height;
+            ap := VerticalLayout {
+                spacing: 10px;
+                Text { text: "Appearance"; font-size: 15px; font-weight: 650; color: Theme.text; }
+                HorizontalLayout {
+                    spacing: 10px;
+                    alignment: start;
+                    IconLabelButton { icon: @image-url("../icons/moon.svg"); label: "Dark"; primary: root.dark; clicked => { root.dark = true; root.save(); } }
+                    IconLabelButton { icon: @image-url("../icons/sun.svg"); label: "Light"; primary: !root.dark; clicked => { root.dark = false; root.save(); } }
+                }
+                Text { text: "Dark is a starry night with a moon. Light is a sunny day."; color: Theme.muted; }
+                SettingRow {
+                    title: "Christmas theme";
+                    sub: "Snow, Christmas trees, red and green. Works with dark and light.";
+                    Switch { on <=> root.christmas; toggled => { root.save(); } }
+                }
+            }
+        }
+
+        Rectangle { height: 30px; }
+        Text { text: "Game"; font-size: 16px; font-weight: 650; color: Theme.text; }
+        Rectangle { height: 12px; }
+        Section {
+            body: gm.preferred-height;
+            gm := VerticalLayout {
+                spacing: 14px;
+                VerticalLayout {
+                    spacing: 6px;
+                    HorizontalLayout {
+                        alignment: start;
+                        spacing: 4px;
+                        Text { text: "Default memory for new instances:"; font-size: 13px; font-weight: 600; color: Theme.text; }
+                        Text { text: root.gb(root.ram); font-size: 13px; font-weight: 800; color: Theme.text; }
+                    }
+                    Slider { minimum: 1024; maximum: 16384; step: 512; value <=> root.ram; changed => { root.save(); } }
+                }
+                Field {
+                    label: "Custom Java (optional)";
+                    TextField { text <=> root.java-path; placeholder: "Leave empty to use the Java that Mojang provides"; edited => { root.save(); } }
+                }
+            }
+        }
+
+        Rectangle { height: 30px; }
+        Text { text: "Phone"; font-size: 16px; font-weight: 650; color: Theme.text; }
+        Rectangle { height: 12px; }
+        Section {
+            body: ph.preferred-height;
+            // the text is too long to share a row with the button, so the button wraps under it (as .row does)
+            ph := VerticalLayout {
+                spacing: 10px;
+                VerticalLayout {
+                    Text { text: "Play Java Edition on your phone"; color: Theme.text; }
+                    Text { text: "Sends this computer's Rust resources to Vesper for iOS and Android over your Wi-Fi. They are made from your own Minecraft, so nothing leaves your network."; font-size: 12px; color: Theme.muted; wrap: word-wrap; }
+                }
+                HorizontalLayout { alignment: start; Button { label: "Send to phone"; primary: true; small: false; clicked => { root.send-to-phone(); } } }
+            }
+        }
+
+        Rectangle { height: 30px; }
+        Text { text: "Discord"; font-size: 16px; font-weight: 650; color: Theme.text; }
+        Rectangle { height: 12px; }
+        Section {
+            body: dc.preferred-height;
+            dc := VerticalLayout {
+                spacing: 8px;
+                if root.presence-available: SettingRow { title: "Show what I am playing on Discord"; Switch { on <=> root.presence; toggled => { root.save(); } } }
+                Text {
+                    text: root.presence-available
+                        ? "Shows the instance name and Minecraft version, and in Vesper's Rust client whether you are in singleplayer or multiplayer. Never server addresses or accounts."
+                        : "Discord Rich Presence is not set up in this build of Vesper: it was made without a Discord application ID. Add the DISCORD_APP_ID variable to the repository and release again.";
+                    color: Theme.muted;
+                    wrap: word-wrap;
+                }
+            }
+        }
+
+        Rectangle { height: 30px; }
+        Text { text: "Storage"; font-size: 16px; font-weight: 650; color: Theme.text; }
+        Rectangle { height: 12px; }
+        Section {
+            body: st.preferred-height;
+            st := VerticalLayout {
+                spacing: 10px;
+                Text { text: "Game versions"; font-size: 15px; font-weight: 650; color: Theme.text; }
+                Text {
+                    text: "Versions Vesper downloaded for your instances. One no instance uses can be deleted; Play downloads it again if it's needed. To delete an instance, open it in Instances.";
+                    color: Theme.muted;
+                    wrap: word-wrap;
+                }
+                for s[i] in root.storage: VerticalLayout {
+                    if s.header: Text { text: s.title; font-size: 15px; font-weight: 650; color: Theme.text; }
+                    if !s.header && s.title == "": Text { text: s.sub; color: Theme.muted; }
+                    if !s.header && s.title != "": SettingRow {
+                        title: s.title;
+                        weight: 600;
+                        sub: s.sub;
+                        if s.deletable: Button { label: "Delete"; small: false; clicked => { root.delete-storage(i); } }
+                    }
+                }
+            }
+        }
+
+        Rectangle { height: 30px; }
+        Text { text: "Updates"; font-size: 16px; font-weight: 650; color: Theme.text; }
+        Rectangle { height: 12px; }
+        Section {
+            body: up.preferred-height;
+            up := VerticalLayout {
+                spacing: 10px;
+                SettingRow { title: "Check for updates when Vesper starts"; Switch { on <=> root.auto-update; toggled => { root.save(); } } }
+                HorizontalLayout {
+                    spacing: 10px;
+                    alignment: start;
+                    Button { label: "Check for updates"; small: false; clicked => { root.check-updates(); } }
+                    Button { label: "Open data folder"; small: false; clicked => { root.open-data(); } }
+                }
+            }
+        }
+        Rectangle { height: 22px; }
+        Text {
+            text: "Vesper is an unofficial launcher. It is not approved by or associated with Mojang or Microsoft. Minecraft game files are downloaded from Mojang's servers on your computer and are never redistributed by Vesper.";
+            color: Theme.muted;
+            wrap: word-wrap;
+        }
+    }
+}
