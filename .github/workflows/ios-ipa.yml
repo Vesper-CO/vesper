@@ -181,6 +181,8 @@ jobs:
           test -x "$APP/Vesper"
           test -d "$APP/Frameworks/UnzipKit.framework"
           nm "$APP/Vesper" | grep -q vesper_horizon_main && echo "Horizon: linked"
+          test -s "$APP/horizon-wasm-std.wasm" || { echo "no horizon-wasm-std.wasm in the app"; exit 1; }
+          echo "Wasm mods: horizon-wasm-std.wasm $(du -h "$APP/horizon-wasm-std.wasm" | cut -f1)"
           # Build on this iPhone: the Zero VM, its classes and Vesper's part, the preparer and its folder
           nm "$APP/Vesper" | grep -q ' T _JNI_CreateJavaVM' && nm "$APP/Vesper" | grep -q vesper_prepare && echo "Java: linked"
           unzip -l "$APP/java.zip" > "$RUNNER_TEMP/java-zip.txt"

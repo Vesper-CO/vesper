@@ -88,6 +88,9 @@ payload: native assets
 	# The native mods compiled into the game (horizon/native_mods.py): their packages, beside the executable.
 	rm -rf $(APP)/horizon-native-mods
 	if [ -d $(SOURCEDIR)/build/horizon/native-mods ]; then cp -R $(SOURCEDIR)/build/horizon/native-mods $(APP)/horizon-native-mods; fi
+	# The wasm standard library member wasm mods link against (horizon/build.sh), beside the executable.
+	rm -f $(APP)/horizon-wasm-std.wasm
+	if [ -f $(SOURCEDIR)/build/horizon/horizon-wasm-std.wasm ]; then cp $(SOURCEDIR)/build/horizon/horizon-wasm-std.wasm $(APP)/; fi
 	# Build on this iPhone: Java's classes and data (java.home, lib/), Vesper's part and the preparer's folder, zipped:
 	# a class file starts with CAFEBABE like a universal Mach-O, and sideloading tools fail signing loose ones. The app
 	# unpacks java.zip into Library/Java/files, again when java.zip.id changes (VesperJava.m).

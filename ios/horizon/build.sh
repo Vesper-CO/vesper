@@ -45,5 +45,12 @@ python3 "$HERE/native_mods.py" "$SRC" "$OUT/native-mods"
 cargo rustc -p vesper-horizon --lib --crate-type staticlib --profile "$PROFILE" --target "$TARGET" \
   -- --print native-static-libs 2>&1 | tee "$OUT/cargo.log"
 cp "target/$TARGET/$PROFILE/libvesper_horizon.a" "$OUT/"
+# The wasm standard library member every wasm mod links against: the game looks for it beside its
+# executable and refuses wasm mods without it. Built for wasm32 by Horizon's own mod tool (it installs its
+# pinned Rust); the same file on every host (Horizon's wasm-std-hosts check). VESPER_WASM_STD=none skips it.
+if [ "${VESPER_WASM_STD:-}" != none ]; then
+  cargo run --locked --release -p cargo-horizon-mod -- wasm-std "$OUT/horizon-wasm-std.wasm"
+  echo "Wasm std member: $(du -h "$OUT/horizon-wasm-std.wasm" | cut -f1)"
+fi
 sed -n 's/.*native-static-libs: //p' "$OUT/cargo.log" | tail -1 > "$OUT/link-flags.txt"
 echo "Horizon library: $(du -h "$OUT/libvesper_horizon.a" | cut -f1); link flags: $(cat "$OUT/link-flags.txt")"

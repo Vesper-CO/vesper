@@ -98,6 +98,24 @@ edit('crates/horizon-client-input/src/clipboard.rs', lambda s: s if 'target_os =
      .replace('#[cfg(not(target_os = "android"))]', '#[cfg(not(any(target_os = "android", target_os = "ios")))]')))
 
 
+# Wasm mods: iOS gives an app no memory it may write code into and run (no JIT), so mods run in
+# wasmtime's interpreter (Pulley) there, and in a small memory reservation (an iPhone app has a few GB
+# of address space, not wasmtime's 4 GiB per memory). The game's wasm standard library member
+# (horizon-wasm-std.wasm, beside the executable) is built by build.sh.
+edit('crates/horizon-mod-wasm/src/runtime.rs', lambda s: rep(s, """    config.epoch_interruption(ENGINE_CONFIG.1);
+    config.max_wasm_stack(horizon_guest_stack::GUEST_STACK_BYTES);
+""", """    config.epoch_interruption(ENGINE_CONFIG.1);
+    // Vesper: no JIT on iOS: the interpreter, in a small reservation that grows by moving.
+    #[cfg(target_os = "ios")]
+    {
+        config.target("pulley64").expect("wasmtime has Pulley");
+        config.memory_reservation(0);
+        config.memory_guard_size(0);
+        config.memory_reservation_for_growth(1 << 20);
+    }
+    config.max_wasm_stack(horizon_guest_stack::GUEST_STACK_BYTES);
+"""))
+
 # horizon-dualsense: the Xbox/DualShock HID helpers use hidapi, which iOS lacks
 # (newer Horizon already keeps them off iOS).
 def xbox(s):
