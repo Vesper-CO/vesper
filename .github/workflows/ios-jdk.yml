@@ -18,6 +18,10 @@ on:
         description: 'Run Build on this iPhone in the iOS Simulator (needs the runtime)'
         type: boolean
         default: true
+      variants:
+        description: 'Simulator runs (name:VAR=value,... space-separated); empty: the usual three'
+        type: string
+        default: ''
 
 jobs:
   runtime:
@@ -123,5 +127,5 @@ jobs:
       - name: Build on this iPhone (simulator)
         env:
           # Without the shared bootstrap twice (what differs between two runs anyway), then the app as it ships
-          SIM_VARIANTS: 'unshared:VESPER_JAVA_SHARE=0 again:VESPER_JAVA_SHARE=0 app:'
+          SIM_VARIANTS: ${{ inputs.variants || 'unshared:VESPER_JAVA_SHARE=0 again:VESPER_JAVA_SHARE=0 app:' }}
         run: bash ios/jdk/simtest/run.sh "$RUNNER_TEMP/hz" "$RUNNER_TEMP/jdk-sim" "$PWD/ios/build/horizon/prepare-root" "$RUNNER_TEMP/server.jar" "$RUNNER_TEMP/mc"

@@ -9,6 +9,7 @@
 #include <os/proc.h>
 #include <mach/mach.h>
 #include <sys/mman.h>
+#include <setjmp.h>
 #include "VesperJava.h"
 
 static JavaVM *vm;
@@ -60,7 +61,7 @@ static jint VMPrint(FILE *stream, const char *format, va_list args) {
             while ((end = [printed rangeOfString:@"\n"]).location != NSNotFound) {
                 NSString *line = [printed substringToIndex:end.location];
                 [printed deleteCharactersInRange:NSMakeRange(0, end.location + 1)];
-                if (line.length) Say([@"Java: " stringByAppendingString:line]);
+                if (line.length) { lastPrinted = line; Say([@"Java: " stringByAppendingString:line]); }
             }
         }
         free(text);
@@ -69,9 +70,16 @@ static jint VMPrint(FILE *stream, const char *format, va_list args) {
     return n;
 }
 
+// While Java starts, its exit (it can't reserve its heap, say) comes back here instead of ending the app: the VM then
+// stays half made, so Java is out until Vesper starts again, but the build says why instead of the app vanishing.
+static jmp_buf startJump;
+static volatile BOOL starting;
+static NSString *lastPrinted;
+
 static void VMExit(jint code) {
     if (vmLog) { fprintf(vmLog, "The JVM exited (%d)\n", code); fflush(vmLog); }
     Say([NSString stringWithFormat:@"Java exited (%d)", code]);
+    if (starting) longjmp(startJump, 1);
 }
 
 static void VMAbort(void) {
@@ -213,7 +221,17 @@ static BOOL Start(void) {
     NSDate *began = NSDate.date;
     Say([NSString stringWithFormat:@"Starting Java: heap %lld MB; %@; biggest free address range %lld MB",
          HeapMegabytes(), VesperMemoryLine(), VesperLargestReservable()]);
+    if (setjmp(startJump)) {
+        starting = NO;
+        vm = NULL;
+        startError = [NSString stringWithFormat:@"Java couldn't start (%@). Close Vesper fully and try again.",
+                      lastPrinted ?: @"see Library/Java/jvm.log"];
+        NSLog(@"Vesper: %@", startError);
+        return NO;
+    }
+    starting = YES;
     jint result = JNI_CreateJavaVM(&vm, (void **)&env, &args);
+    starting = NO;
     if (result != JNI_OK) {
         vm = NULL;
         startError = [NSString stringWithFormat:@"Java didn't start (%d); see Library/Java/jvm.log", result];
