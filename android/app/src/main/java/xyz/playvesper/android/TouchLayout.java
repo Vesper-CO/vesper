@@ -49,7 +49,7 @@ final class TouchLayout {
         }
     }
 
-    static final float ACTION = 64, SMALL = 32, KEY = 48, STICK = 124;
+    static final float ACTION = 64, SMALL = 32, KEY = 48, STICK = 124, SLOT = 56;
     /** A custom button's label, at most (as on iOS). */
     static final int LABEL = 6;
     static final Map<String, Kind> KINDS = new LinkedHashMap<>();
@@ -74,6 +74,8 @@ final class TouchLayout {
         kind("playerlist", "Player list", "players", SMALL, GameInput.K_TAB, -1, false, false, false);
         kind("hotbar", "Hotbar", "hotbar", 0, -1, -1, false, false, true);
         kind("key", "Custom key", "key", KEY, -1, -1, true, false, false);
+        // Selects a hotbar slot ("slot" in the file is 0 to 8; Item.slot is 1 to 9), drawn as that slot.
+        kind("slot", "Hotbar slot", "slot", SLOT, -1, -1, false, false, false);
     }
 
     static Kind kind(String id) {
@@ -231,6 +233,7 @@ final class TouchLayout {
         String id, kind, key = "", label = "";
         float x, y, size = 1, opacity = 1;
         boolean toggle;
+        int slot = 1; // "slot" kind: the hotbar slot, 1 to 9 (0 to 8 in the file)
 
         Item copy() {
             Item i = new Item();
@@ -243,6 +246,7 @@ final class TouchLayout {
             i.size = size;
             i.opacity = opacity;
             i.toggle = toggle;
+            i.slot = slot;
             return i;
         }
     }
@@ -255,7 +259,16 @@ final class TouchLayout {
     static List<Item> read(File f) {
         if (!f.isFile()) return null;
         try {
-            JSONObject o = new JSONObject(new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8));
+            return parse(new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8));
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** A layout's controls from its JSON; null when it isn't one. Kinds from a newer Vesper are left out. */
+    static List<Item> parse(String json) {
+        try {
+            JSONObject o = new JSONObject(json);
             JSONArray a = o.getJSONArray("controls");
             List<Item> out = new ArrayList<>();
             for (int i = 0; i < a.length(); i++) {
@@ -274,6 +287,7 @@ final class TouchLayout {
                 it.label = j.optString("label", "");
                 if (it.label.length() > LABEL) it.label = it.label.substring(0, LABEL);
                 if ("key".equals(it.kind) && Keys.index(it.key) < 0) continue;
+                it.slot = 1 + Math.max(0, Math.min(8, j.optInt("slot", 0)));
                 out.add(it);
             }
             return out;
@@ -293,18 +307,88 @@ final class TouchLayout {
     }
 
     static void write(File f, List<Item> items, boolean screenGestures) throws Exception {
+        String text = json(items, screenGestures);
+        File part = new File(f.getPath() + ".part");
+        Files.write(part.toPath(), text.getBytes(StandardCharsets.UTF_8));
+        if (!part.renameTo(f)) throw new Exception("Couldn't save the controls.");
+    }
+
+    /** The layout file's JSON (the same on iOS). */
+    static String json(List<Item> items, boolean screenGestures) throws Exception {
         JSONArray a = new JSONArray();
         for (Item it : items) {
             JSONObject j = new JSONObject().put("id", it.id).put("kind", it.kind)
                     .put("x", round(it.x)).put("y", round(it.y)).put("size", round(it.size)).put("opacity", round(it.opacity))
                     .put("toggle", it.toggle);
             if ("key".equals(it.kind)) j.put("key", it.key).put("label", it.label);
+            if ("slot".equals(it.kind)) j.put("slot", it.slot - 1);
             a.put(j);
         }
-        String text = new JSONObject().put("version", 1).put("screenGestures", screenGestures).put("controls", a).toString(1);
-        File part = new File(f.getPath() + ".part");
-        Files.write(part.toPath(), text.getBytes(StandardCharsets.UTF_8));
-        if (!part.renameTo(f)) throw new Exception("Couldn't save the controls.");
+        return new JSONObject().put("version", 1).put("screenGestures", screenGestures).put("controls", a).toString(1);
+    }
+
+    // ---------- sharing: a layout as a short text code ----------
+
+    static final String CODE_PREFIX = "VCL1:";
+
+    /** "VCL1:" and the layout's JSON, zlib-deflated, in URL-safe base64 without padding (the same on iOS). */
+    static String code(List<Item> items, boolean screenGestures) throws Exception {
+        byte[] raw = new JSONObject(json(items, screenGestures)).toString().getBytes(StandardCharsets.UTF_8);
+        java.util.zip.Deflater d = new java.util.zip.Deflater(java.util.zip.Deflater.BEST_COMPRESSION);
+        d.setInput(raw);
+        d.finish();
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        byte[] buf = new byte[4096];
+        while (!d.finished()) out.write(buf, 0, d.deflate(buf));
+        d.end();
+        return CODE_PREFIX + android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.URL_SAFE | android.util.Base64.NO_WRAP | android.util.Base64.NO_PADDING);
+    }
+
+    /** A layout's JSON from a code or from the JSON itself (pasted, or a shared file); null when it's neither. */
+    static String fromShared(String text) {
+        if (text == null) return null;
+        String s = text.trim();
+        int at = s.indexOf(CODE_PREFIX);
+        if (at >= 0 && !s.startsWith("{")) {
+            // base64url, also taking + and /; skip =, spaces and newlines; stop at anything else
+            StringBuilder body = new StringBuilder();
+            for (int i = at + CODE_PREFIX.length(); i < s.length(); i++) {
+                char c = s.charAt(i);
+                if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_') body.append(c);
+                else if (c == '+') body.append('-');
+                else if (c == '/') body.append('_');
+                else if (c != '=' && !Character.isWhitespace(c)) break;
+            }
+            // Words after the code ("VCL1:… enjoy!") get read too. They only add bytes after the zlib stream,
+            // which inflating ignores, but a length of 4n+1 isn't base64 at all.
+            if (body.length() % 4 == 1) body.setLength(body.length() - 1);
+            try {
+                byte[] packed = android.util.Base64.decode(body.toString(), android.util.Base64.URL_SAFE | android.util.Base64.NO_WRAP | android.util.Base64.NO_PADDING);
+                java.util.zip.Inflater in = new java.util.zip.Inflater();
+                in.setInput(packed);
+                java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+                byte[] buf = new byte[4096];
+                while (!in.finished()) {
+                    int n = in.inflate(buf);
+                    if (n == 0 && (in.needsInput() || in.needsDictionary())) break;
+                    out.write(buf, 0, n);
+                    if (out.size() > 1 << 20) return null;
+                }
+                in.end();
+                s = new String(out.toByteArray(), StandardCharsets.UTF_8);
+            } catch (Exception e) {
+                return null;
+            }
+        }
+        return parse(s) == null ? null : s;
+    }
+
+    static boolean screenGesturesOf(String json) {
+        try {
+            return new JSONObject(json).optBoolean("screenGestures", true);
+        } catch (Exception e) {
+            return true;
+        }
     }
 
     private static double round(float v) {

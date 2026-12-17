@@ -263,6 +263,23 @@ edit('crates/horizon-client/Cargo.toml', lambda s: s if 'vesper-android-glue' in
     "vesper-android-glue = { path = \"../vesper-android-glue\" }\n"))
 
 
+# Wasm mods link at load against the game's standard library member, horizon-wasm-std.wasm, which Horizon
+# looks for beside its program. An app's program is Android's app_process, so Vesper ships the member in the
+# APK (build.sh) and names it in VESPER_WASM_STD. Without it every wasm mod says "this game has no wasm
+# standard library member".
+WASM_STD_OLD = """            let std = std::env::current_exe()
+                .ok()
+                .and_then(|exe| std::fs::read(exe.with_file_name("horizon-wasm-std.wasm")).ok());"""
+WASM_STD_NEW = """            let std = std::env::var_os("VESPER_WASM_STD")
+                .and_then(|path| std::fs::read(path).ok())
+                .or_else(|| {
+                    std::env::current_exe()
+                        .ok()
+                        .and_then(|exe| std::fs::read(exe.with_file_name("horizon-wasm-std.wasm")).ok())
+                });"""
+edit('crates/horizon-mod-wasm/src/lib.rs', lambda s: rep(s, WASM_STD_OLD, WASM_STD_NEW))
+
+
 # ---------- 3. winit, with the on-screen controls' input ----------
 def vendor_winit(src):
     dst = 'third_party/winit'

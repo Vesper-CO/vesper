@@ -156,4 +156,16 @@ final class ControlArt {
             canvas.drawText(text, frame.centerX(), y, TEXT);
         }
     }
+
+    /** A hotbar slot's button: its number, outlined when it's the selected slot. */
+    static void slot(Canvas canvas, RectF frame, int slot, boolean lit, boolean selected, Paint pixels) {
+        key(canvas, frame, String.valueOf(slot), lit, pixels);
+        if (!selected) return;
+        Paint line = new Paint();
+        line.setStyle(Paint.Style.STROKE);
+        float w = Math.max(2, frame.width() / 16);
+        line.setStrokeWidth(w);
+        line.setColor(white(1, pixels.getAlpha() / 255f));
+        canvas.drawRect(frame.left + w / 2, frame.top + w / 2, frame.right - w / 2, frame.bottom - w / 2, line);
+    }
 }

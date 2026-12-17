@@ -67,7 +67,7 @@ android {
     // Set up on this phone: horizon-prepare, Java and Horizon's exporter sources for each ABI, packed by
     // horizon/pack_tools.py (horizon/build.sh) into ../build/prepare-assets/prepare/<abi>/tools.tar.xz.
     sourceSets {
-        main { assets.srcDirs += ['../build/prepare-assets', '../build/java-engine/assets'] }
+        main { assets.srcDirs += ['../build/prepare-assets', '../build/java-engine/assets', '../build/horizon-assets'] }
     }
     androidResources {
         noCompress += ['xz']

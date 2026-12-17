@@ -86,7 +86,7 @@ def main():
     for name in JNI:
         copy(os.path.join(app, 'src', 'main', 'jni', name), os.path.join(jni, 'amethyst', name))
     copy(os.path.join(nsbypass, 'src', 'main', 'cpp'), os.path.join(jni, 'androidnsbypass'))
-    for name in ['Android.mk', 'Application.mk']:
+    for name in ['Android.mk', 'Application.mk', 'vesper_vulkan.c']:
         copy(os.path.join(HERE, name), os.path.join(jni, name))
     for name in ['LICENSE']:
         copy(os.path.join(amethyst, name), os.path.join(jni, 'amethyst', name))
@@ -114,6 +114,13 @@ def main():
          '    LibraryRedirect *redirect = get_redirect_by_handle(handle);\n'
          '    if (redirect == &libRedirectInfo[0]) result = vesper_sdl_symbol(handle, symbol, result);\n')
     edit(hook, 'typedef void *(*dlopen_func_t)', 'void *vesper_sdl_symbol(void *handle, const char *symbol, void *real);\n\ntypedef void *(*dlopen_func_t)')
+
+    # Amethyst's LWJGL takes its Vulkan from here (VK.getVulkanDriverHandle), not from org.lwjgl.vulkan.libname:
+    # Vesper's stand-in (vesper_vulkan.c) first, so 26.3 and later draw upright in landscape.
+    edit(os.path.join(jni, 'amethyst', 'egl_bridge.c'),
+         '    void* vulkan_ptr = dlopen("libvulkan.so", RTLD_LAZY | RTLD_LOCAL);',
+         '    void* vulkan_ptr = dlopen("libvesper_vulkan.so", RTLD_LAZY | RTLD_LOCAL);\n'
+         '    if (vulkan_ptr == NULL) vulkan_ptr = dlopen("libvulkan.so", RTLD_LAZY | RTLD_LOCAL);')
 
     assets = os.path.join(out, 'assets', 'java')
     libs = os.path.join(app, 'libs')

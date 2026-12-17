@@ -184,6 +184,8 @@ jobs:
           unzip -l "$apk" | grep -E "libvesper_horizon.so|assets/vesper-ui/index.html"
           # Set up on this phone: horizon-prepare, Java and Horizon's exporter sources.
           unzip -l "$apk" | grep -E "assets/prepare/arm64-v8a/tools.tar.xz$"
+          # Wasm mods' standard library (a warning only: the game runs without it).
+          unzip -l "$apk" | grep -E "assets/horizon/horizon-wasm-std.wasm$" || echo "::warning::The APK has no wasm standard library"
           # The Java engine: its launcher libraries and Amethyst's LWJGL and renderer.
           unzip -l "$apk" | grep -E "lib/arm64-v8a/lib(pojavexec|exithook|androidnsbypass|bytehook)\.so$|assets/java/arm64-v8a/libmobileglues\.so$|assets/java/lwjgl3/3\.3\.3/lwjgl\.jar$"
           # 16 KB pages: every LOAD segment of the library aligned to 2**14 or more.

@@ -69,6 +69,7 @@ final class Controls extends View {
             TouchLayout.Kind k = TouchLayout.kind(it.kind);
             String action;
             if ("key".equals(it.kind)) action = "key:" + TouchLayout.Keys.index(it.key);
+            else if ("slot".equals(it.kind)) action = "slot:" + (it.slot - 1);
             else if (k.mouse >= 0) action = "mouse:" + k.mouse;
             else if (k.key >= 0) action = "key:" + k.key;
             else action = "none:0";
@@ -315,8 +316,12 @@ final class Controls extends View {
         return Math.min(8, Math.max(0, (int) Math.floor((x - r.left) / (r.width() / 9))));
     }
 
+    // The hotbar slot last picked with the controls, outlined on its slot button (-1: none yet).
+    private int selectedSlot = -1;
+
     private void selectSlot(int slot) {
         if (slot < 0) return;
+        selectedSlot = slot;
         input.key(GameInput.K_1 + slot, true);
         input.key(GameInput.K_1 + slot, false);
     }
@@ -357,6 +362,7 @@ final class Controls extends View {
             case "key": input.key(n, down); break;
             case "mouse": input.mouseButton(n, down); break;
             case "scroll": if (down) input.scroll(n); break;
+            case "slot": if (down) selectSlot(n); break;
             case "edit":
                 if (down) openEditor();
                 break;
@@ -545,6 +551,11 @@ final class Controls extends View {
         switch (s.role) {
             case STICK: moveStick(x, y); break;
             case LOOK: input.look((x - px) / dp * LOOK_SCALE, (y - py) / dp * LOOK_SCALE); break;
+            // Attack and Use turn the camera while held, as on phone Minecraft: aim with the shield up, or while
+            // breaking, with the same thumb.
+            case BUTTON:
+                if (s.button.action.startsWith("mouse:")) input.look((x - px) / dp * LOOK_SCALE, (y - py) / dp * LOOK_SCALE);
+                break;
             case POINT: pointAt(x, y); break;
             case HOTBAR: {
                 RectF bar = hotbarRect();
@@ -856,6 +867,7 @@ final class Controls extends View {
             if (b.hidden) continue;
             pixels.setAlpha(Math.round(b.item.opacity * 255));
             if (b.isKind("key")) ControlArt.key(canvas, b.frame, label(b.item), b.lit || b.on, pixels);
+            else if (b.isKind("slot")) ControlArt.slot(canvas, b.frame, b.item.slot, b.lit, selectedSlot == b.item.slot - 1, pixels);
             else canvas.drawBitmap(ControlArt.button(b.symbol, b.lit || b.on), null, b.frame, pixels);
         }
         pixels.setAlpha(255);
