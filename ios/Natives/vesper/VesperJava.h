@@ -13,6 +13,16 @@ BOOL VesperJavaUsedUp(void);
 /// Whether the JVM started in this run of the app (it then has Java's files open).
 BOOL VesperJavaStarted(void);
 
+/// The JVM's -Xmx in MB: fixed the first time it's asked (sized from the memory iOS still allows then).
+long long VesperJavaHeapMegabytes(void);
+/// A full collection in the JVM, if it runs (when iOS says memory is low).
+void VesperJavaCollect(void);
+/// The app's memory footprint in bytes, and "N MB used, M MB left" (left: before iOS ends the app).
+unsigned long long VesperMemoryUsed(void);
+NSString *VesperMemoryLine(void);
+/// Whether the app's signature carries this entitlement (true booleans only).
+BOOL VesperHasEntitlement(NSString *name);
+
 char *vesper_java_run(const char *args, const char *cwd, const char *log, int *code);
 char *vesper_java_worker_start(const char *classes, const char *classpath, const char *cwd, const char *log, int *id);
 char *vesper_java_worker_task(int id, const char *cwd, const char *log, const char *main, const char *args);

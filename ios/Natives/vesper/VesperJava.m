@@ -5,6 +5,9 @@
 #include <jni.h>
 #include <stdarg.h>
 #include <unistd.h>
+#include <dlfcn.h>
+#include <os/proc.h>
+#include <mach/mach.h>
 #include "VesperJava.h"
 
 static JavaVM *vm;
@@ -42,10 +45,65 @@ static void VMAbort(void) {
     if (vmLog) { fputs("The JVM aborted\n", vmLog); fflush(vmLog); }
 }
 
-// The heap: a third of the phone's memory, from 1 to 3 GB. One program runs at a time; a 6 GB iPhone gets 2 GB.
+unsigned long long VesperMemoryUsed(void) {
+    task_vm_info_data_t info;
+    mach_msg_type_number_t n = TASK_VM_INFO_COUNT;
+    return task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&info, &n) == KERN_SUCCESS ? info.phys_footprint : 0;
+}
+
+NSString *VesperMemoryLine(void) {
+    return [NSString stringWithFormat:@"%llu MB used, %zu MB left", VesperMemoryUsed() >> 20, os_proc_available_memory() >> 20];
+}
+
+// Whether the signature gave the app an entitlement. Sideloading tools re-sign the app with their own profile, and
+// many (eSign with a shared certificate, for one) drop the memory ones. SecTask is in Security but not in iOS's headers.
+BOOL VesperHasEntitlement(NSString *name) {
+    void *(*create)(CFAllocatorRef) = dlsym(RTLD_DEFAULT, "SecTaskCreateFromSelf");
+    CFTypeRef (*copy)(void *, CFStringRef, CFErrorRef *) = dlsym(RTLD_DEFAULT, "SecTaskCopyValueForEntitlement");
+    if (!create || !copy) return NO;
+    void *task = create(NULL);
+    if (!task) return NO;
+    CFTypeRef value = copy(task, (__bridge CFStringRef)name, NULL);
+    CFRelease(task);
+    BOOL yes = value && CFGetTypeID(value) == CFBooleanGetTypeID() && CFBooleanGetValue(value);
+    if (value) CFRelease(value);
+    return yes;
+}
+
+// The heap: a third of the device's memory, from 1 to 3 GB (a 6 GB iPhone gets 2 GB), and no more than 55% of what
+// iOS still lets the app use when Java starts. iOS ends the app without a word past that limit, which without the
+// increased-memory-limit entitlement is far under the device's memory: the rest is the classes, the interpreter and
+// the preparer. A smaller heap means more collecting, or Java's OutOfMemoryError, which the build reports.
+static long long heapMegabytes;
 static long long HeapMegabytes(void) {
+    if (heapMegabytes) return heapMegabytes;
     long long total = (long long)(NSProcessInfo.processInfo.physicalMemory >> 20);
-    return MAX(1024, MIN(3072, total / 3));
+    long long heap = MAX(1024, MIN(3072, total / 3));
+    long long left = (long long)(os_proc_available_memory() >> 20);  // 0 where there is no limit (the simulator)
+    if (left > 0) heap = MAX(768, MIN(heap, left * 55 / 100));
+    return heapMegabytes = heap;
+}
+
+long long VesperJavaHeapMegabytes(void) {
+    return HeapMegabytes();
+}
+
+// A full collection, when iOS says memory is low: the serial collector then gives back what the heap doesn't need.
+void VesperJavaCollect(void) {
+    if (!vm) return;
+    JNIEnv *env = NULL;
+    BOOL attached = NO;
+    if ((*vm)->GetEnv(vm, (void **)&env, JNI_VERSION_21) == JNI_EDETACHED) {
+        JavaVMAttachArgs attach = {.version = JNI_VERSION_21, .name = "vesper-collect", .group = NULL};
+        if ((*vm)->AttachCurrentThreadAsDaemon(vm, (void **)&env, &attach) != JNI_OK) return;
+        attached = YES;
+    }
+    jclass system = (*env)->FindClass(env, "java/lang/System");
+    jmethodID gc = system ? (*env)->GetStaticMethodID(env, system, "gc", "()V") : NULL;
+    if (gc) (*env)->CallStaticVoidMethod(env, system, gc);
+    if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+    if (system) (*env)->DeleteLocalRef(env, system);
+    if (attached) (*vm)->DetachCurrentThread(vm);
 }
 
 static BOOL Start(void) {
@@ -115,7 +173,7 @@ static BOOL Start(void) {
         return NO;
     }
     host = (*env)->NewGlobalRef(env, found);
-    NSLog(@"Vesper: Java started in %.1f s (heap %lld MB)", -began.timeIntervalSinceNow, HeapMegabytes());
+    NSLog(@"Vesper: Java started in %.1f s (heap %lld MB, %@)", -began.timeIntervalSinceNow, HeapMegabytes(), VesperMemoryLine());
     return YES;
 }
 

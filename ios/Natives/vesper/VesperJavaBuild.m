@@ -387,7 +387,8 @@ void VesperJavaBuildFetchLater(void) {
 static void PrepareReport(double f, const char *line) {
     NSString *text = line ? @(line) : @"";
     if (text.length) {
-        Log(text);
+        // The memory on each step: when iOS ends the app for using too much, nothing else is written.
+        Log([NSString stringWithFormat:@"%@  [%@]", text, VesperMemoryLine()]);
         NSLog(@"Vesper build: %@", text);
     }
     Report(nil, f >= 0 ? f : -1, text);
@@ -486,7 +487,55 @@ static void AskToGoOnInBackground(void) {
     }
 }
 
+// iOS's memory warnings during the build go in the log, and ask Java to give back what its heap doesn't need.
+static dispatch_source_t pressure, memoryTimer;
+static void WatchPressure(BOOL on) {
+    if (pressure) { dispatch_source_cancel(pressure); pressure = nil; }
+    if (memoryTimer) { dispatch_source_cancel(memoryTimer); memoryTimer = nil; }
+    if (!on) return;
+    // Every 10 s, a line when the memory moved by 100 MB or more since the last one: a step can take minutes.
+    memoryTimer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_global_queue(QOS_CLASS_UTILITY, 0));
+    __block unsigned long long logged = 0;
+    dispatch_source_set_timer(memoryTimer, dispatch_time(DISPATCH_TIME_NOW, 10 * NSEC_PER_SEC), 10 * NSEC_PER_SEC, NSEC_PER_SEC);
+    dispatch_source_set_event_handler(memoryTimer, ^{
+        unsigned long long used = VesperMemoryUsed();
+        if (used > logged + (100 << 20) || used + (100 << 20) < logged) {
+            logged = used;
+            Log([@"Memory: " stringByAppendingString:VesperMemoryLine()]);
+        }
+    });
+    dispatch_resume(memoryTimer);
+    pressure = dispatch_source_create(DISPATCH_SOURCE_TYPE_MEMORYPRESSURE, 0,
+        DISPATCH_MEMORYPRESSURE_WARN | DISPATCH_MEMORYPRESSURE_CRITICAL, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0));
+    dispatch_source_t source = pressure;
+    dispatch_source_set_event_handler(source, ^{
+        BOOL critical = dispatch_source_get_data(source) & DISPATCH_MEMORYPRESSURE_CRITICAL;
+        Log([NSString stringWithFormat:@"iOS says memory is %@: %@", critical ? @"critical" : @"low", VesperMemoryLine()]);
+        VesperJavaCollect();
+        Log([@"After a collection: " stringByAppendingString:VesperMemoryLine()]);
+    });
+    dispatch_resume(source);
+}
+
+// What a build that ended without a word left behind (iOS ending the app writes nothing): its log and Java's, kept
+// beside the new one for a report.
+static void KeepUnfinished(NSString *logs, NSString *logPath) {
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSString *last = [NSString stringWithContentsOfFile:logPath encoding:NSUTF8StringEncoding error:nil];
+    if (!last.length || [last containsString:@"\nReady in "] || [last containsString:@"\nFailed: "] || [last containsString:@"\nStopped: "]) return;
+    NSString *kept = [logs stringByAppendingPathComponent:@"build-on-iphone-unfinished.log"];
+    [fm removeItemAtPath:kept error:nil];
+    [fm moveItemAtPath:logPath toPath:kept error:nil];
+    for (NSString *name in @[@"jvm.log", @"hs_err.log"]) {
+        NSString *from = [VesperJavaWorkDirectory() stringByAppendingPathComponent:name];
+        NSString *to = [logs stringByAppendingPathComponent:[@"unfinished-" stringByAppendingString:name]];
+        [fm removeItemAtPath:to error:nil];
+        if ([fm fileExistsAtPath:from]) [fm copyItemAtPath:from toPath:to error:nil];
+    }
+}
+
 static void Finish(NSString *error, void (^done)(NSString *)) {
+    WatchPressure(NO);
     dispatch_async(dispatch_get_main_queue(), ^{
         if (@available(iOS 26.0, *)) {
             [(BGContinuedProcessingTask *)continued setTaskCompletedWithSuccess:!error];
@@ -495,7 +544,7 @@ static void Finish(NSString *error, void (^done)(NSString *)) {
         running = NO;
         progressBlock = nil;
         UIApplication.sharedApplication.idleTimerDisabled = NO;
-        if (error) { stage = @"failed"; message = error; }
+        if (error) { Log([@"Stopped: " stringByAppendingString:error]); stage = @"failed"; message = error; }
         else { stage = @"done"; fraction = 1; message = @"Java Edition is ready."; }
         [buildLog closeFile];
         buildLog = nil;
@@ -519,8 +568,10 @@ void VesperJavaBuildStart(void (^progress)(NSDictionary *), void (^done)(NSStrin
     NSString *logs = [horizon stringByAppendingPathComponent:@"logs"];
     [NSFileManager.defaultManager createDirectoryAtPath:logs withIntermediateDirectories:YES attributes:nil error:nil];
     NSString *logPath = [logs stringByAppendingPathComponent:@"build-on-iphone.log"];
+    KeepUnfinished(logs, logPath);
     [NSFileManager.defaultManager createFileAtPath:logPath contents:nil attributes:nil];
     buildLog = [NSFileHandle fileHandleForWritingAtPath:logPath];
+    WatchPressure(YES);
 
     NSThread *thread = [[NSThread alloc] initWithBlock:^{
         @autoreleasepool {
@@ -537,6 +588,10 @@ void VesperJavaBuildStart(void (^progress)(NSDictionary *), void (^done)(NSStrin
                  [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"], pins[@"version"],
                  UIDevice.currentDevice.model, UIDevice.currentDevice.systemVersion,
                  NSProcessInfo.processInfo.physicalMemory >> 20]);
+            Log([NSString stringWithFormat:@"Memory: %@; increased-memory-limit %@, extended-virtual-addressing %@; Java's heap %lld MB",
+                 VesperMemoryLine(), VesperHasEntitlement(@"com.apple.developer.kernel.increased-memory-limit") ? @"yes" : @"no",
+                 VesperHasEntitlement(@"com.apple.developer.kernel.extended-virtual-addressing") ? @"yes" : @"no",
+                 VesperJavaHeapMegabytes()]);
 
             NSString *mc = [VesperJavaWorkDirectory() stringByAppendingPathComponent:@"minecraft"];
             NSString *serverJar = [mc stringByAppendingPathComponent:@"server.jar"];
