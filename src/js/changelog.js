@@ -10,6 +10,7 @@ export const CHANGELOG = [
       'Android: a Move button in menus brings up your joystick, Jump and Sneak, so you can fly a free camera while a mod\'s screen is open.',
       'iPad: Java Edition no longer closes as it starts when Vesper is installed with eSign. If it still can\'t start, Vesper says so instead of closing.',
       'Android: Sodium starts with Android\'s graphics library.',
+      'iPhone and Android: wasm mods load again. They used to fail as Vesper started them, because the phone wouldn\'t let it compile them in a separate process.',
       'Windows: a first look at the new Vesper app, built without WebView2, is on the release page as Vesper-native-windows-x64.exe.',
     ],
   },
