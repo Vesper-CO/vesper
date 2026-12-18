@@ -637,6 +637,9 @@ final class JavaEngine {
         args.add("-Dglfwstub.initEgl=false");
         args.add("-Dlog4j2.formatMsgNoLookups=true");
         args.add("-Dfml.earlyprogresswindow=false");
+        // Sodium refuses to start unless LWJGL is exactly the version Minecraft ships (3.4.3 for 26.3); the Android
+        // build of LWJGL is 3.4.1. This turns off only that version check (Sodium's BugChecks.ISSUE_2561).
+        args.add("-Dsodium.checks.issue2561=false");
         args.add("-Djdk.lang.Process.launchMechanism=FORK");
         args.add("-XX:ActiveProcessorCount=" + Runtime.getRuntime().availableProcessors());
         args.add("-Dminecraft.launcher.brand=Vesper");
