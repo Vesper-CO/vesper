@@ -85,6 +85,7 @@ static void VMExit(jint code) {
 static void VMAbort(void) {
     if (vmLog) { fputs("The JVM aborted\n", vmLog); fflush(vmLog); }
     Say([NSString stringWithFormat:@"Java aborted (%@); its log: Library/Java/jvm.log, hs_err.log", VesperMemoryLine()]);
+    if (starting) longjmp(startJump, 1);  // a failed start (no room for the heap) ends in abort, not exit
 }
 
 // The biggest range of addresses the app can still reserve, in MB: Java reserves its whole heap as one range at the
