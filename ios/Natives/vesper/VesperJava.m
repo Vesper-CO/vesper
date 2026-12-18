@@ -46,6 +46,7 @@ static void Say(NSString *line) {
 // What the VM itself prints (its warnings, a crash's first lines) goes to Library/Java/jvm.log, and line by line to
 // the build's log: when Java takes the app down, the build's log is the file the player sends.
 static NSMutableString *printed;
+static NSString *lastPrinted;  // Java's last line, for the error when it can't start
 static NSObject *printLock;
 static jint VMPrint(FILE *stream, const char *format, va_list args) {
     va_list copy;
@@ -74,7 +75,6 @@ static jint VMPrint(FILE *stream, const char *format, va_list args) {
 // stays half made, so Java is out until Vesper starts again, but the build says why instead of the app vanishing.
 static jmp_buf startJump;
 static volatile BOOL starting;
-static NSString *lastPrinted;
 
 static void VMExit(jint code) {
     if (vmLog) { fprintf(vmLog, "The JVM exited (%d)\n", code); fflush(vmLog); }
