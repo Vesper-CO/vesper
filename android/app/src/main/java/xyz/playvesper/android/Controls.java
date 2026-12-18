@@ -129,6 +129,7 @@ final class Controls extends View {
             // The editor saved a new layout: use it now.
             if (++ticks % 5 == 0 && stamp() != layoutStamp) loadLayout();
             refreshMode();
+            updateSlide();
             ui.postDelayed(this, 200);
         }
     };
@@ -177,6 +178,9 @@ final class Controls extends View {
         menuButtons.add(new Button("Back", "back", "key:" + GameInput.K_ESCAPE, true, false));
         menuButtons.add(new Button("Edit", "edit", "edit:0", true, false));
         menuButtons.add(new Button("Keyboard", "chat", "keyboard:0", true, false));
+        // Move: the joystick (and Jump, Sneak, Sprint, custom keys) in a menu too, for screens you move around in
+        // with the mouse free, like a replay mod's free camera. Taps elsewhere still click.
+        menuButtons.add(new Button("Move", "move", "move:0", true, true));
         layoutFile = TouchLayout.file(activity);
         loadLayout();
     }
@@ -277,6 +281,7 @@ final class Controls extends View {
         }
         float t = TOP * s.u, left = s.left(), right = s.right(), top = s.top();
         named("Back").frame.set(left, top, left + t, top + t);
+        named("Move").frame.set(left + t + 8 * s.u, top, left + 2 * t + 8 * s.u, top + t);
         Button keyboard = named("Keyboard");
         keyboard.frame.set(right - t, top, right, top + t);
         float editRight = keyboard.hidden ? right : right - t - 8 * s.u;
@@ -332,7 +337,13 @@ final class Controls extends View {
         boolean now = input.captured();
         boolean changed = now != captured;
         captured = now;
-        for (Button b : buttons) b.hidden = !captured || b.isKind("joystick") || b.isKind("hotbar");
+        Button move = named("Move");
+        if (captured) move.on = false; // playing has the joystick anyway; a later menu starts without it
+        boolean moving = !captured && move.on;
+        for (Button b : buttons) {
+            b.hidden = b.isKind("joystick") || b.isKind("hotbar")
+                    || !(captured || moving && (b.isKind("jump") || b.isKind("sneak") || b.isKind("sprint") || b.isKind("key")));
+        }
         for (Button b : menuButtons) b.hidden = captured;
         named("Keyboard").hidden = captured || !(input instanceof JavaInput) || !((JavaInput) input).keyboardButton();
         if (changed) {
@@ -366,6 +377,15 @@ final class Controls extends View {
             case "edit":
                 if (down) openEditor();
                 break;
+            case "move": // the Move toggle, on (down) or off
+                if (!down) {
+                    for (int i = 0; i < touches.size(); i++) if (touches.valueAt(i).role == Role.STICK) touches.valueAt(i).role = Role.NONE;
+                    setStickKeys(new HashSet<>());
+                    knobCenter[0] = stickCenter[0];
+                    knobCenter[1] = stickCenter[1];
+                }
+                refreshMode();
+                break;
             case "keyboard":
                 if (down && input instanceof JavaInput) {
                     ((JavaInput) input).wantKeyboard(true);
@@ -397,7 +417,54 @@ final class Controls extends View {
     private void pointAt(float x, float y) {
         getLocationOnScreen(here);
         activity.getWindow().getDecorView().getLocationOnScreen(game);
-        input.pointer(x + here[0] - game[0], y + here[1] - game[1]);
+        input.pointer(x + here[0] - game[0], y + here[1] - game[1] + slid); // the game may be slid up
+    }
+
+    // ---------- sliding the game above the keyboard ----------
+    // While typing, the game slides up so its text box (chat, a command, a sign) sits just above the keyboard,
+    // as the iPhone app does. The box's place comes from the game when it says (SDL's text input area, Horizon);
+    // otherwise it's taken to be at the bottom, where chat and commands are, and the strip shows the typing too.
+    // Horizon draws straight into its window (NativeActivity), which can't be slid this way: there, the strip.
+
+    private float slid; // how far the game is slid up, in pixels
+
+    private boolean canSlide() {
+        return !(activity instanceof android.app.NativeActivity);
+    }
+
+    private View gameView() {
+        android.view.ViewGroup content = activity.findViewById(android.R.id.content);
+        return content == null || content.getChildCount() == 0 ? null : content.getChildAt(0);
+    }
+
+    /** The keyboard's height over the bottom of the screen, in pixels (0 when it's down). */
+    private int imeHeight() {
+        WindowInsets w = getRootWindowInsets();
+        if (Build.VERSION.SDK_INT >= 30 && w != null) return w.getInsets(WindowInsets.Type.ime()).bottom;
+        Rect r = new Rect();
+        getWindowVisibleDisplayFrame(r);
+        return Math.max(0, getRootView().getHeight() - r.bottom);
+    }
+
+    private boolean boxKnown() {
+        return input.textArea(new double[4]);
+    }
+
+    private void updateSlide() {
+        View g = canSlide() ? gameView() : null;
+        if (g == null) return;
+        float target = 0;
+        int ime = keyboardShown ? imeHeight() : 0;
+        if (ime > 0) {
+            double[] a = new double[4];
+            float bottom = input.textArea(a) ? (float) (a[1] + a[3]) : g.getHeight();
+            float keyboardTop = g.getHeight() - ime;
+            target = Math.max(0, Math.min(ime, bottom + 6 * dp - keyboardTop));
+        }
+        if (target == slid) return;
+        slid = target;
+        g.animate().translationY(-target).setDuration(140).start();
+        invalidate();
     }
 
     private void after(long ms, Runnable r) {
@@ -473,6 +540,11 @@ final class Controls extends View {
         setStickKeys(keys);
     }
 
+    /** A touch that takes the joystick: near it, while no other finger has it. */
+    private boolean onStick(float x, float y) {
+        return stick != null && Math.hypot(x - stickCenter[0], y - stickCenter[1]) < stickRadius * 1.6f && stickTouch() == null;
+    }
+
     private void begin(int id, float x, float y) {
         Touch s = new Touch();
         s.startX = s.lastX = x;
@@ -508,6 +580,11 @@ final class Controls extends View {
         }
 
         if (!captured) {
+            if (named("Move").on && onStick(x, y)) {
+                s.role = Role.STICK;
+                moveStick(x, y);
+                return;
+            }
             if (countRole(Role.POINT) + countRole(Role.SCROLL) >= 1) {
                 // A second finger in a menu: scroll; the first finger's click is let go.
                 for (int i = 0; i < touches.size(); i++) {
@@ -526,7 +603,7 @@ final class Controls extends View {
             return;
         }
 
-        if (stick != null && Math.hypot(x - stickCenter[0], y - stickCenter[1]) < stickRadius * 1.6f && stickTouch() == null) {
+        if (onStick(x, y)) {
             s.role = Role.STICK;
             moveStick(x, y);
             return;
@@ -855,7 +932,7 @@ final class Controls extends View {
 
     @Override
     protected void onDraw(Canvas canvas) {
-        if (captured && stick != null) {
+        if ((captured || named("Move").on) && stick != null) {
             pixels.setAlpha(Math.round(stick.item.opacity * 255));
             float r = stickRadius, k = KNOB * stickRadius;
             dst.set(stickCenter[0] - r, stickCenter[1] - r, stickCenter[0] + r, stickCenter[1] + r);
@@ -874,7 +951,8 @@ final class Controls extends View {
         for (Button b : menuButtons) {
             if (!b.hidden) canvas.drawBitmap(ControlArt.button(b.symbol, b.lit || b.on), null, b.frame, pixels);
         }
-        if (keyboardShown) drawTyped(canvas);
+        // The strip, unless the game's own box is in sight above the keyboard.
+        if (keyboardShown && !(canSlide() && slid > 0 && boxKnown())) drawTyped(canvas);
     }
 
     static String label(TouchLayout.Item it) {

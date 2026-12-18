@@ -93,7 +93,11 @@ final class JavaInput implements GameInput {
 
     @Override
     public boolean textArea(double[] out) {
-        return false;
+        // Only SDL says where the box is, and only when the game sets it; in the screen's pixels here.
+        int[] a = CallbackBridge.sdlTextArea;
+        if (!CallbackBridge.sdlEnabled || a[2] <= 0 && a[3] <= 0 || scale <= 0) return false;
+        for (int i = 0; i < 4; i++) out[i] = a[i] / scale;
+        return true;
     }
 
     /** Whether the controls need a keyboard button: GLFW doesn't say when a text field has the focus, SDL does. */

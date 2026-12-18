@@ -125,6 +125,9 @@ public final class CallbackBridge {
         if (s != null && windowWidth > 0) s.nativeResize(windowWidth, windowHeight);
     }
 
+    /** Where the game's text box is (SDL_SetTextInputArea: x, y, w, h in the game's pixels; all 0 when it didn't say). */
+    public static volatile int[] sdlTextArea = new int[4];
+
     /** SDL asking for text input (a text field took the focus) or done with it. */
     public static boolean onSdlTextInput(boolean on) {
         sdlText = on;
