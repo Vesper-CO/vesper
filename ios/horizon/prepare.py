@@ -207,6 +207,15 @@ edit('crates/horizon-mod-wasm/src/runtime.rs', lambda s: rep(s, """    config.ep
     config.max_wasm_stack(horizon_guest_stack::GUEST_STACK_BYTES);
 """))
 
+# Wasm mods compile in the game's own process on iOS: Horizon compiles each module in a child copy
+# of the game (to stop one that takes too long), and iOS lets no app start another process, so every
+# mod failed with "cannot enforce the 55 second compilation budget: Operation not permitted". Windows
+# Horizon compiles in its own process the same way.
+edit('crates/horizon-mod-wasm/src/module_cache.rs', lambda s: rep(s, """        let child = if cfg!(test) {
+            None""", """        // Vesper: iOS starts no child processes.
+        let child = if cfg!(test) || cfg!(target_os = "ios") {
+            None"""))
+
 # horizon-dualsense: the Xbox/DualShock HID helpers use hidapi, which iOS lacks
 # (newer Horizon already keeps them off iOS).
 def xbox(s):
