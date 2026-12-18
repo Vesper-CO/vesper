@@ -90,7 +90,66 @@ edit('crates/horizon-client/src/game/runtime/client_tick_steps.rs', lambda s: re
                 self.selected as u8,
                 (0..9).filter(|&i| self.inventory.get(i).is_some_and(Option::is_some)).fold(0, |m, i| m | 1 << i),
             );
+            // Vesper: Studio's free camera and how much of the screen its bars cover.
+            #[cfg(target_os = "ios")]
+            {
+                let flying = self.studio.flying() && self.screen == Screen::Playing && !self.dialog_open();
+                let size = self.renderer.as_ref().map_or([1, 1], |r| [r.config.width, r.config.height]);
+                let height = super::HudBatch::new(size, self.settings.gui_scale_inputs()).height.max(1.0);
+                let bars = self.replay.playing();
+                let top = if bars { self.studio.topbar.height / height } else { 0.0 };
+                let bottom = if bars && self.studio.timeline.visible { self.studio.timeline.height() / height } else { 0.0 };
+                let menu = bars && self.studio.topbar.open_menu.is_some();
+                vesper_target::set_studio(
+                    u8::from(flying) * vesper_target::STUDIO_FLYING | u8::from(menu) * vesper_target::STUDIO_MENU,
+                    top,
+                    bottom,
+                );
+            }
             self.tick_win_screen()?;
+'''))
+
+# Studio's free camera on a touch screen (VesperHorizonControls.m): it never grabs the pointer, so
+# taps still reach the top bar and the timeline, and the controls' drags turn it without the grab.
+# The sneak and sprint keys (the controls' buttons and stick) fly it down and fast.
+edit('crates/horizon-client/src/game/interface/studio.rs', lambda s: rep(s, '''                    self.studio
+                        .freecam
+                        .activate(position, yaw, pitch, self.settings.fov);
+                    self.capture(true);
+''', '''                    self.studio
+                        .freecam
+                        .activate(position, yaw, pitch, self.settings.fov);
+                    #[cfg(not(target_os = "ios"))]
+                    self.capture(true);
+'''))
+edit('crates/horizon-client/src/game/interface/studio.rs', lambda s: rep(s, '''        let vertical = held(KeyCode::KeyE) - held(KeyCode::KeyQ) + held(KeyCode::Space);
+        let fast = self.keys.raw(&KeyCode::ControlRight);
+''', '''        let vertical = held(KeyCode::KeyE) - held(KeyCode::KeyQ) + held(KeyCode::Space);
+        let fast = self.keys.raw(&KeyCode::ControlRight);
+        #[cfg(target_os = "ios")]
+        let (vertical, fast) = (
+            (vertical - held(KeyCode::ShiftLeft)).clamp(-1.0, 1.0),
+            fast || self.keys.raw(&KeyCode::ControlLeft),
+        );
+'''))
+edit('crates/horizon-client/src/game/interface/play_input.rs', lambda s: rep(s, '''            | KeyCode::Space
+            | KeyCode::ControlRight
+    )
+}
+''', '''            | KeyCode::Space
+            | KeyCode::ControlRight
+    ) || (cfg!(target_os = "ios") && matches!(key, KeyCode::ShiftLeft | KeyCode::ControlLeft))
+}
+'''))
+edit('crates/horizon-client/src/game/runtime/window_handler.rs', lambda s: rep(s, '''            && !self.unclaimed_window
+            && self.captured
+            && self.focused
+''', '''            && !self.unclaimed_window
+            && (self.captured || (cfg!(target_os = "ios") && self.studio.flying()))
+            && self.focused
+'''))
+edit('crates/horizon-client/src/game/interface/pointer_capture.rs', lambda s: rep(s, '''        let pointer = self.captured || self.agent_pointer;
+''', '''        let pointer = self.captured || self.agent_pointer || (cfg!(target_os = "ios") && self.studio.flying());
 '''))
 
 # Vesper's hotbar slot buttons (VesperHorizonControls.m): the game draws each slot's item in its

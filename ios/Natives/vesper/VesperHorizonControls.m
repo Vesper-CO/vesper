@@ -15,6 +15,7 @@ extern uint16_t vesper_horizon_hotbar(uint8_t *selected);
 extern void vesper_horizon_set_slot_buttons(const float *buttons, size_t count);
 extern bool vesper_horizon_text_focused(void);
 extern bool vesper_horizon_text_area(double *out);
+extern uint8_t vesper_horizon_studio(float *out);
 
 // The same order as KEYS in lib.rs.
 typedef NS_ENUM(unsigned, VHKey) {
@@ -115,6 +116,12 @@ static const NSTimeInterval kHold = 0.32, kTap = 0.28, kDropHold = 0.45, kDropRe
 @property(nonatomic) CGRect lastHotbar;
 @property(nonatomic) NSMutableSet<NSNumber *> *stickKeys;
 @property(nonatomic) BOOL captured, editing;
+// Studio's free camera flying with the pointer free: the stick and the fly buttons show, a drag on the
+// world turns the view, and taps on Studio's top bar and timeline (fractions of the screen) still click.
+@property(nonatomic) BOOL fly, studioMenu;
+@property(nonatomic) CGFloat studioTop, studioBottom;
+// The on-screen keyboard's frame (screen coordinates), empty while it's away.
+@property(nonatomic) CGRect keyboard;
 @property(nonatomic) NSTimer *modeTimer;
 @property(nonatomic) CGFloat size; // the Controls size setting (iPads a little larger)
 @property(nonatomic) CFAbsoluteTime slotPicked; // when a slot button was last tapped
@@ -227,6 +234,8 @@ static const CGFloat kPinchStep = 1.25;
 
     [self loadLayout];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(layoutChanged) name:VesperControlsLayoutChanged object:nil];
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(keyboardMoved:) name:UIKeyboardWillChangeFrameNotification object:nil];
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(keyboardMoved:) name:UIKeyboardWillHideNotification object:nil];
 
     __weak typeof(self) weak = self;
     _modeTimer = [NSTimer scheduledTimerWithTimeInterval:0.2 repeats:YES block:^(NSTimer *t) {
@@ -406,17 +415,25 @@ static const CGFloat kPinchStep = 1.25;
 
 - (void)refreshMode {
     BOOL captured = vesper_horizon_captured();
-    BOOL changed = captured != _captured;
+    float bars[2] = {0, 0};
+    uint8_t studio = vesper_horizon_studio(bars);
+    BOOL fly = !captured && (studio & 1);
+    _studioMenu = (studio & 2) != 0;
+    _studioTop = bars[0];
+    _studioBottom = bars[1];
+    BOOL changed = captured != _captured || fly != _fly;
     _captured = captured;
-    for (VHButton *b in _buttons) b.hidden = !captured;
+    _fly = fly;
+    for (VHButton *b in _buttons) b.hidden = !(captured || (fly && [self flies:b]));
     _back.hidden = _edit.hidden = captured;
-    _stickBase.hidden = _stickKnob.hidden = !captured || ![self hasStick];
+    _stickBase.hidden = _stickKnob.hidden = !(captured || fly) || ![self hasStick];
     if (changed) {
         [self releaseAll];
         [self setNeedsLayout];
         [self sendSlotButtons];
     }
     [self refreshSlots];
+    [self followKeyboard];
     // The default layout's inventory follows the game's GUI scale.
     if (captured && _defaultLayout && !CGRectEqualToRect([self hotbarRect], _lastHotbar)) [self setNeedsLayout];
     // A layout changed elsewhere (the Files app, a copy from another device): read again.
@@ -425,6 +442,27 @@ static const CGFloat kPinchStep = 1.25;
         _stampChecked = now;
         if (VesperControlsLayoutStamp() != _stamp && !_editing) [self loadLayout];
     }
+}
+
+// The buttons that fly Studio's free camera: jump up, sneak down, sprint fast (and E and Q, its own keys).
+- (BOOL)flies:(VHButton *)b {
+    static NSSet<NSString *> *actions;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        NSMutableSet *set = [NSMutableSet set];
+        for (NSString *key in @[@"Space", @"ShiftLeft", @"ControlLeft", @"KeyE", @"KeyQ"]) {
+            NSInteger i = VesperControlKeyIndex(key);
+            if (i >= 0) [set addObject:[NSString stringWithFormat:@"key:%ld", (long)i]];
+        }
+        actions = set;
+    });
+    return [actions containsObject:b.action];
+}
+
+// On Studio's top bar or timeline (or anywhere while a top bar menu is open): a tap there clicks.
+- (BOOL)onStudioBars:(CGPoint)p {
+    CGFloat h = self.bounds.size.height;
+    return _studioMenu || p.y <= _studioTop * h || (_studioBottom > 0 && p.y >= h - _studioBottom * h);
 }
 
 - (void)releaseAll {
@@ -482,6 +520,42 @@ static const CGFloat kPinchStep = 1.25;
 - (void)pointAt:(CGPoint)p {
     CGFloat scale = self.superview.contentScaleFactor ?: UIScreen.mainScreen.scale;
     vesper_horizon_pointer(p.x * scale, p.y * scale);
+}
+
+#pragma mark - typing
+
+- (void)keyboardMoved:(NSNotification *)note {
+    CGRect frame = [note.userInfo[UIKeyboardFrameEndUserInfoKey] CGRectValue];
+    BOOL away = [note.name isEqualToString:UIKeyboardWillHideNotification] || CGRectIsEmpty(frame);
+    UIScreen *screen = self.window.screen ?: UIScreen.mainScreen;
+    // Gone below the screen counts as away (a hardware keyboard leaves only its bar, or nothing).
+    if (!away && CGRectGetMinY(frame) >= CGRectGetMaxY(screen.bounds) - 1) away = YES;
+    _keyboard = away ? CGRectZero : frame;
+    [self followKeyboard];
+}
+
+// What's typed shows above the keyboard: while a text box has focus (chat, a sign, a command, a
+// search) and the keyboard would cover it, the game slides up until the box sits just over the
+// keyboard, with its caret and the command suggestions. The box's place comes from the game
+// (set_ime_cursor_area), as for a tap that brings the keyboard back.
+- (void)followKeyboard {
+    UIView *game = self.superview;
+    if (!game) return;
+    CGFloat shift = 0;
+    double a[4];
+    if (!CGRectIsEmpty(_keyboard) && !_editing && vesper_horizon_text_focused() && vesper_horizon_text_area(a)) {
+        CGFloat scale = game.contentScaleFactor ?: UIScreen.mainScreen.scale;
+        CGRect box = CGRectMake(a[0] / scale, a[1] / scale, a[2] / scale, a[3] / scale);
+        UIWindow *window = game.window;
+        CGRect keys = window ? [window convertRect:_keyboard fromCoordinateSpace:window.screen.coordinateSpace] : _keyboard;
+        CGFloat over = CGRectGetMaxY(box) + 10 - CGRectGetMinY(keys);
+        // No further than keeps the box's top on the screen.
+        shift = MAX(0, MIN(over, CGRectGetMinY(box) - 4));
+    }
+    if (fabs(-game.transform.ty - shift) < 1) return;
+    [UIView animateWithDuration:0.2 delay:0 options:UIViewAnimationOptionBeginFromCurrentState animations:^{
+        game.transform = shift > 0 ? CGAffineTransformMakeTranslation(0, -shift) : CGAffineTransformIdentity;
+    } completion:nil];
 }
 
 // Return puts the keyboard away (winit, prepare.py) while a search box keeps the focus; a tap in
@@ -588,7 +662,7 @@ static const CGFloat kPinchStep = 1.25;
             if (b.hidden || !CGRectContainsPoint(CGRectInset(b.frame, -6, -6), p)) continue;
             s.role = VHRoleButton;
             s.button = b;
-            if (b.toggle) {
+            if (b.toggle && !_fly) {
                 b.on = !b.on;
                 [self perform:b.action down:b.on];
             } else {
@@ -609,7 +683,7 @@ static const CGFloat kPinchStep = 1.25;
             continue;
         }
 
-        if (!_captured) {
+        if (!_captured && !(_fly && ![self onStudioBars:p])) {
             if ([self countRole:VHRolePoint] + [self countRole:VHRoleScroll] >= 1) {
                 // A second finger in a menu: scroll; the first finger's click is let go.
                 for (UITouch *o in _touches) {
@@ -653,7 +727,7 @@ static const CGFloat kPinchStep = 1.25;
         __weak VHTouch *weakTouch = s;
         s.holdTimer = [NSTimer scheduledTimerWithTimeInterval:kHold repeats:NO block:^(NSTimer *timer) {
             VHTouch *ws = weakTouch;
-            if (!ws || ws.role != VHRoleLook || !self.gestures || hypot(ws.last.x - ws.start.x, ws.last.y - ws.start.y) > kTapMove) return;
+            if (!ws || ws.role != VHRoleLook || !self.gestures || !self.captured || hypot(ws.last.x - ws.start.x, ws.last.y - ws.start.y) > kTapMove) return;
             ws.holding = YES; // held still: break
             vesper_horizon_mouse_button(VHLeft, true);
         }];
@@ -727,7 +801,7 @@ static const CGFloat kPinchStep = 1.25;
     [s.holdTimer invalidate];
     switch (s.role) {
         case VHRoleButton:
-            if (!s.button.toggle) [self perform:s.button.action down:NO];
+            if (!s.button.toggle || _fly) [self perform:s.button.action down:NO];
             [self paint:s.button down:NO];
             if ([s.button.action isEqualToString:@"edit"] && !cancelled) {
                 [_touches removeObjectForKey:t];
@@ -742,7 +816,7 @@ static const CGFloat kPinchStep = 1.25;
         case VHRoleLook:
             if (s.holding) {
                 vesper_horizon_mouse_button(VHLeft, false);
-            } else if (_gestures && !cancelled && t.timestamp - s.began < kTap && hypot(s.last.x - s.start.x, s.last.y - s.start.y) <= kTapMove) {
+            } else if (_gestures && _captured && !cancelled && t.timestamp - s.began < kTap && hypot(s.last.x - s.start.x, s.last.y - s.start.y) <= kTapMove) {
                 // A quick tap, as on phone Minecraft: hit a mob, use or place on anything else.
                 unsigned button = vesper_horizon_target() == 2 ? VHLeft : VHRight;
                 vesper_horizon_mouse_button(button, true);

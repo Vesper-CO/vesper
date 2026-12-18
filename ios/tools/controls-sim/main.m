@@ -36,8 +36,15 @@ void vesper_horizon_set_slot_buttons(const float *b, size_t n) {
     for (size_t i = 0; i < n; i++) [list addObject:@[@(b[i * 5]), @(b[i * 5 + 1]), @(b[i * 5 + 2]), @(b[i * 5 + 3]), @(b[i * 5 + 4])]];
     gSlotButtons = list;
 }
-bool vesper_horizon_text_focused(void) { return false; }
-bool vesper_horizon_text_area(double *out) { return false; }
+// Studio's free camera as a test sets it: flags (1 flying, 2 a top bar menu open), bars' fractions.
+static uint8_t gStudio = 0;
+static float gStudioTop = 0, gStudioBottom = 0;
+uint8_t vesper_horizon_studio(float *out) { if (out) { out[0] = gStudioTop; out[1] = gStudioBottom; } return gStudio; }
+// A focused text box as a test sets it: its place in the game's pixels.
+static BOOL gTextFocused = NO;
+static double gTextArea[4];
+bool vesper_horizon_text_focused(void) { return gTextFocused; }
+bool vesper_horizon_text_area(double *out) { if (!gTextFocused) return false; memcpy(out, gTextArea, sizeof gTextArea); return true; }
 
 NSString *VesperHorizonGameDir(void) {
     NSString *dir = [NSTemporaryDirectory() stringByAppendingPathComponent:@"game"];
@@ -388,6 +395,82 @@ static void RunChecks(UIView *host) {
     [inGame close:NO];
     Spin(0.4);
     Check(!controls.hidden, @"closing it brings the controls back");
+
+    // Studio's free camera flying with the pointer free (Free cam on the top bar or the timeline).
+    VesperControl *fstick = [VesperControl kind:@"joystick" x:0.2 y:0.6];
+    VesperControl *fjump = [VesperControl kind:@"jump" x:0.85 y:0.45];
+    VesperControl *fsneak = [VesperControl kind:@"sneak" x:0.85 y:0.65];
+    fsneak.toggle = YES;
+    VesperControl *fatk = [VesperControl kind:@"attack" x:0.6 y:0.45];
+    VesperControlsSave(@[fstick, fjump, fsneak, fatk], YES);
+    [controls performSelector:@selector(loadLayout)];
+    gCaptured = NO;
+    gStudio = 1;
+    gStudioTop = 0.06;
+    gStudioBottom = 0.2;
+    Spin(0.4);
+    [controls layoutIfNeeded];
+    UIView *(^Labeled)(NSString *) = ^UIView *(NSString *label) {
+        for (UIView *v in controls.subviews) if ([v.accessibilityLabel isEqualToString:label]) return v;
+        return nil;
+    };
+    UIView *flyJump = Labeled(VesperControlName(@"jump")), *flySneak = Labeled(VesperControlName(@"sneak")), *flyAttack = Labeled(VesperControlName(@"attack"));
+    UIView *stickBase = [controls valueForKey:@"stickBase"];
+    Check(flyJump && !flyJump.hidden && flySneak && !flySneak.hidden && flyAttack && flyAttack.hidden && !stickBase.hidden,
+          @"free cam: the stick, jump and sneak show; attack doesn't");
+    [gSent removeAllObjects];
+    Drag(controls, CGPointMake(0.5 * screen.width, 0.45 * screen.height), CGPointMake(0.56 * screen.width, 0.4 * screen.height));
+    Check([gSent containsObject:@"look"] && ![gSent containsObject:@"pointer"] && ![gSent containsObject:@"mouse 0 1"] && ![gSent containsObject:@"mouse 1 1"],
+          [NSString stringWithFormat:@"free cam: a drag on the world turns the view (%@)", [gSent componentsJoinedByString:@", "]]);
+    [gSent removeAllObjects];
+    t = Down(controls, CGPointMake(0.3 * screen.width, 0.03 * screen.height));
+    Up(controls, t);
+    Spin(0.3);
+    Check([gSent containsObject:@"pointer"] && [gSent containsObject:@"mouse 0 1"] && [gSent containsObject:@"mouse 0 0"],
+          [NSString stringWithFormat:@"free cam: a tap on Studio's top bar clicks (%@)", [gSent componentsJoinedByString:@", "]]);
+    [gSent removeAllObjects];
+    t = Down(controls, CGPointMake(0.4 * screen.width, 0.93 * screen.height));
+    Up(controls, t);
+    Spin(0.3);
+    Check([gSent containsObject:@"pointer"] && [gSent containsObject:@"mouse 0 1"], @"free cam: a tap on the timeline clicks");
+    [gSent removeAllObjects];
+    NSString *shift = [NSString stringWithFormat:@"%ld", (long)VesperControlKeyIndex(@"ShiftLeft")];
+    t = Down(controls, flySneak.center);
+    Check([gSent isEqual:@[[NSString stringWithFormat:@"key %@ 1", shift]]], @"free cam: sneak flies down while held");
+    Up(controls, t);
+    Check([gSent.lastObject isEqual:[NSString stringWithFormat:@"key %@ 0", shift]], @"free cam: sneak let go stops (held, not toggled)");
+    [gSent removeAllObjects];
+    t = Down(controls, CGPointMake(stickBase.center.x, stickBase.center.y - 30));
+    Up(controls, t);
+    Check([gSent containsObject:@"key 0 1"], @"free cam: the stick flies forward");
+    gStudio = 3; // a top bar menu open: a tap anywhere clicks
+    Spin(0.3);
+    [gSent removeAllObjects];
+    t = Down(controls, CGPointMake(0.5 * screen.width, 0.45 * screen.height));
+    Up(controls, t);
+    Spin(0.3);
+    Check([gSent containsObject:@"pointer"] && [gSent containsObject:@"mouse 0 1"], @"free cam: with a top bar menu open, a tap picks from it");
+    gStudio = 0;
+    Spin(0.4);
+    Check(flyJump.hidden && stickBase.hidden, @"free cam off: back to the menu's controls");
+
+    // Typing: the chat box at the bottom slides up over the keyboard, and back when it goes.
+    CGFloat px = game.contentScaleFactor ?: UIScreen.mainScreen.scale;
+    gTextFocused = YES;
+    gTextArea[0] = 4 * px; gTextArea[1] = (screen.height - 24) * px; gTextArea[2] = (screen.width - 8) * px; gTextArea[3] = 14 * px;
+    CGRect keysIn = CGRectMake(0, screen.height * 0.55, screen.width, screen.height * 0.45);
+    CGRect keysOn = host.window ? [host.window convertRect:keysIn toCoordinateSpace:host.window.screen.coordinateSpace] : keysIn;
+    [NSNotificationCenter.defaultCenter postNotificationName:UIKeyboardWillChangeFrameNotification object:nil
+                                                    userInfo:@{UIKeyboardFrameEndUserInfoKey: [NSValue valueWithCGRect:keysOn]}];
+    Spin(0.5);
+    CGFloat lifted = -game.transform.ty;
+    CGFloat want = (screen.height - 24 + 14 + 10) - screen.height * 0.55;
+    Check(fabs(lifted - want) < 1.5, [NSString stringWithFormat:@"typing: the box slides up over the keyboard (%.0f, want %.0f)", lifted, want]);
+    printf("TYPING LIFT %.0f of %.0f\n", lifted, screen.height);
+    [NSNotificationCenter.defaultCenter postNotificationName:UIKeyboardWillHideNotification object:nil userInfo:@{}];
+    Spin(0.5);
+    Check(fabs(game.transform.ty) < 0.5, @"typing: back down when the keyboard goes");
+    gTextFocused = NO;
     [game removeFromSuperview];
     VesperControlsSave(nil, YES);
 

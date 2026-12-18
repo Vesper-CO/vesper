@@ -346,6 +346,21 @@ pub unsafe extern "C" fn vesper_horizon_set_slot_buttons(buttons: *const f32, co
     vesper_target::set_slot_buttons(list);
 }
 
+/// Studio's free camera: flags (1 it flies, 2 a top bar menu is open), and the fractions of the
+/// screen Studio's top bar and timeline cover into `out` (top, bottom).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vesper_horizon_studio(out: *mut f32) -> u8 {
+    let (flags, top, bottom) = vesper_target::studio();
+    if !out.is_null() {
+        // SAFETY: the caller passes room for two floats.
+        unsafe {
+            *out = top;
+            *out.add(1) = bottom;
+        }
+    }
+    flags
+}
+
 /// Whether a text box has focus (so the keyboard may be shown again after Return hid it).
 #[unsafe(no_mangle)]
 pub extern "C" fn vesper_horizon_text_focused() -> bool {

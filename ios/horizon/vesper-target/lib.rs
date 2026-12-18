@@ -55,3 +55,31 @@ pub fn set_slot_buttons(buttons: Vec<SlotButton>) {
 pub fn slot_buttons() -> Vec<SlotButton> {
     SLOT_BUTTONS.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
+
+// Studio's free camera, for Vesper's touch controls: while it flies with the pointer free, the
+// controls show the stick and turn the view by dragging, and taps on Studio's top bar and timeline
+// still click. Set by Horizon each client tick.
+static STUDIO: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+static STUDIO_TOP: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+static STUDIO_BOTTOM: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// Studio flags: the free camera flies.
+pub const STUDIO_FLYING: u8 = 1;
+/// Studio flags: a top bar menu is open (it takes taps below the bar too).
+pub const STUDIO_MENU: u8 = 2;
+
+/// Records Studio's flags and the fractions of the screen its top bar and its timeline cover.
+pub fn set_studio(flags: u8, top: f32, bottom: f32) {
+    STUDIO.store(u32::from(flags), Ordering::Relaxed);
+    STUDIO_TOP.store(top.to_bits(), Ordering::Relaxed);
+    STUDIO_BOTTOM.store(bottom.to_bits(), Ordering::Relaxed);
+}
+
+/// Studio's flags, top bar and timeline fractions as of the last client tick.
+pub fn studio() -> (u8, f32, f32) {
+    (
+        STUDIO.load(Ordering::Relaxed) as u8,
+        f32::from_bits(STUDIO_TOP.load(Ordering::Relaxed)),
+        f32::from_bits(STUDIO_BOTTOM.load(Ordering::Relaxed)),
+    )
+}
