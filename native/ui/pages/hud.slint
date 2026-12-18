@@ -255,12 +255,17 @@ export component HudPage inherits Page {
             Button { label: "Reset all"; small: false; clicked => { root.reset(); } }
         }
         Rectangle { height: 18px; }
-        HorizontalLayout {
-            spacing: 16px;
+        // two columns, or the panels under the stage in a narrow window (@media (max-width: 960px) in styles.css)
+        cols := Rectangle {
+            property <bool> one: Theme.win-w < 960px;
+            height: one ? left.preferred-height + 16px + right.preferred-height : max(left.preferred-height, right.preferred-height);
             // the stage and the presets
-            VerticalLayout {
+            left := VerticalLayout {
+                x: 0;
+                y: 0;
+                width: cols.one ? cols.width : cols.width - 356px;
+                height: self.preferred-height;
                 alignment: start;
-                horizontal-stretch: 1;
                 stage := Rectangle {
                     height: self.width * 9 / 16;
                     border-radius: 16px;
@@ -320,8 +325,11 @@ export component HudPage inherits Page {
                 }
             }
             // the panels, each group of settings its own small card
-            VerticalLayout {
-                width: 340px;
+            right := VerticalLayout {
+                x: cols.one ? 0 : cols.width - 340px;
+                y: cols.one ? left.preferred-height + 16px : 0;
+                width: cols.one ? cols.width : 340px;
+                height: self.preferred-height;
                 spacing: 14px;
                 alignment: start;
                 Panel {

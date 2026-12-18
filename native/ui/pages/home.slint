@@ -85,7 +85,7 @@ export component HomePage inherits Page {
                 y: -0.4 * 420px - 34px + 40px * d;
                 width: 420px * (1 + 0.15 * d);
                 height: self.width;
-                background: Theme.xmas ? @radial-gradient(circle, #d6303a66 0%, #d6303a00 46%) : @radial-gradient(circle, #8f7cff59 0%, #8f7cff00 46%);
+                background: Theme.xmas ? @radial-gradient(circle, #d6303a66 0%, #d6303a00 46%) : Theme.light ? @radial-gradient(circle, #ffd65a8c 0%, #ffd65a00 46%) : @radial-gradient(circle, #8f7cff59 0%, #8f7cff00 46%);
             }
             HorizontalLayout {
                 spacing: 24px;
@@ -113,7 +113,7 @@ export component HomePage inherits Page {
                         background: pta.has-hover ? Theme.glass2 : Theme.glass;
                         border-width: 1px;
                         border-color: pta.has-hover ? Theme.accent.with-alpha(0.5) : Theme.line;
-                        animate background, border-color { duration: 250ms; }
+                        animate background, border-color { duration: Theme.snap ? 0ms : 250ms; }
                         HorizontalLayout {
                             padding-left: 14px;
                             padding-right: 12px;
@@ -139,7 +139,7 @@ export component HomePage inherits Page {
                             width: parent.width;
                             Rectangle {
                                 border-radius: 16px;
-                                background: #1a1736;
+                                background: Theme.popup;
                                 border-width: 1px;
                                 border-color: Theme.line;
                                 drop-shadow-blur: 60px;

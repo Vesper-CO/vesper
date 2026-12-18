@@ -7,6 +7,7 @@ name: Release
 # them all on the release with one latest.json. The names are what the website links to
 # (releases/latest/download/<name>), so keep them stable:
 #   Vesper-Setup.exe                   Windows installer
+#   Vesper-native-windows-x64.exe      Windows, the new app without WebView2 (native/), one file that updates itself
 #   Vesper-linux-x86_64.AppImage       Linux, any distribution (also what the Linux updater installs)
 #   Vesper-linux-amd64.deb             Debian, Ubuntu, Mint...
 #   Vesper-macOS.dmg                   macOS 11+, Apple silicon and Intel (universal)
@@ -50,6 +51,7 @@ jobs:
           workspaces: |
             src-tauri -> target
             installer/src-tauri -> target
+            native -> target
 
       - name: Check the update signing key
         shell: bash
@@ -97,6 +99,26 @@ jobs:
           Copy-Item installer/src-tauri/target/release/vesper-setup.exe dist/Vesper-Setup.exe
           Copy-Item $nsis.FullName dist/Vesper-windows-x64-setup.exe
           Copy-Item "$($nsis.FullName).sig" dist/Vesper-windows-x64-setup.exe.sig
+
+      # The app without WebView2 (native/), signed with the same key so it can update itself from latest.json.
+      # A failure here leaves it out of this release without stopping the rest.
+      - name: Build the native app
+        continue-on-error: true
+        shell: pwsh
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          Push-Location native
+          cargo build --release
+          if ($LASTEXITCODE -ne 0) { throw "The native app did not build" }
+          Pop-Location
+          Copy-Item native/target/release/vesper-native.exe dist/Vesper-native-windows-x64.exe
+          npx tauri signer sign dist/Vesper-native-windows-x64.exe
+          if (-not (Test-Path dist/Vesper-native-windows-x64.exe.sig)) {
+            Remove-Item dist/Vesper-native-windows-x64.exe
+            throw "The native app was not signed"
+          }
 
       - uses: actions/upload-artifact@v4
         with:
@@ -303,8 +325,8 @@ jobs:
 
   discord:
     # Posts the release in the Vesper Discord. Only for a tag push: a hand-run that fills in a missing release
-    # would announce it twice. Needs the DISCORD_RELEASES_WEBHOOK secret (skipped without it). Pings @everyone; to ping a role too, set
-    # the repository variables DISCORD_RELEASE_ROLE (releases) and DISCORD_BETA_ROLE (tags with "-") to role ids.
+    # would announce it twice. Needs the DISCORD_RELEASES_WEBHOOK secret (skipped without it). Pings the releases role, not @everyone;
+    # the repository variables DISCORD_RELEASE_ROLE (releases) and DISCORD_BETA_ROLE (tags with "-") override it.
     name: Announce in Discord
     # After the phone apps too, so the post can link them; posted anyway if their builds failed.
     needs: [publish, ios-upload, android-upload]
@@ -313,7 +335,7 @@ jobs:
     env:
       WEBHOOK: ${{ secrets.DISCORD_RELEASES_WEBHOOK }}
       KIND: ${{ contains(github.ref_name, '-') && 'beta' || 'release' }}
-      ROLE: ${{ contains(github.ref_name, '-') && vars.DISCORD_BETA_ROLE || vars.DISCORD_RELEASE_ROLE }}
+      ROLE: ${{ contains(github.ref_name, '-') && vars.DISCORD_BETA_ROLE || vars.DISCORD_RELEASE_ROLE || '1583597031631360101' }}
       GH_TOKEN: ${{ github.token }}
     steps:
       - name: Post the release
@@ -342,8 +364,8 @@ jobs:
           jq -n --arg role "$ROLE" --arg title "$title" --arg url "$url" --arg downloads "$downloads" --arg notes "$notes" --argjson color "$color" '{
             username: "Vesper Releases",
             avatar_url: "https://raw.githubusercontent.com/Vesper-CO/vesper/main/src-tauri/icons/128x128.png",
-            content: ("@everyone" + (if $role != "" then " <@&\($role)>" else "" end)),
-            allowed_mentions: {parse: ["everyone"], roles: (if $role != "" then [$role] else [] end)},
+            content: (if $role != "" then "<@&\($role)>" else "" end),
+            allowed_mentions: {parse: [], roles: (if $role != "" then [$role] else [] end)},
             embeds: [{
               title: $title, url: $url, color: $color,
               description: ("**Download**\n" + $downloads + (if $notes != "" then "\n\n" + $notes else "" end)),

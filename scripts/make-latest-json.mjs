@@ -3,6 +3,8 @@
 //   Vesper-windows-x64-setup.exe (+ .sig)   the NSIS installer the Windows updater runs
 //   Vesper-linux-x86_64.AppImage (+ .sig)   the AppImage the Linux updater replaces itself with
 //   Vesper-macOS.app.tar.gz (+ .sig)        the universal app the macOS updater unpacks (Apple silicon and Intel)
+//   Vesper-native-windows-x64.exe (+ .sig)  the app without WebView2 (native/), under its own platform name, which
+//                                           the launcher's updater ignores
 // Usage: node scripts/make-latest-json.mjs <tag> <owner/repo> <dist folder> [notes]
 // Writes <dist folder>/latest.json. A platform whose build is missing is left out (and named), so one failed
 // build does not stop the others from updating; Windows, which every install so far runs, is required.
@@ -23,6 +25,7 @@ const updaters = [
   { file: 'Vesper-windows-x64-setup.exe', platforms: ['windows-x86_64'], required: true },
   { file: 'Vesper-linux-x86_64.AppImage', platforms: ['linux-x86_64'] },
   { file: 'Vesper-macOS.app.tar.gz', platforms: ['darwin-aarch64', 'darwin-x86_64'] },
+  { file: 'Vesper-native-windows-x64.exe', platforms: ['native-windows-x86_64'] },
 ];
 
 const platforms = {};

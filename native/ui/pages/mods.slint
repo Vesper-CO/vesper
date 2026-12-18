@@ -10,7 +10,9 @@ component ModRow inherits Card {
     in property <string> install-label: "Install";
     callback install();
     callback switched();
+    callback open();
     pad: 13px;
+    clicked => { root.open(); }
     HorizontalLayout {
         spacing: 14px;
         // the icon tips over a little on hover (.mod:hover .icon)
@@ -89,6 +91,7 @@ export component ModsPage inherits Page {
     in-out property <bool> compatible: true;
     callback search();
     callback install(int);
+    callback open(int); // a row was clicked: its details window
     // Rust instances: the Horizon library (browseHorizon in mods.js)
     in property <bool> rust;
     in property <bool> horizon; // this tab lists the Horizon library
@@ -164,7 +167,7 @@ export component ModsPage inherits Page {
             Rectangle { height: 14px; }
             VerticalLayout {
                 spacing: 10px;
-                for h[i] in root.hits: ModRow { height: 110px; hit: h; order: i; install-label: root.tab == 3 ? "Install as instance" : "Install"; install => { root.install(i); } switched => { root.native(i); } }
+                for h[i] in root.hits: ModRow { height: 110px; hit: h; order: i; install-label: root.tab == 3 ? "Install as instance" : "Install"; install => { root.install(i); } switched => { root.native(i); } open => { root.open(i); } }
             }
             if root.loading && root.hits.length == 0: Text { text: "Searching..."; color: Theme.muted; }
             if !root.loading && root.hits.length == 0: Text { text: root.empty-text; color: Theme.muted; wrap: word-wrap; }

@@ -1,17 +1,18 @@
 // Vesper's interface without a web view: the window, the menu, the pages and the What's new window.
 // Colours, sizes and motion follow src/styles.css (dark + Christmas theme).
-import { Sky, Star, Flake, Spark } from "sky.slint";
+import { Sky, Star, Flake, Spark, Cloud } from "sky.slint";
+import { ProjectWindow } from "project.slint";
 import { Theme, Account } from "theme.slint";
 import { ListView } from "std-widgets.slint";
 import { Glass, Icon, IconButton, Chip, Head, Button, TextField, Select, Field, Slider } from "widgets.slint";
-import { InstanceData, NewsItem, ModHit, InstalledItem, AccountRow, StorageRow, LogEntry, HudEl, LogLine, TitleRun } from "data.slint";
+import { InstanceData, NewsItem, ModHit, InstalledItem, AccountRow, StorageRow, LogEntry, HudEl, LogLine, TitleRun, Para, Pic, VerRow } from "data.slint";
 import { HomePage } from "pages/home.slint";
 import { InstancesPage } from "pages/instances.slint";
 import { ModsPage } from "pages/mods.slint";
 import { HudPage } from "pages/hud.slint";
 import { AccountsPage } from "pages/accounts.slint";
 import { SettingsPage } from "pages/settings.slint";
-export { Star, Flake, Spark, Theme, Account, InstanceData, NewsItem, ModHit, InstalledItem, AccountRow, StorageRow, LogEntry, HudEl, LogLine, TitleRun }
+export { Star, Flake, Spark, Cloud, Theme, Account, InstanceData, NewsItem, ModHit, InstalledItem, AccountRow, StorageRow, LogEntry, HudEl, LogLine, TitleRun, Para, Pic, VerRow }
 
 component NavItem inherits Rectangle {
     in property <image> icon;
@@ -37,10 +38,10 @@ component NavItem inherits Rectangle {
             height: self.width;
             y: (parent.height - self.height) / 2;
             transform-rotation: ta.has-hover ? -6deg : 0;
-            animate tint { duration: 200ms; }
+            animate tint { duration: Theme.snap ? 0ms : 200ms; }
             animate width, transform-rotation { duration: 300ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
         }
-        Text { text: label; color: fg; font-size: 14px; font-weight: active ? 650 : 400; vertical-alignment: center; opacity: collapsed ? 0 : 1; animate color, opacity { duration: 300ms; } }
+        Text { text: label; color: fg; font-size: 14px; font-weight: active ? 650 : 400; vertical-alignment: center; opacity: collapsed ? 0 : 1; animate color { duration: Theme.snap ? 0ms : 300ms; } animate opacity { duration: 300ms; } }
     }
     // the What's new dot, pulsing until the changelog has been opened
     if root.dot: Rectangle {
@@ -67,7 +68,7 @@ component WinButton inherits Rectangle {
     callback clicked();
     width: 46px;
     background: ta.has-hover ? (danger ? #e5484d : Theme.accent.with-alpha(0.14)) : transparent;
-    animate background { duration: 150ms; }
+    animate background { duration: Theme.snap ? 0ms : 150ms; }
     Icon { source: icon; width: 12px; height: 12px; tint: ta.has-hover ? (danger ? #ffffff : Theme.titlebar) : Theme.wc; }
     ta := TouchArea { clicked => { root.clicked(); } }
 }
@@ -80,7 +81,7 @@ component LogItem inherits Rectangle {
     background: Theme.glass2;
     border-width: 1px;
     border-color: open ? Theme.accent.with-alpha(0.4) : Theme.line;
-    animate border-color { duration: 250ms; }
+    animate border-color { duration: Theme.snap ? 0ms : 250ms; }
     height: lay.preferred-height;
     lay := VerticalLayout {
         Rectangle {
@@ -163,6 +164,8 @@ component ModalTitle inherits Text { font-size: 19px; font-weight: 650; color: T
 export component AppWindow inherits Window {
     in property <[Star]> stars;
     in property <[Flake]> snow;
+    in property <[Cloud]> clouds;
+    in property <[Flake]> motes;
     in property <[Spark]> sparks;
     in property <bool> dbg-stars: true;
     in property <bool> dbg-snow: true;
@@ -212,6 +215,33 @@ export component AppWindow inherits Window {
     callback mod-search();
     callback mod-load-more();
     callback mod-install(int);
+    // a project's details window (openProject / openHorizon in mods.js)
+    in-out property <bool> proj-open;
+    in property <bool> proj-loading;
+    in property <string> proj-title;
+    in property <string> proj-summary;
+    in property <image> proj-icon;
+    in property <[string]> proj-chips;
+    in property <string> proj-install-label: "Install";
+    in property <bool> proj-can-install: true;
+    in property <bool> proj-busy;
+    in property <bool> proj-done;
+    in property <bool> proj-switch;
+    in property <bool> proj-on;
+    in property <bool> proj-has-page;
+    in property <[string]> proj-tabs: ["Description", "Gallery", "Versions", "Changelog"];
+    in-out property <int> proj-tab;
+    in property <string> proj-note;
+    in property <[Para]> proj-desc;
+    in property <[Pic]> proj-gallery;
+    in property <[VerRow]> proj-versions;
+    in property <[Para]> proj-changelog;
+    in property <string> proj-by;
+    callback proj-open-hit(int);
+    callback proj-install();
+    callback proj-install-version(int);
+    callback proj-open-page();
+    callback proj-toggled();
     callback mod-toggle(int);
     callback mod-remove(int);
     callback mod-update-all();
@@ -358,12 +388,12 @@ export component AppWindow inherits Window {
     preferred-height: 760px;
     min-width: 820px;
     min-height: 560px;
-    background: #0b0b17;
+    background: Theme.page-bg;
     default-font-family: Theme.font;
     default-font-size: 14px;
 
     if dbg-empty: Rectangle { background: #1b1745; Rectangle { x: 100px + mod(time * 1000, 1000) * 0.5px; y: 100px; width: 40px; height: 40px; background: red; } }
-    if !dbg-empty: Sky { x: 0; y: 0; width: parent.width; height: parent.height; stars: root.stars; snow: root.snow; sparks: root.sparks; t: root.time; back: Theme.bg; hills: Theme.hills; hills-y: Theme.hills-y; moon: Theme.moon; dbg-stars: root.dbg-stars; dbg-snow: root.dbg-snow; xmas: Theme.xmas; dbg-paths: root.dbg-paths; dbg-hills: root.dbg-hills; }
+    if !dbg-empty: Sky { x: 0; y: 0; width: parent.width; height: parent.height; stars: root.stars; snow: root.snow; sparks: root.sparks; t: root.time; back: Theme.bg; hills: Theme.hills; hills-y: Theme.hills-y; moon: Theme.moon; day: Theme.light; clouds: root.clouds; motes: root.motes; dbg-stars: root.dbg-stars; dbg-snow: root.dbg-snow; xmas: Theme.xmas; dbg-paths: root.dbg-paths; dbg-hills: root.dbg-hills; }
 
     // title bar: the logo and name, dragging moves the window, and the window buttons
     Rectangle {
@@ -413,7 +443,7 @@ export component AppWindow inherits Window {
             target <=> root.mod-target; tab <=> root.mod-tab; query <=> root.mod-query; sort <=> root.mod-sort; category <=> root.mod-category; compatible <=> root.mod-compatible;
             rust: root.mod-rust; horizon: root.mod-horizon; source <=> root.mod-source; sub <=> root.mod-sub; banner: root.mod-banner; native-note: root.mod-native-note;
             native(i) => { root.mod-native(i); } update-game => { root.mod-update-game(); }
-            search => { root.mod-search(); } load-more => { root.mod-load-more(); } install(i) => { root.mod-install(i); }
+            search => { root.mod-search(); } load-more => { root.mod-load-more(); } install(i) => { root.mod-install(i); } open(i) => { root.proj-open-hit(i); }
             toggle(i) => { root.mod-toggle(i); } remove(i) => { root.mod-remove(i); } update-all => { root.mod-update-all(); } open-folder => { root.mod-open-folder(); }
         }
         if root.page == 3: HudPage {
@@ -516,7 +546,7 @@ export component AppWindow inherits Window {
                 height: parent.height;
                 border-radius: 14px;
                 background: chip-ta.has-hover ? Theme.accent-soft : Theme.glass2;
-                animate background { duration: 200ms; }
+                animate background { duration: Theme.snap ? 0ms : 200ms; }
                 HorizontalLayout {
                     padding: 8px;
                     spacing: 10px;
@@ -597,6 +627,15 @@ export component AppWindow inherits Window {
                 }
             }
         }
+    }
+
+    if root.proj-open: ProjectWindow {
+        loading: root.proj-loading; title: root.proj-title; summary: root.proj-summary; icon: root.proj-icon; chips: root.proj-chips;
+        install-label: root.proj-install-label; can-install: root.proj-can-install; busy: root.proj-busy; done: root.proj-done;
+        has-switch: root.proj-switch; on: root.proj-on; has-page: root.proj-has-page; tabs: root.proj-tabs; tab <=> root.proj-tab;
+        note: root.proj-note; desc: root.proj-desc; gallery: root.proj-gallery; versions: root.proj-versions; changelog: root.proj-changelog; by: root.proj-by;
+        close => { root.proj-open = false; } install => { root.proj-install(); } install-version(i) => { root.proj-install-version(i); }
+        open-page => { root.proj-open-page(); } toggled => { root.proj-toggled(); }
     }
 
     // the progress dock (.dock .progress), bottom right

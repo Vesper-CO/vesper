@@ -7,6 +7,7 @@
 export struct Star { x: float, y: float, r: float, p: float, s: float, a: float }
 export struct Flake { x: float, y: float, r: float, v: float, p: float, s: float, a: float }
 export struct Spark { x: float, y: float, s: float, p: float }
+export struct Cloud { n: int, x: float, y: float, w: float, h: float, v: float, a: float, par: float }
 
 component Twinkle inherits Path {
     // a four-point spark, 2 x 2 units
@@ -21,6 +22,11 @@ export component Sky inherits Rectangle {
     in property <[Flake]> snow;
     in property <[Spark]> sparks;
     in property <bool> xmas: true;
+    // Light: a sunny day instead (src/js/background-day.js). Rust draws the sky, the sun's glow and turning rays, the
+    // hills, trees and butterflies; Slint moves the sun, clouds, dust and birds.
+    in property <bool> day: false;
+    in property <[Cloud]> clouds;
+    in property <[Flake]> motes;
     in property <image> back;   // sky and glow, window-sized
     in property <image> hills;  // hills, trees and lights, from hills-y down
     in property <length> hills-y;
@@ -40,12 +46,12 @@ export component Sky inherits Rectangle {
     property <float> myp: 330 + sin(t * 0.6 * 1rad) * 5 - my * 3;
     property <length> u: sc * 1px; // one scene unit
 
-    background: #0b0b17;
+    background: day ? #9fd2ff : #0b0b17;
     clip: true;
 
     Image { x: 0; y: 0; width: root.width; height: root.height; source: back; image-fit: fill; }
 
-    for s in dbg-stars ? stars : []: Rectangle {
+    for s in dbg-stars && !day ? stars : []: Rectangle {
         x: ox + (s.x - mx * 3 - s.r) * u;
         y: oy + (s.y - my * 2 - s.r) * u;
         width: s.r * 2 * u;
@@ -54,7 +60,7 @@ export component Sky inherits Rectangle {
         background: white;
         opacity: s.a * (0.55 + 0.45 * sin((t * s.s + s.p) * 1rad));
     }
-    for k in dbg-paths ? sparks : []: Twinkle {
+    for k in dbg-paths && !day ? sparks : []: Twinkle {
         property <float> size: k.s * (0.85 + 0.15 * sin((t * 1.6 + k.p) * 1rad));
         x: ox + (k.x - mx * 4 - size) * u;
         y: oy + (k.y - my * 3 - size) * u;
@@ -73,7 +79,7 @@ export component Sky inherits Rectangle {
     property <float> svy: 220 + r1 * 120;
     property <float> sx: 200 + r1 * 900 + svx * life;
     property <float> sy: 30 + r2 * 190 + svy * life;
-    if dbg-paths && life < 1.1: Path {
+    if dbg-paths && !day && life < 1.1: Path {
         x: ox + (sx - svx * 0.16 - 3) * u;
         y: oy + (sy - svy * 0.16 - 3) * u;
         width: (svx * 0.16 + 6) * u;
@@ -87,12 +93,69 @@ export component Sky inherits Rectangle {
         opacity: max(0, 1 - life / 1.1);
     }
 
-    Image {
+    if !day: Image {
         x: ox + (mxp - 235) * u;
         y: oy + (myp - 205) * u;
         width: 430 * u;
         height: 430 * u;
         source: moon;
+    }
+
+    // the sun's disc (its glow and rays are in the sky picture)
+    if day: Image {
+        x: ox + (mxp - 235) * u;
+        y: oy + (myp - 235) * u;
+        width: 470 * u;
+        height: 470 * u;
+        source: @image-url("../../src/assets/day/sun.svg");
+        opacity: xmas ? 0.9 : 1;
+    }
+    // sunlit dust floating up (not at Christmas)
+    for d in day && !xmas && dbg-stars ? motes : []: Rectangle {
+        property <float> my2: mod(d.y - 60 - d.v * t + 76000, 760) + 60;
+        x: ox + (d.x - mx * 6 + sin((t * 0.4 + d.p) * 1rad) * 14 - d.r) * u;
+        y: oy + (my2 - my * 4 - d.r) * u;
+        width: d.r * 2 * u;
+        height: self.width;
+        border-radius: self.width / 2;
+        background: #fffbe0;
+        opacity: 0.25 + 0.35 * pow(sin((t * d.s + d.p) * 1rad), 2);
+    }
+    // blocky clouds drifting right and around (the same places as in the glass's blurred copy, see background.rs)
+    for c in day ? clouds : []: Image {
+        property <float> span: 1500 + 200 + c.w;
+        property <float> cx: mod(c.x + c.v * t + c.w + 80, span) - c.w - 80;
+        x: ox + (cx - mx * c.par) * u;
+        y: oy + (c.y - my * c.par * 0.5) * u;
+        width: c.w * u;
+        height: c.h * u;
+        opacity: c.a;
+        source: c.n == 0 ? @image-url("../../src/assets/day/cloud-1.svg") : c.n == 1 ? @image-url("../../src/assets/day/cloud-2.svg") : @image-url("../../src/assets/day/cloud-3.svg");
+    }
+    // a little flock of birds crossing now and then: one pass every 26 s
+    property <float> fcycle: 26;
+    property <int> fnum: floor(t / fcycle);
+    property <float> flife: t - fnum * fcycle;
+    property <float> fr: abs(sin(fnum * 39.425 * 1rad) * 9631.77) - floor(abs(sin(fnum * 39.425 * 1rad) * 9631.77));
+    property <float> fv: 70 + fr * 40;
+    property <float> fx: -80 + fv * flife;
+    property <float> fy: 120 + fr * 180;
+    for i in (day && dbg-paths && fx < 1660) ? [0, 1, 2, 3] : []: Path {
+        property <float> o: ceil(i / 2) * (mod(i, 2) == 1 ? 1 : -1);
+        property <float> up: sin((t * 7 + fr * 6 + i * 0.7) * 1rad) * 7;
+        property <float> bx: fx - abs(o) * 34;
+        property <float> by: fy + o * 22 + sin((t + i) * 1rad) * 3;
+        x: ox + (bx - 14) * u;
+        y: oy + (by - 14) * u;
+        width: 28 * u;
+        height: 28 * u;
+        viewbox-width: 28;
+        viewbox-height: 28;
+        commands: "M 3 " + (14 - up) + " Q 10 " + (14 - up * 0.2 - 3) + " 14 14 Q 18 " + (14 - up * 0.2 - 3) + " 25 " + (14 - up);
+        stroke: #33465f;
+        stroke-width: 2.2 * u;
+        stroke-line-cap: round;
+        opacity: 0.75;
     }
 
     if dbg-hills: Image {
@@ -115,7 +178,10 @@ export component Sky inherits Rectangle {
             height: self.width;
             border-radius: self.width / 2;
             background: white;
-            opacity: f.a * (0.8 + 0.2 * sin((t * 2 + f.p) * 1rad));
+            // on the pale day sky a thin blue edge keeps the flakes visible
+            border-width: day ? 0.8 * u : 0;
+            border-color: #6e96beb3;
+            opacity: f.a * (0.8 + 0.2 * sin((t * 2 + f.p) * 1rad)) * (day ? 0.5 : 1);
         }
     }
 }

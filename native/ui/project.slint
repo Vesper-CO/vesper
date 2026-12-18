@@ -1,0 +1,240 @@
+// A project's details window (openProject and openHorizon in src/js/views/mods.js): its header with the install
+// button, then Description, Gallery, Versions and Changelog.
+import { Theme } from "theme.slint";
+import { Button, Chip, Tabs, IconButton, Switch } from "widgets.slint";
+import { Para, Pic, VerRow } from "data.slint";
+
+component ParaView inherits Rectangle {
+    in property <Para> p;
+    height: lay.preferred-height;
+    lay := HorizontalLayout {
+        padding-top: p.kind == 1 ? 10px : p.kind == 2 || p.kind == 5 ? 8px : 0px;
+        spacing: 8px;
+        if p.kind == 3: Text { text: "•"; color: Theme.accent; vertical-alignment: top; }
+        if p.kind != 4: Text {
+            text: p.text;
+            wrap: word-wrap;
+            horizontal-stretch: 1;
+            color: p.kind == 1 || p.kind == 2 || p.kind == 5 ? Theme.text : Theme.text.with-alpha(0.86);
+            font-size: p.kind == 1 ? 19px : p.kind == 2 ? 16px : p.kind == 5 ? 15px : 14px;
+            font-weight: p.kind == 1 ? 700 : p.kind == 2 || p.kind == 5 ? 650 : 400;
+        }
+        if p.kind == 4: Rectangle {
+            horizontal-stretch: 1;
+            height: code.preferred-height + 16px;
+            border-radius: 8px;
+            background: Theme.glass2;
+            code := Text { x: 10px; width: parent.width - 20px; text: p.text; wrap: word-wrap; font-family: Theme.mono; font-size: 12.5px; color: Theme.text; }
+        }
+    }
+}
+
+export component ProjectWindow inherits Rectangle {
+    in property <bool> loading;
+    in property <string> title;
+    in property <string> summary;
+    in property <image> icon;
+    in property <[string]> chips;
+    in property <string> install-label: "Install";
+    in property <bool> can-install: true;
+    in property <bool> busy;
+    in property <bool> done;
+    in property <bool> has-switch; // a built-in native mod: a switch instead of the button
+    in property <bool> on;
+    in property <bool> has-page; // Horizon: "Open page"
+    in property <[string]> tabs: ["Description", "Gallery", "Versions", "Changelog"];
+    in-out property <int> tab: 0;
+    in property <string> note; // Horizon: a line about native or broken mods
+    in property <[Para]> desc;
+    in property <[Pic]> gallery;
+    in property <[VerRow]> versions;
+    in property <[Para]> changelog;
+    in property <string> by;
+    callback close();
+    callback install();
+    callback install-version(int);
+    callback open-page();
+    callback toggled();
+    property <string> key: tabs[tab];
+
+    background: #050510a6;
+    TouchArea { clicked => { root.close(); } }
+    property <float> shown: 0;
+    // set a frame after it appears: a value set while it is created is not animated
+    Timer { interval: 1ms; running: true; triggered => { parent.shown = 1; self.running = false; } }
+    opacity: shown;
+    animate opacity { duration: 200ms; }
+    box := Rectangle {
+        width: min(880px, root.width * 0.94);
+        height: min(root.height * 0.88, body.preferred-height + 48px);
+        y: (root.height - self.height) / 2 + (1 - root.shown) * 20px;
+        animate y { duration: 350ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+        border-radius: 22px;
+        background: Theme.glass-strong;
+        border-width: 1px;
+        border-color: Theme.line;
+        drop-shadow-blur: 80px;
+        drop-shadow-offset-y: 30px;
+        drop-shadow-color: #0000008c;
+        clip: true;
+        TouchArea { } // clicks inside don't close it
+        fl := Flickable {
+            x: 24px;
+            y: 24px;
+            width: parent.width - 48px;
+            height: parent.height - 48px;
+            content-height: body.preferred-height;
+            body := VerticalLayout {
+                spacing: 0px;
+                if root.loading: Rectangle {
+                    height: 220px;
+                    border-radius: 14px;
+                    // .skel: a soft sheen sliding across
+                    background: Theme.glass2;
+                    clip: true;
+                    Rectangle {
+                        width: parent.width * 0.5;
+                        x: (mod(animation-tick() / 1.3s, 1) * 2 - 0.5) * parent.width;
+                        background: @linear-gradient(90deg, #ffffff00 0%, #ffffff14 50%, #ffffff00 100%);
+                    }
+                }
+                if !root.loading: HorizontalLayout {
+                    spacing: 16px;
+                    if root.icon.width > 0: Rectangle {
+                        width: 72px;
+                        height: 72px;
+                        border-radius: 14px;
+                        clip: true;
+                        background: Theme.glass2;
+                        Image { source: root.icon; width: 72px; height: 72px; image-fit: cover; }
+                    }
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        spacing: 4px;
+                        Text { text: root.title; font-size: 22px; font-weight: 700; color: Theme.text; wrap: word-wrap; }
+                        Text { text: root.summary; color: Theme.muted; wrap: word-wrap; }
+                        HorizontalLayout {
+                            spacing: 6px;
+                            alignment: start;
+                            padding-top: 6px;
+                            for c in root.chips: Chip { label: c; }
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: start;
+                        HorizontalLayout {
+                            spacing: 8px;
+                            if root.has-page: Button { label: "Open page"; small: false; clicked => { root.open-page(); } }
+                            if root.has-switch: VerticalLayout { alignment: center; Switch { on: root.on; toggled => { root.toggled(); } } }
+                            if !root.has-switch: Button {
+                                label: root.busy ? "Installing" : root.done ? "Installed" : root.install-label;
+                                busy: root.busy;
+                                small: false;
+                                primary: root.can-install && !root.done;
+                                enabled: root.can-install && !root.busy && !root.done;
+                                clicked => { root.install(); }
+                            }
+                            IconButton { icon: @image-url("icons/close.svg"); clicked => { root.close(); } }
+                        }
+                    }
+                }
+                if !root.loading && root.note != "": Text { text: root.note; color: Theme.muted; wrap: word-wrap; }
+                if !root.loading && root.tabs.length > 1: VerticalLayout {
+                    padding-top: 16px;
+                    padding-bottom: 16px;
+                    HorizontalLayout { alignment: start; Tabs { tabs: root.tabs; current <=> root.tab; chosen => { fl.content-y = 0; } } }
+                }
+                if !root.loading && root.tabs.length <= 1: Rectangle { height: 16px; }
+                // Description
+                if !root.loading && root.key == "Description": VerticalLayout {
+                    spacing: 8px;
+                    for p in root.desc: ParaView { p: p; }
+                    if root.desc.length == 0: Text { text: root.summary; color: Theme.text; wrap: word-wrap; }
+                    if root.by != "": Text { text: root.by; color: Theme.muted; wrap: word-wrap; }
+                }
+                // Gallery: a grid of pictures about 240 px wide (.gallery)
+                if !root.loading && root.key == "Gallery": Rectangle {
+                    property <int> cols: max(1, floor((self.width + 12px) / 252px));
+                    property <length> cw: (self.width - (cols - 1) * 12px) / cols;
+                    property <length> ch: cw * 0.5625 + 26px;
+                    height: root.gallery.length == 0 ? 24px : ceil(root.gallery.length / cols) * (ch + 12px);
+                    if root.gallery.length == 0: Text { x: 0; y: 0; text: "No screenshots."; color: Theme.muted; }
+                    for g[i] in root.gallery: Rectangle {
+                        x: mod(i, parent.cols) * (parent.cw + 12px);
+                        y: floor(i / parent.cols) * (parent.ch + 12px);
+                        width: parent.cw;
+                        height: parent.ch;
+                        Rectangle {
+                            y: 0;
+                            height: parent.width * 0.5625;
+                            border-radius: 12px;
+                            clip: true;
+                            background: Theme.glass2;
+                            Image {
+                                source: g.image;
+                                property <float> zoom: gta.has-hover ? 1.04 : 1;
+                                animate zoom { duration: 350ms; easing: cubic-bezier(0.2, 0.8, 0.2, 1); }
+                                width: parent.width * zoom;
+                                height: parent.height * zoom;
+                                x: (parent.width - self.width) / 2;
+                                y: (parent.height - self.height) / 2;
+                                image-fit: cover;
+                            }
+                            gta := TouchArea { }
+                        }
+                        Text { y: parent.width * 0.5625 + 4px; width: parent.width; text: g.title; font-size: 12px; color: Theme.muted; overflow: elide; }
+                    }
+                }
+                // Versions (.ver rows)
+                if !root.loading && root.key == "Versions": VerticalLayout {
+                    for v[i] in root.versions: Rectangle {
+                        height: vr.preferred-height;
+                        opacity: v.dim ? 0.5 : 1;
+                        vr := HorizontalLayout {
+                            padding-top: 11px;
+                            padding-bottom: 11px;
+                            spacing: 10px;
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 2px;
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    alignment: start;
+                                    Text { text: v.name; font-weight: 700; color: Theme.text; overflow: elide; }
+                                    if v.kind != "": Rectangle {
+                                        width: bt.preferred-width + 16px;
+                                        height: 19px;
+                                        y: 1px;
+                                        border-radius: 99px;
+                                        background: Theme.glass2;
+                                        bt := Text { text: v.kind; font-size: 11.5px; color: v.kind == "release" ? Theme.ok : v.kind == "beta" ? Theme.warn : Theme.danger; }
+                                    }
+                                }
+                                Text { text: v.detail; font-size: 12.5px; color: Theme.muted; wrap: word-wrap; }
+                                if v.line != "": Text { text: v.line; font-size: 12px; color: Theme.muted; wrap: word-wrap; }
+                            }
+                            if v.can-install: VerticalLayout {
+                                alignment: center;
+                                Button {
+                                    label: v.busy ? "Installing" : v.done ? "Installed" : "Install";
+                                    busy: v.busy;
+                                    enabled: !v.busy && !v.done;
+                                    clicked => { root.install-version(i); }
+                                }
+                            }
+                        }
+                        Rectangle { y: parent.height - 1px; height: 1px; background: Theme.line; }
+                    }
+                    if root.versions.length == 0: Text { text: "No versions."; color: Theme.muted; }
+                }
+                // Changelog
+                if !root.loading && root.key == "Changelog": VerticalLayout {
+                    spacing: 8px;
+                    for p in root.changelog: ParaView { p: p; }
+                    if root.changelog.length == 0: Text { text: "No changelog."; color: Theme.muted; }
+                }
+                Rectangle { height: 4px; }
+            }
+        }
+    }
+}

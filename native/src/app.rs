@@ -65,6 +65,11 @@ struct St {
     cf_cats: HashMap<String, Vec<(String, String)>>,
     modrinth_cats: Option<Value>,
     installed: Vec<Value>,
+    // a project's details window: (instance, horizon, curseforge, modpack, project id, list row), its version ids
+    proj: Option<(instances::Instance, bool, bool, bool, String, usize)>,
+    proj_versions: Vec<String>,
+    proj_token: u64,
+    proj_page: String,
     // the New / Edit window
     form_inst: Option<instances::Instance>,
     versions: Vec<(String, String)>,
@@ -679,38 +684,48 @@ fn mod_install(u: &AppWindow, n: usize) {
     let (hit, horizon) = st(|s| (s.hits.get(n).cloned(), s.horizon));
     let Some(hit) = hit else { return };
     let model = u.get_mod_hits();
-    let set = move |u: &AppWindow, busy: bool, installed: bool| {
-        let model = u.get_mod_hits();
-        if let Some(mut r) = model.row_data(n) { r.busy = busy; r.installed = installed; model.set_row_data(n, r); }
-    };
     if let Some(mut r) = model.row_data(n) { r.busy = true; model.set_row_data(n, r); }
     let req = st(|s| s.request);
-    let fresh = move || st(|s| s.request) == req;
+    let modpack = u.get_mod_tab() == 3 && inst.loader != "rust";
+    let pid = s(if horizon { &hit["id"] } else { &hit["project_id"] });
+    install_project(u, inst, horizon, u.get_mod_source() == 1, modpack, pid, None, move |u, ok| {
+        if st(|s| s.request) != req { return; }
+        let model = u.get_mod_hits();
+        if let Some(mut r) = model.row_data(n) { r.busy = false; r.installed = ok; model.set_row_data(n, r); }
+    });
+}
+
+/// Installs a project (a `version` of it, or the newest that fits) into `inst`, or makes an instance from a modpack;
+/// says how it went, then calls `done` with whether it worked (quickInstall in mods.js).
+fn install_project(u: &AppWindow, inst: instances::Instance, horizon: bool, cf: bool, modpack: bool, pid: String, version: Option<String>, done: impl FnOnce(&AppWindow, bool) + Send + 'static) {
     if horizon {
-        spawn(u, horizon_mods::horizon_install(inst.id, s(&hit["id"])), move |u, r| match r {
-            Ok(name) => { toast(u, &format!("Installed {name}. It is switched on: start the game to use it."), 1); if fresh() { set(u, false, true); } }
-            Err(e) => { toast(u, &e.0, 2); if fresh() { set(u, false, false); } }
+        spawn(u, horizon_mods::horizon_install(inst.id, pid), move |u, r| match r {
+            Ok(name) => { toast(u, &format!("Installed {name}. It is switched on: start the game to use it."), 1); done(u, true); }
+            Err(e) => { toast(u, &e.0, 2); done(u, false); }
         });
-    } else if u.get_mod_tab() == 3 && inst.loader != "rust" && u.get_mod_source() == 1 {
-        spawn(u, curseforge::curseforge_install_modpack(app().clone(), s(&hit["project_id"]), None), move |u, r| match r {
+    } else if modpack && cf {
+        let file = version.and_then(|v| v.parse::<u64>().ok());
+        spawn(u, curseforge::curseforge_install_modpack(app().clone(), pid, file), move |u, r| match r {
             Ok(v) => {
                 reload_instances(u);
                 let (name, skipped) = (s(&v["instance"]["name"]), v["skipped"].as_array().map(|a| a.len()).unwrap_or(0));
                 toast(u, &if skipped > 0 {
                     format!("Created instance \"{name}\". {skipped} file{} could not be downloaded because their authors forbid it: see vesper-missing-mods.txt in the instance folder.", if skipped > 1 { "s" } else { "" })
                 } else { format!("Created instance \"{name}\". Press Play to finish setup.") }, 1);
-                if fresh() { set(u, false, true); }
+                done(u, true);
             }
-            Err(e) => { toast(u, &e.0, 2); if fresh() { set(u, false, false); } }
+            Err(e) => { toast(u, &e.0, 2); done(u, false); }
         });
-    } else if u.get_mod_tab() == 3 && inst.loader != "rust" {
-        spawn(u, modrinth::modrinth_install_modpack(app().clone(), s(&hit["project_id"]), None), move |u, r| match r {
-            Ok(i) => { reload_instances(u); toast(u, &format!("Created instance \"{}\". Press Play to finish setup.", i.name), 1); if fresh() { set(u, false, true); } }
-            Err(e) => { toast(u, &e.0, 2); if fresh() { set(u, false, false); } }
+    } else if modpack {
+        spawn(u, modrinth::modrinth_install_modpack(app().clone(), pid, version), move |u, r| match r {
+            Ok(i) => { reload_instances(u); toast(u, &format!("Created instance \"{}\". Press Play to finish setup.", i.name), 1); done(u, true); }
+            Err(e) => { toast(u, &e.0, 2); done(u, false); }
         });
     } else {
-        let (cf, id, pid) = (u.get_mod_source() == 1, inst.id, s(&hit["project_id"]));
-        spawn(u, async move { if cf { curseforge::curseforge_install(app().clone(), id, pid, None).await } else { modrinth::modrinth_install(app().clone(), id, pid, None).await } }, move |u, r| match r {
+        let id = inst.id;
+        spawn(u, async move {
+            if cf { curseforge::curseforge_install(app().clone(), id, pid, version.and_then(|v| v.parse().ok())).await } else { modrinth::modrinth_install(app().clone(), id, pid, version).await }
+        }, move |u, r| match r {
             Ok(names) => {
                 let msg = if names.len() > 1 {
                     format!("Installed {} and {} required {}", names[names.len() - 1], names.len() - 1, if names.len() == 2 { "dependency" } else { "dependencies" })
@@ -718,11 +733,323 @@ fn mod_install(u: &AppWindow, n: usize) {
                     format!("Installed {}", names.first().cloned().unwrap_or_else(|| "content".into()))
                 };
                 toast(u, &msg, 1);
-                if fresh() { set(u, false, true); }
+                done(u, true);
             }
-            Err(e) => { toast(u, &e.0, 2); if fresh() { set(u, false, false); } }
+            Err(e) => { toast(u, &e.0, 2); done(u, false); }
         });
     }
+}
+
+// ---------- a project's details window (openProject / openHorizon in mods.js) ----------
+
+/// The loaders whose mods run on each instance loader (LOADER_COMPAT in mods.js).
+fn loader_compat(loader: &str) -> &'static [&'static str] {
+    match loader { "fabric" => &["fabric"], "quilt" => &["quilt", "fabric"], "forge" => &["forge"], "neoforge" => &["neoforge"], _ => &[] }
+}
+
+/// Opens the window for hit `n` of the Mod Library list and loads the project.
+fn open_project(u: &AppWindow, n: usize) {
+    let Some(inst) = mod_inst(u) else { return };
+    let (hit, horizon) = st(|s| (s.hits.get(n).cloned(), s.horizon));
+    let Some(hit) = hit else { return };
+    let cf = u.get_mod_source() == 1;
+    let pid = s(if horizon { &hit["id"] } else { &hit["project_id"] });
+    let token = st(|s| { s.proj_token += 1; s.proj = Some((inst.clone(), horizon, cf, false, pid.clone(), n)); s.proj_versions.clear(); s.proj_token });
+    u.set_proj_loading(true);
+    u.set_proj_tab(0);
+    u.set_proj_icon(u.get_mod_hits().row_data(n).map(|r| r.icon).unwrap_or_default());
+    u.set_proj_title("".into());
+    u.set_proj_summary("".into());
+    u.set_proj_note("".into());
+    u.set_proj_by("".into());
+    u.set_proj_chips(m(vec![]));
+    u.set_proj_desc(m(vec![]));
+    u.set_proj_gallery(m(vec![]));
+    u.set_proj_versions(m(vec![]));
+    u.set_proj_changelog(m(vec![]));
+    u.set_proj_open(true);
+    let fresh = move || st(|s| s.proj_token) == token;
+    if horizon {
+        spawn(u, horizon_mods::horizon_project(inst.id, pid), move |u, r| {
+            if !fresh() { return; }
+            match r { Ok(p) => show_horizon_project(u, &p, token), Err(e) => { u.set_proj_open(false); toast(u, &e.0, 2); } }
+        });
+    } else {
+        spawn(u, async move {
+            if cf {
+                let r = curseforge::curseforge_project(pid).await.map_err(|e| e.0)?;
+                Ok((r["project"].clone(), r["versions"].as_array().cloned().unwrap_or_default()))
+            } else {
+                futures_util::future::try_join(modrinth::modrinth_project(pid.clone()), modrinth::modrinth_versions(pid)).await.map_err(|e| e.0)
+            }
+        }, move |u, r: Result<(Value, Vec<Value>), String>| {
+            if !fresh() { return; }
+            match r { Ok((p, vs)) => show_project(u, &p, vs, token), Err(e) => { u.set_proj_open(false); toast(u, &e, 2); } }
+        });
+    }
+}
+
+fn show_project(u: &AppWindow, p: &Value, vs: Vec<Value>, token: u64) {
+    let Some((inst, _, cf, _, pid, n)) = st(|s| s.proj.clone()) else { return };
+    let ptype = s(&p["project_type"]);
+    let modpack = ptype == "modpack" && inst.loader != "rust";
+    st(|s| if let Some(pr) = s.proj.as_mut() { pr.3 = modpack; });
+    let allowed = loader_compat(&inst.loader);
+    let strs = |v: &Value| -> Vec<String> { v.as_array().into_iter().flatten().map(s).collect() };
+    let fits = |v: &Value| (inst.loader == "rust" && ptype != "mod")
+        || (strs(&v["game_versions"]).contains(&inst.mc_version) && (ptype != "mod" || strs(&v["loaders"]).iter().any(|l| allowed.contains(&l.as_str()))));
+    u.set_proj_title(s(&p["title"]).into());
+    u.set_proj_summary(s(&p["description"]).into());
+    let mut chips = vec![format!("{} downloads", data::fmt_num(p["downloads"].as_u64().unwrap_or(0)))];
+    if cf { chips.push("CurseForge".into()); } else if !s(&p["license"]["id"]).is_empty() { chips.push(s(&p["license"]["id"])); }
+    u.set_proj_chips(m(chips.into_iter().map(SharedString::from).collect()));
+    u.set_proj_install_label(if ptype == "modpack" { "Install as instance" } else { "Install" }.into());
+    let installed = u.get_mod_hits().row_data(n).is_some_and(|r| r.installed && r.id.as_str() == pid);
+    u.set_proj_can_install(true);
+    u.set_proj_busy(false);
+    u.set_proj_done(installed);
+    u.set_proj_switch(false);
+    u.set_proj_has_page(false);
+    u.set_proj_tabs(m(["Description", "Gallery", "Versions", "Changelog"].into_iter().map(SharedString::from).collect()));
+    u.set_proj_desc(m(to_paras(&s(&p["body"]))));
+    let vs: Vec<Value> = vs.into_iter().take(60).collect();
+    u.set_proj_versions(m(vs.iter().map(|v| {
+        let ok = fits(v);
+        let games = strs(&v["game_versions"]);
+        let last3 = games[games.len().saturating_sub(3)..].join(", ");
+        VerRow {
+            name: s(&v["name"]).into(),
+            kind: s(&v["version_type"]).into(),
+            detail: format!("{}, {last3}, {}{}", s(&v["version_number"]), strs(&v["loaders"]).join(", "), if ok { "" } else { " (not compatible with this instance)" }).into(),
+            line: "".into(),
+            dim: !ok,
+            can_install: ptype == "modpack" || ok,
+            busy: false,
+            done: false,
+        }
+    }).collect()));
+    let mut log = vec![];
+    for v in vs.iter().filter(|v| !s(&v["changelog"]).trim().is_empty()).take(12) {
+        log.push(Para { text: s(&v["name"]).into(), kind: 5 });
+        log.extend(to_paras(&s(&v["changelog"])));
+    }
+    u.set_proj_changelog(m(log));
+    st(|s| s.proj_versions = vs.iter().map(|v| s_id(v)).collect());
+    let gallery: Vec<(String, String)> = p["gallery"].as_array().into_iter().flatten().map(|g| (s(&g["url"]), s(&g["title"]))).filter(|g| !g.0.is_empty()).take(24).collect();
+    u.set_proj_gallery(m(gallery.iter().map(|g| Pic { image: Image::default(), title: g.1.clone().into() }).collect()));
+    u.set_proj_loading(false);
+    load_gallery(u, gallery.into_iter().map(|g| g.0).collect(), token);
+}
+
+/// A version's id as text (CurseForge's are numbers).
+fn s_id(v: &Value) -> String { v["id"].as_str().map(String::from).unwrap_or_else(|| v["id"].to_string()) }
+
+/// The gallery's pictures, three at a time, into the window if it still shows the same project.
+fn load_gallery(u: &AppWindow, urls: Vec<String>, token: u64) {
+    let urls: Vec<(usize, String)> = urls.into_iter().enumerate().collect();
+    for chunk in urls.chunks(3).map(|c| c.to_vec()) {
+        thread(u, move || chunk.into_iter().filter_map(|(n, url)| data::picture(&url, 640).map(|p| (n, p))).collect::<Vec<_>>(), move |u, pics| {
+            if st(|s| s.proj_token) != token { return; }
+            let model = u.get_proj_gallery();
+            for (n, px) in pics { if let Some(mut r) = model.row_data(n) { r.image = Image::from_rgba8(px); model.set_row_data(n, r); } }
+        });
+    }
+}
+
+/// The Horizon library's window: chips, notes, screenshots, description and the newest versions (openHorizon).
+fn show_horizon_project(u: &AppWindow, p: &Value, token: u64) {
+    let num = |k: &str| p[k].as_u64().unwrap_or(0);
+    u.set_proj_title(s(&p["name"]).into());
+    u.set_proj_summary(s(&p["summary"]).into());
+    let mut chips: Vec<String> = vec![];
+    if p["new"].as_bool().unwrap_or(false) { chips.push("New".into()); }
+    chips.push(format!("{} downloads", data::fmt_num(num("downloads"))));
+    if num("stars") > 0 { chips.push(format!("\u{2605} {}", data::fmt_num(num("stars")))); }
+    for k in ["version", "license"] { if !s(&p[k]).is_empty() { chips.push(s(&p[k])); } }
+    if p["signed"].as_bool().unwrap_or(false) { chips.push("Signed".into()); }
+    if !s(&p["updated"]).is_empty() { chips.push(format!("Updated {}", days_ago(&s(&p["updated"])).unwrap_or_else(|| s(&p["updated"])))); }
+    chips.extend(p["tags"].as_array().into_iter().flatten().take(2).map(s));
+    u.set_proj_chips(m(chips.into_iter().map(SharedString::from).collect()));
+    // the button follows hButton() in mods.js, like the list's
+    let row = hit_row(p, true);
+    u.set_proj_switch(row.switch);
+    u.set_proj_on(row.on);
+    u.set_proj_install_label(if row.note != "" { row.note.clone() } else if row.update { "Update".into() } else { "Install".into() });
+    u.set_proj_can_install(row.note == "");
+    u.set_proj_done(row.installed);
+    u.set_proj_busy(false);
+    u.set_proj_has_page(!s(&p["page"]).is_empty());
+    let support = s(&p["support"]);
+    let mut note = match support.as_str() {
+        "builtin" => "Built into your game. Switch it on or off with the switch above; a change applies the next time you start the game.".to_string(),
+        "native" | "pending" => "Native mods are compiled into the game when Vesper's client is built, and the client is rebuilt every week with every native mod in the library that works on that week's Horizon. This one will be in a later build.".to_string(),
+        _ => String::new(),
+    };
+    if p["broken"].as_bool().unwrap_or(false) {
+        if !note.is_empty() { note.push_str("\n\n"); }
+        note.push_str("The registry found that this mod does not apply on the newest Horizon, so it is probably missing from the build until its author updates it.");
+    }
+    u.set_proj_note(note.into());
+    let shots: Vec<String> = p["screenshots"].as_array().into_iter().flatten().map(s).collect();
+    let mut tabs = vec!["Description"];
+    if !shots.is_empty() { tabs.push("Gallery"); }
+    tabs.push("Versions");
+    u.set_proj_tabs(m(tabs.into_iter().map(SharedString::from).collect()));
+    let desc = s(&p["description"]);
+    let desc = if desc.trim().is_empty() { s(&p["summary"]) } else { desc };
+    u.set_proj_desc(m(to_paras(&desc)));
+    let names: Vec<String> = p["authors"].as_array().into_iter().flatten().map(s).collect();
+    let owners: Vec<String> = p["owners"].as_array().into_iter().flatten().map(s).collect();
+    let who = if names.is_empty() { owners.join(", ") } else { names.join(", ") };
+    u.set_proj_by(if who.is_empty() { String::new() } else if s(&p["source"]).is_empty() { format!("By {who}") } else { format!("By {who} \u{b7} source: {}", s(&p["source"])) }.into());
+    u.set_proj_versions(m(p["versions"].as_array().into_iter().flatten().map(|v| {
+        let mut detail = s(&v["game"]);
+        for (k, pre) in [("side", ", "), ("published", ", ")] { if !s(&v[k]).is_empty() { detail.push_str(pre); detail.push_str(&s(&v[k])); } }
+        if v["taken_down"].as_bool().unwrap_or(false) { detail.push_str(", taken down"); }
+        if v["broken"].as_bool().unwrap_or(false) { detail.push_str(", does not build on the newest Horizon"); }
+        let line: String = s(&v["changelog"]).lines().next().unwrap_or("").chars().take(160).collect();
+        VerRow { name: s(&v["version"]).into(), kind: "".into(), detail: detail.into(), line: line.into(), dim: false, can_install: false, busy: false, done: false }
+    }).collect()));
+    u.set_proj_changelog(m(vec![]));
+    u.set_proj_gallery(m(shots.iter().map(|_| Pic { image: Image::default(), title: "".into() }).collect()));
+    let page = s(&p["page"]);
+    st(|st| st.proj_page = page);
+    u.set_proj_loading(false);
+    load_gallery(u, shots, token);
+}
+
+/// The window's own Install button, or a version's (`ver`).
+fn project_install(u: &AppWindow, ver: Option<usize>) {
+    let Some((inst, horizon, cf, modpack, pid, n)) = st(|s| s.proj.clone()) else { return };
+    let token = st(|s| s.proj_token);
+    let version = ver.and_then(|i| st(|s| s.proj_versions.get(i).cloned()));
+    let req = st(|s| s.request);
+    let set_row = move |u: &AppWindow, busy: bool, done: bool| {
+        if let Some(i) = ver {
+            let model = u.get_proj_versions();
+            if let Some(mut r) = model.row_data(i) { r.busy = busy; r.done = done; model.set_row_data(i, r); }
+        } else { u.set_proj_busy(busy); u.set_proj_done(done); }
+    };
+    set_row(u, true, false);
+    install_project(u, inst, horizon, cf, modpack, pid, version, move |u, ok| {
+        if st(|s| s.proj_token) == token { set_row(u, false, ok); }
+        // the list's row shows it too
+        if ok && st(|s| s.request) == req {
+            let model = u.get_mod_hits();
+            if let Some(mut r) = model.row_data(n) { r.installed = true; r.update = false; model.set_row_data(n, r); }
+        }
+    });
+}
+
+/// Markdown or HTML (Modrinth and CurseForge descriptions, changelogs) as plain paragraphs, headings, list items and
+/// code: pictures, badges and link addresses are left out, since the window shows text only (md() in util.js).
+pub fn to_paras(src: &str) -> Vec<Para> {
+    let mut text = src.replace("\r\n", "\n");
+    // comments, then HTML: block ends become line breaks, list items and headings become their markdown
+    while let (Some(a), Some(b)) = (text.find("<!--"), text.find("-->")) { if b < a { break; } text.replace_range(a..b + 3, ""); }
+    if text.contains('<') {
+        let mut out = String::with_capacity(text.len());
+        let mut rest = text.as_str();
+        while let Some(i) = rest.find('<') {
+            out.push_str(&rest[..i]);
+            let Some(j) = rest[i..].find('>') else { out.push_str(&rest[i..]); rest = ""; break };
+            let tag = rest[i + 1..i + j].trim().to_ascii_lowercase();
+            let name: String = tag.trim_start_matches('/').chars().take_while(|c| c.is_ascii_alphanumeric()).collect();
+            let closing = tag.starts_with('/');
+            match name.as_str() {
+                "br" => out.push('\n'),
+                "p" | "div" | "table" | "tr" | "ul" | "ol" | "blockquote" | "center" | "details" | "summary" => out.push_str("\n\n"),
+                "li" if !closing => out.push_str("\n- "),
+                "h1" if !closing => out.push_str("\n\n# "),
+                "h2" | "h3" if !closing => out.push_str("\n\n## "),
+                "h4" | "h5" | "h6" if !closing => out.push_str("\n\n### "),
+                "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "li" => out.push_str("\n\n"),
+                "td" | "th" => out.push(' '),
+                "pre" => out.push_str("\n```\n"),
+                _ => {}
+            }
+            rest = &rest[i + j + 1..];
+        }
+        out.push_str(rest);
+        text = out;
+    }
+    for (a, b) in [("&nbsp;", " "), ("&lt;", "<"), ("&gt;", ">"), ("&quot;", "\""), ("&#39;", "'"), ("&#x27;", "'"), ("&apos;", "'"), ("&mdash;", "\u{2014}"), ("&ndash;", "\u{2013}"), ("&hellip;", "\u{2026}"), ("&amp;", "&")] {
+        text = text.replace(a, b);
+    }
+    let mut out: Vec<Para> = vec![];
+    let mut para = String::new();
+    let flush = |para: &mut String, out: &mut Vec<Para>| {
+        let t = para.split_whitespace().collect::<Vec<_>>().join(" ");
+        if !t.is_empty() { out.push(Para { text: t.into(), kind: 0 }); }
+        para.clear();
+    };
+    let mut code: Option<String> = None;
+    for line in text.lines() {
+        let l = line.trim();
+        if l.starts_with("```") {
+            match code.take() {
+                Some(c) => { if !c.trim().is_empty() { out.push(Para { text: c.trim_end().into(), kind: 4 }); } }
+                None => { flush(&mut para, &mut out); code = Some(String::new()); }
+            }
+            continue;
+        }
+        if let Some(c) = code.as_mut() { c.push_str(line); c.push('\n'); continue; }
+        if l.is_empty() || l.chars().all(|c| matches!(c, '-' | '=' | '*' | '_' | '|' | ':' | ' ')) { flush(&mut para, &mut out); continue; }
+        if l.starts_with('#') {
+            flush(&mut para, &mut out);
+            let level = l.chars().take_while(|&c| c == '#').count();
+            let t = inline_md(l.trim_start_matches('#').trim());
+            if !t.is_empty() { out.push(Para { text: t.into(), kind: if level <= 1 { 1 } else { 2 } }); }
+            continue;
+        }
+        let bullet = ["- ", "* ", "+ "].iter().find_map(|b| l.strip_prefix(b))
+            .or_else(|| { let d = l.chars().take_while(|c| c.is_ascii_digit()).count(); if d > 0 { l[d..].strip_prefix(". ").or_else(|| l[d..].strip_prefix(") ")) } else { None } });
+        if let Some(b) = bullet {
+            flush(&mut para, &mut out);
+            let t = inline_md(b.trim());
+            if !t.is_empty() { out.push(Para { text: t.into(), kind: 3 }); }
+            continue;
+        }
+        let clean = inline_md(l.trim_start_matches('>').trim()).replace('|', " ");
+        if clean.is_empty() { continue; }
+        if !para.is_empty() { para.push(' '); }
+        para.push_str(&clean);
+    }
+    flush(&mut para, &mut out);
+    if let Some(c) = code { if !c.trim().is_empty() { out.push(Para { text: c.trim_end().into(), kind: 4 }); } }
+    out.truncate(400);
+    out
+}
+
+/// One line's inline markdown as plain text: pictures dropped, links keep their words, emphasis marks removed.
+fn inline_md(l: &str) -> String {
+    let mut s = String::with_capacity(l.len());
+    let c: Vec<char> = l.chars().collect();
+    let mut i = 0;
+    // the index just after the `)` that closes a `(` at `from`, if any
+    let close = |from: usize| -> Option<usize> { let mut d = 0; for (k, &ch) in c.iter().enumerate().skip(from) { if ch == '(' { d += 1; } if ch == ')' { d -= 1; if d == 0 { return Some(k + 1); } } } None };
+    while i < c.len() {
+        if c[i] == '!' && c.get(i + 1) == Some(&'[') {
+            // a picture, perhaps inside a link: skip it
+            if let Some(e) = c[i..].iter().position(|&x| x == ']').map(|p| p + i) {
+                if c.get(e + 1) == Some(&'(') { if let Some(k) = close(e + 1) { i = k; continue; } }
+            }
+        }
+        if c[i] == '[' {
+            if let Some(e) = c[i..].iter().position(|&x| x == ']').map(|p| p + i) {
+                if c.get(e + 1) == Some(&'(') {
+                    if let Some(k) = close(e + 1) { s.push_str(&inline_md(&c[i + 1..e].iter().collect::<String>())); i = k; continue; }
+                }
+            }
+        }
+        match c[i] {
+            '*' | '`' | '~' => {}
+            '_' if i == 0 || i + 1 == c.len() || !c[i - 1].is_alphanumeric() || !c[i + 1].is_alphanumeric() => {}
+            ch => s.push(ch),
+        }
+        i += 1;
+    }
+    s.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// A built-in native mod's switch (hNative in mods.js).
@@ -897,11 +1224,34 @@ fn copy_text(text: &str) {
 
 // ---------- settings, storage, updates, phone ----------
 
-/// Christmas on or off: the accents, the snow and the trees (applyTheme() in state.js).
-fn apply_theme(u: &AppWindow, xmas: bool) {
-    background::XMAS.store(xmas, std::sync::atomic::Ordering::Relaxed);
-    u.global::<Theme>().set_xmas(xmas);
+/// Dark or light, Christmas on or off: the colours, the sky, the snow and the trees (applyTheme() in state.js).
+fn apply_theme(u: &AppWindow, light: bool, xmas: bool) {
+    use std::sync::atomic::Ordering::Relaxed;
+    background::XMAS.store(xmas, Relaxed);
+    background::DAY.store(light, Relaxed);
+    // with the sky drawn on the worker thread, show_theme runs when its pictures in this theme arrive
+    if !background::WORKER.load(Relaxed) { show_theme(u, light, xmas); }
+}
+
+/// Switches the window's colours at once (no fades through the old ones), in the frame the matching sky is shown.
+pub fn show_theme(u: &AppWindow, light: bool, xmas: bool) {
+    let th = u.global::<Theme>();
+    if th.get_light() == light && th.get_xmas() == xmas { return; }
+    th.set_snap(true);
+    th.set_xmas(xmas);
+    th.set_light(light);
     set_title(u);
+    let w = u.as_weak();
+    slint::Timer::single_shot(std::time::Duration::from_millis(80), move || {
+        if let Some(u) = w.upgrade() { u.global::<Theme>().set_snap(false); }
+    });
+}
+
+/// VESPER_TEST=light|lightxmas: shows a theme without saving it, for checking.
+pub fn test_theme(u: &AppWindow, light: bool, xmas: bool) {
+    u.set_set_dark(!light);
+    u.set_set_christmas(xmas);
+    apply_theme(u, light, xmas);
 }
 
 /// The greeting in Home's hero, a letter at a time so it can carry the title's gradient (the software renderer
@@ -909,7 +1259,13 @@ fn apply_theme(u: &AppWindow, xmas: bool) {
 fn set_title(u: &AppWindow) {
     let name = u.global::<Account>().get_name();
     let text = if name == "Sign in" { "Welcome to Vesper".to_string() } else { format!("{}, {name}", u.get_greeting()) };
-    let stops: [(f32, u32); 3] = if u.global::<Theme>().get_xmas() { [(0.0, 0xffffff), (0.55, 0xffb3b3), (1.0, 0x7be0a0)] } else { [(0.0, 0xffffff), (0.6, 0xc9bfff), (1.0, 0x8f7cff)] };
+    let th = u.global::<Theme>();
+    let stops: [(f32, u32); 3] = match (th.get_light(), th.get_xmas()) {
+        (false, true) => [(0.0, 0xffffff), (0.55, 0xffb3b3), (1.0, 0x7be0a0)],
+        (false, false) => [(0.0, 0xffffff), (0.6, 0xc9bfff), (1.0, 0x8f7cff)],
+        (true, true) => [(0.0, 0x8e1b22), (0.5, 0x5e5237), (1.0, 0x1f8a4c)],
+        (true, false) => [(0.0, 0x0e2747), (0.5, 0x17468f), (1.0, 0x1f64d6)],
+    };
     let at = |t: f32| -> Color {
         let i = if t <= stops[1].0 { 0 } else { 1 };
         let (a, b) = (stops[i], stops[i + 1]);
@@ -924,7 +1280,7 @@ fn set_title(u: &AppWindow) {
 
 fn load_settings(u: &AppWindow) {
     let s = settings::load();
-    apply_theme(u, s.christmas);
+    apply_theme(u, s.theme == "light", s.christmas);
     u.set_set_dark(s.theme != "light");
     u.set_set_christmas(s.christmas);
     u.set_set_ram(s.default_ram_mb as f32);
@@ -935,7 +1291,7 @@ fn load_settings(u: &AppWindow) {
 }
 
 fn save_settings(u: &AppWindow) {
-    apply_theme(u, u.get_set_christmas());
+    apply_theme(u, !u.get_set_dark(), u.get_set_christmas());
     let s = settings::Settings {
         theme: if u.get_set_dark() { "dark" } else { "light" }.into(),
         christmas: u.get_set_christmas(),
@@ -1000,14 +1356,35 @@ fn newer(a: &str, b: &str) -> bool {
 
 /// `quiet`: the check when Vesper starts, which says nothing unless there is an update.
 fn check_updates(u: &AppWindow, quiet: bool) {
-    spawn(u, async {
-        let v: Value = reqwest::get("https://github.com/Vesper-CO/vesper/releases/latest/download/latest.json").await.map_err(|e| e.to_string())?
-            .json().await.map_err(|e| e.to_string())?;
-        Ok::<String, String>(s(&v["version"]))
-    }, move |u, r| match r {
-        Ok(v) if newer(&v, env!("CARGO_PKG_VERSION_LAUNCHER")) => ask(u, &format!("Vesper {v} is available. You are on version {}.", env!("CARGO_PKG_VERSION_LAUNCHER")), "Download", |_| open("https://playvesper.xyz")),
+    spawn(u, updater::latest(), move |u, r| match r {
+        Ok(v) if newer(&s(&v["version"]), env!("CARGO_PKG_VERSION_LAUNCHER")) => {
+            let (ver, cur) = (s(&v["version"]), env!("CARGO_PKG_VERSION_LAUNCHER"));
+            match updater::entry(&v) {
+                // this release has this app's exe: update in place (promptUpdate in shell.js)
+                Some((url, sig)) => ask(u, &format!("Vesper {ver} is available. You are on version {cur}. Vesper downloads it, then restarts."), "Update now", move |u| install_update(u, ver, url, sig)),
+                None => ask(u, &format!("Vesper {ver} is available. You are on version {cur}."), "Download", |_| open("https://playvesper.xyz")),
+            }
+        }
         Ok(_) => if !quiet { toast(u, "Vesper is up to date", 1) },
         Err(e) => if !quiet { toast(u, &format!("Could not check for updates: {e}"), 2) },
+    });
+}
+
+/// Downloads the new version with the progress dock showing, then starts it and closes this one.
+fn install_update(u: &AppWindow, ver: String, url: String, sig: String) {
+    let label = format!("Downloading Vesper {ver}");
+    toast(u, &format!("{label}..."), 1);
+    spawn(u, async move {
+        use tauri::Emitter;
+        updater::install(&url, &sig, |done, total| { let _ = app().emit("progress", json!({ "label": label, "done": done, "total": total })); }).await
+    }, |u, r| match r {
+        Ok(exe) => {
+            match std::process::Command::new(&exe).spawn() {
+                Ok(_) => { let _ = slint::quit_event_loop(); }
+                Err(e) => toast(u, &format!("Updated. Start Vesper again to use the new version ({e})."), 1),
+            }
+        }
+        Err(e) => { u.set_progress_total(0.0); toast(u, &e, 2); }
     });
 }
 
@@ -1373,6 +1750,15 @@ pub fn init(ui: &AppWindow) {
     on!(on_mod_search, |u| search_soon(u));
     on!(on_mod_load_more, |u| mod_search(u, false));
     on!(on_mod_install, |u, i| mod_install(u, i as usize));
+    on!(on_proj_open_hit, |u, i| open_project(u, i as usize));
+    on!(on_proj_install, |u| project_install(u, None));
+    on!(on_proj_install_version, |u, i| project_install(u, Some(i as usize)));
+    on!(on_proj_open_page, |u| { let p = st(|s| s.proj_page.clone()); if !p.is_empty() { open(&p); } });
+    on!(on_proj_toggled, |u| {
+        let Some(n) = st(|s| s.proj.as_ref().map(|p| p.5)) else { return };
+        native_toggle(u, n);
+        u.set_proj_on(u.get_mod_hits().row_data(n).map(|r| r.on).unwrap_or(false));
+    });
     on!(on_mod_toggle, |u, i| installed_act(u, i as usize, false));
     on!(on_mod_remove, |u, i| installed_act(u, i as usize, true));
     on!(on_mod_update_all, |u| update_all(u));
@@ -1509,6 +1895,14 @@ pub fn test_rust_library(u: &AppWindow) {
     u.set_page(2);
     u.set_mod_target(n as i32);
     mod_search(u, true);
+}
+
+/// VESPER_TEST=project|horizonproject: searches the Mod Library (Modrinth, or a Rust instance's Horizon library) and
+/// opens the first result's details window (reads only).
+pub fn test_project(u: &AppWindow, horizon: bool) {
+    if horizon { test_rust_library(u); } else { u.set_page(2); u.set_mod_tab(0); u.set_mod_source(0); mod_search(u, true); }
+    let w = u.as_weak();
+    Timer::single_shot(Duration::from_millis(5000), move || { if let Some(u) = w.upgrade() { open_project(&u, 0); } });
 }
 
 pub fn test_toast(u: &AppWindow) { toast(u, "Installed Sodium and 1 required dependency", 1); }

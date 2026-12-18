@@ -54,3 +54,9 @@ export struct LogLine { text: string, kind: int }
 
 // One letter of Home's title, in its colour along the title's gradient
 export struct TitleRun { t: string, c: color }
+
+// A project's details window (openProject / openHorizon in mods.js)
+// kind: 0 text, 1 big heading, 2 heading, 3 bullet, 4 code, 5 a version's name (Changelog)
+export struct Para { text: string, kind: int }
+export struct Pic { image: image, title: string }
+export struct VerRow { name: string, kind: string, detail: string, line: string, dim: bool, can-install: bool, busy: bool, done: bool }
