@@ -129,6 +129,7 @@ final class Controls extends View {
             // The editor saved a new layout: use it now.
             if (++ticks % 5 == 0 && stamp() != layoutStamp) loadLayout();
             refreshMode();
+            updateSlide();
             ui.postDelayed(this, 200);
         }
     };
@@ -416,7 +417,54 @@ final class Controls extends View {
     private void pointAt(float x, float y) {
         getLocationOnScreen(here);
         activity.getWindow().getDecorView().getLocationOnScreen(game);
-        input.pointer(x + here[0] - game[0], y + here[1] - game[1]);
+        input.pointer(x + here[0] - game[0], y + here[1] - game[1] + slid); // the game may be slid up
+    }
+
+    // ---------- sliding the game above the keyboard ----------
+    // While typing, the game slides up so its text box (chat, a command, a sign) sits just above the keyboard,
+    // as the iPhone app does. The box's place comes from the game when it says (SDL's text input area, Horizon);
+    // otherwise it's taken to be at the bottom, where chat and commands are, and the strip shows the typing too.
+    // Horizon draws straight into its window (NativeActivity), which can't be slid this way: there, the strip.
+
+    private float slid; // how far the game is slid up, in pixels
+
+    private boolean canSlide() {
+        return !(activity instanceof android.app.NativeActivity);
+    }
+
+    private View gameView() {
+        android.view.ViewGroup content = activity.findViewById(android.R.id.content);
+        return content == null || content.getChildCount() == 0 ? null : content.getChildAt(0);
+    }
+
+    /** The keyboard's height over the bottom of the screen, in pixels (0 when it's down). */
+    private int imeHeight() {
+        WindowInsets w = getRootWindowInsets();
+        if (Build.VERSION.SDK_INT >= 30 && w != null) return w.getInsets(WindowInsets.Type.ime()).bottom;
+        Rect r = new Rect();
+        getWindowVisibleDisplayFrame(r);
+        return Math.max(0, getRootView().getHeight() - r.bottom);
+    }
+
+    private boolean boxKnown() {
+        return input.textArea(new double[4]);
+    }
+
+    private void updateSlide() {
+        View g = canSlide() ? gameView() : null;
+        if (g == null) return;
+        float target = 0;
+        int ime = keyboardShown ? imeHeight() : 0;
+        if (ime > 0) {
+            double[] a = new double[4];
+            float bottom = input.textArea(a) ? (float) (a[1] + a[3]) : g.getHeight();
+            float keyboardTop = g.getHeight() - ime;
+            target = Math.max(0, Math.min(ime, bottom + 6 * dp - keyboardTop));
+        }
+        if (target == slid) return;
+        slid = target;
+        g.animate().translationY(-target).setDuration(140).start();
+        invalidate();
     }
 
     private void after(long ms, Runnable r) {
@@ -903,7 +951,8 @@ final class Controls extends View {
         for (Button b : menuButtons) {
             if (!b.hidden) canvas.drawBitmap(ControlArt.button(b.symbol, b.lit || b.on), null, b.frame, pixels);
         }
-        if (keyboardShown) drawTyped(canvas);
+        // The strip, unless the game's own box is in sight above the keyboard.
+        if (keyboardShown && !(canSlide() && slid > 0 && boxKnown())) drawTyped(canvas);
     }
 
     static String label(TouchLayout.Item it) {

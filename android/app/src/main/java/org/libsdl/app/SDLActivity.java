@@ -1532,7 +1532,9 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
      * This method is called by SDL using JNI.
      */
     public static boolean showTextInput(int input_type, int x, int y, int w, int h) {
-        // Vesper's touch controls show their own keyboard (its text comes back through SDLInputConnection).
+        // Vesper's touch controls show their own keyboard (its text comes back through SDLInputConnection), and
+        // slide the game up so this box sits above it.
+        org.lwjgl.glfw.CallbackBridge.sdlTextArea = new int[]{x, y, w, h};
         if (org.lwjgl.glfw.CallbackBridge.onSdlTextInput(true)) return true;
         // Transfer the task to the main thread as a Runnable
         return commandHandler.post(new ShowTextInputTask(input_type, x, y, w, h));
