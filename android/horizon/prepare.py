@@ -280,6 +280,16 @@ WASM_STD_NEW = """            let std = std::env::var_os("VESPER_WASM_STD")
 edit('crates/horizon-mod-wasm/src/lib.rs', lambda s: rep(s, WASM_STD_OLD, WASM_STD_NEW))
 
 
+# Wasm mods compile in the game's own process: Horizon compiles each module in a child copy of its program
+# (to stop one that takes too long), and an app's program is Android's app_process, which knows nothing of
+# --compile-wasm-module, so every mod would fail with "cannot enforce the 55 second compilation budget".
+# Windows Horizon, and Vesper on iOS, compile in their own process the same way.
+edit('crates/horizon-mod-wasm/src/module_cache.rs', lambda s: rep(s, """        let child = if cfg!(test) {
+            None""", """        // Vesper: an Android app's program is app_process, which can't compile wasm.
+        let child = if cfg!(test) || cfg!(target_os = "android") {
+            None"""))
+
+
 # ---------- 3. winit, with the on-screen controls' input ----------
 def vendor_winit(src):
     dst = 'third_party/winit'
