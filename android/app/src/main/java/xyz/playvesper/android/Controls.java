@@ -177,6 +177,9 @@ final class Controls extends View {
         menuButtons.add(new Button("Back", "back", "key:" + GameInput.K_ESCAPE, true, false));
         menuButtons.add(new Button("Edit", "edit", "edit:0", true, false));
         menuButtons.add(new Button("Keyboard", "chat", "keyboard:0", true, false));
+        // Move: the joystick (and Jump, Sneak, Sprint, custom keys) in a menu too, for screens you move around in
+        // with the mouse free, like a replay mod's free camera. Taps elsewhere still click.
+        menuButtons.add(new Button("Move", "move", "move:0", true, true));
         layoutFile = TouchLayout.file(activity);
         loadLayout();
     }
@@ -277,6 +280,7 @@ final class Controls extends View {
         }
         float t = TOP * s.u, left = s.left(), right = s.right(), top = s.top();
         named("Back").frame.set(left, top, left + t, top + t);
+        named("Move").frame.set(left + t + 8 * s.u, top, left + 2 * t + 8 * s.u, top + t);
         Button keyboard = named("Keyboard");
         keyboard.frame.set(right - t, top, right, top + t);
         float editRight = keyboard.hidden ? right : right - t - 8 * s.u;
@@ -332,7 +336,13 @@ final class Controls extends View {
         boolean now = input.captured();
         boolean changed = now != captured;
         captured = now;
-        for (Button b : buttons) b.hidden = !captured || b.isKind("joystick") || b.isKind("hotbar");
+        Button move = named("Move");
+        if (captured) move.on = false; // playing has the joystick anyway; a later menu starts without it
+        boolean moving = !captured && move.on;
+        for (Button b : buttons) {
+            b.hidden = b.isKind("joystick") || b.isKind("hotbar")
+                    || !(captured || moving && (b.isKind("jump") || b.isKind("sneak") || b.isKind("sprint") || b.isKind("key")));
+        }
         for (Button b : menuButtons) b.hidden = captured;
         named("Keyboard").hidden = captured || !(input instanceof JavaInput) || !((JavaInput) input).keyboardButton();
         if (changed) {
@@ -365,6 +375,15 @@ final class Controls extends View {
             case "slot": if (down) selectSlot(n); break;
             case "edit":
                 if (down) openEditor();
+                break;
+            case "move": // the Move toggle, on (down) or off
+                if (!down) {
+                    for (int i = 0; i < touches.size(); i++) if (touches.valueAt(i).role == Role.STICK) touches.valueAt(i).role = Role.NONE;
+                    setStickKeys(new HashSet<>());
+                    knobCenter[0] = stickCenter[0];
+                    knobCenter[1] = stickCenter[1];
+                }
+                refreshMode();
                 break;
             case "keyboard":
                 if (down && input instanceof JavaInput) {
@@ -473,6 +492,11 @@ final class Controls extends View {
         setStickKeys(keys);
     }
 
+    /** A touch that takes the joystick: near it, while no other finger has it. */
+    private boolean onStick(float x, float y) {
+        return stick != null && Math.hypot(x - stickCenter[0], y - stickCenter[1]) < stickRadius * 1.6f && stickTouch() == null;
+    }
+
     private void begin(int id, float x, float y) {
         Touch s = new Touch();
         s.startX = s.lastX = x;
@@ -508,6 +532,11 @@ final class Controls extends View {
         }
 
         if (!captured) {
+            if (named("Move").on && onStick(x, y)) {
+                s.role = Role.STICK;
+                moveStick(x, y);
+                return;
+            }
             if (countRole(Role.POINT) + countRole(Role.SCROLL) >= 1) {
                 // A second finger in a menu: scroll; the first finger's click is let go.
                 for (int i = 0; i < touches.size(); i++) {
@@ -526,7 +555,7 @@ final class Controls extends View {
             return;
         }
 
-        if (stick != null && Math.hypot(x - stickCenter[0], y - stickCenter[1]) < stickRadius * 1.6f && stickTouch() == null) {
+        if (onStick(x, y)) {
             s.role = Role.STICK;
             moveStick(x, y);
             return;
@@ -855,7 +884,7 @@ final class Controls extends View {
 
     @Override
     protected void onDraw(Canvas canvas) {
-        if (captured && stick != null) {
+        if ((captured || named("Move").on) && stick != null) {
             pixels.setAlpha(Math.round(stick.item.opacity * 255));
             float r = stickRadius, k = KNOB * stickRadius;
             dst.set(stickCenter[0] - r, stickCenter[1] - r, stickCenter[0] + r, stickCenter[1] + r);
