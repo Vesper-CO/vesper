@@ -2,6 +2,18 @@
 // release was published on GitHub. Add an entry with every release (one newer than the running app shows as "Coming next").
 export const CHANGELOG = [
   {
+    version: '1.1.1', date: '2026-12-18',
+    title: 'Free cams, typing and iPad fixes',
+    items: [
+      'See what you type on iPhone and Android: while chat, a sign, a command or a search is open, the game slides up so its text box sits just above the keyboard, and slides back when you\'re done.',
+      'iPhone: free cameras work from either button. From the top menu, the Studio\'s buttons keep working; the movement stick shows, with Jump to fly up and Sneak to fly down, and dragging on the world turns the camera.',
+      'Android: a Move button in menus brings up your joystick, Jump and Sneak, so you can fly a free camera while a mod\'s screen is open.',
+      'iPad: Java Edition no longer closes as it starts when Vesper is installed with eSign. If it still can\'t start, Vesper says so instead of closing.',
+      'Android: Sodium starts with Android\'s graphics library.',
+      'Windows: a first look at the new Vesper app, built without WebView2, is on the release page as Vesper-native-windows-x64.exe.',
+    ],
+  },
+  {
     version: '1.1.0', date: '2026-12-15',
     title: 'Touch controls your way, on iPhone and Android',
     items: [
