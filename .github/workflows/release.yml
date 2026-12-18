@@ -28,6 +28,10 @@ on:
         description: "Leave the release's iOS app as it is (rebuild everything else)"
         type: boolean
         default: false
+      announce:
+        description: 'Post the release in Discord again (a tag push always posts it)'
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -324,18 +328,18 @@ jobs:
           gh release view "$TAG" --json assets --jq '.assets[].name' | grep -qx latest.json
 
   discord:
-    # Posts the release in the Vesper Discord. Only for a tag push: a hand-run that fills in a missing release
-    # would announce it twice. Needs the DISCORD_RELEASES_WEBHOOK secret (skipped without it). Pings @everyone; to ping a role too, set
+    # Posts the release in the Vesper Discord. Only for a tag push, or a hand-run with "announce" ticked: a hand-run
+    # that fills in a missing release would otherwise announce it twice. Needs the DISCORD_RELEASES_WEBHOOK secret (skipped without it). Pings @everyone; to ping a role too, set
     # the repository variables DISCORD_RELEASE_ROLE (releases) and DISCORD_BETA_ROLE (tags with "-") to role ids.
     name: Announce in Discord
     # After the phone apps too, so the post can link them; posted anyway if their builds failed.
     needs: [publish, ios-upload, android-upload]
-    if: always() && github.event_name == 'push' && needs.publish.result == 'success'
+    if: always() && (github.event_name == 'push' || inputs.announce) && needs.publish.result == 'success'
     runs-on: ubuntu-latest
     env:
       WEBHOOK: ${{ secrets.DISCORD_RELEASES_WEBHOOK }}
-      KIND: ${{ contains(github.ref_name, '-') && 'beta' || 'release' }}
-      ROLE: ${{ contains(github.ref_name, '-') && vars.DISCORD_BETA_ROLE || vars.DISCORD_RELEASE_ROLE }}
+      KIND: ${{ contains(inputs.tag || github.ref_name, '-') && 'beta' || 'release' }}
+      ROLE: ${{ contains(inputs.tag || github.ref_name, '-') && vars.DISCORD_BETA_ROLE || vars.DISCORD_RELEASE_ROLE }}
       GH_TOKEN: ${{ github.token }}
     steps:
       - name: Post the release
