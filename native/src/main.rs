@@ -1,10 +1,11 @@
 #![cfg_attr(all(not(debug_assertions), not(feature = "console")), windows_subsystem = "windows")]
 //! Vesper's interface in Slint, with no web view: the window, the menu and every page, drawn over the same animated
-//! night sky as the web version. It reads the launcher's own files but doesn't change them yet.
+//! sky as the web version (a starry night, or a sunny day in Light). Its buttons use the launcher's own backend.
 
 mod app;
 mod background;
 mod data;
+mod updater;
 // The launcher's backend, the same files the current app builds (see shim/ for the Tauri stand-in).
 #[allow(dead_code, unused_imports)]
 #[path = "../../src-tauri/src/auth.rs"]
@@ -105,6 +106,14 @@ fn to_image(pm: &resvg::tiny_skia::Pixmap) -> Image {
 
 fn main() -> Result<(), slint::PlatformError> {
     if let Ok(d) = std::env::var("VESPER_DUMP") { app::dump(&d); return Ok(()); }
+    updater::clean_up();
+    // VESPER_VERIFY=file,sigfile: checks a release file against the update key, writes the answer to %TEMP%\vesper-verify.txt
+    if let Ok(v) = std::env::var("VESPER_VERIFY") {
+        let (f, sg) = v.split_once(',').unwrap_or((&v, ""));
+        let r = match (std::fs::read(f), std::fs::read_to_string(sg)) { (Ok(d), Ok(s)) => updater::verify(&d, &s).map(|_| "signature ok".to_string()), _ => Err("could not read the files".into()) };
+        let _ = std::fs::write(std::env::temp_dir().join("vesper-verify.txt"), format!("{r:?}"));
+        return Ok(());
+    }
     let ui = AppWindow::new()?;
     ui.window().set_size(slint::LogicalSize::new(1200.0, 760.0));
     let off = |k: &str| std::env::var("VESPER_DBG").map(|v| v.contains(k)).unwrap_or(false);
@@ -140,19 +149,30 @@ fn main() -> Result<(), slint::PlatformError> {
                 "cf" => { u.set_page(2); u.set_mod_source(1); u.invoke_mod_search(); }
                 "toast" => app::test_toast(&u),
                 "switch" => { u.set_page(1); }
+                "light" => app::test_theme(&u, true, false), // shows Light without saving it
+                "lightxmas" => app::test_theme(&u, true, true),
+                "project" => app::test_project(&u, false),
+                "horizonproject" => app::test_project(&u, true),
                 _ => {}
             }
         });
     }
     if let Some(y) = std::env::var("VESPER_SCROLL").ok().and_then(|v| v.parse::<f32>().ok()) { ui.global::<Theme>().set_dbg_scroll(y); }
     if let Some(p) = std::env::var("VESPER_PAGE").ok().and_then(|v| v.parse::<i32>().ok()) { if p == 6 { ui.set_whats_new_open(true); } else { ui.set_page(p); } }
-    let scene = Rc::new(RefCell::new(background::Scene::new(Some(include_bytes!("../../src/assets/xmas/tree-night.svg")))));
+    let day_svg: [&[u8]; 13] = [include_bytes!("../../src/assets/day/sun-rays.svg"), include_bytes!("../../src/assets/day/sun.svg"),
+        include_bytes!("../../src/assets/day/cloud-1.svg"), include_bytes!("../../src/assets/day/cloud-2.svg"), include_bytes!("../../src/assets/day/cloud-3.svg"),
+        include_bytes!("../../src/assets/day/hills-back.svg"), include_bytes!("../../src/assets/day/hills-mid.svg"), include_bytes!("../../src/assets/day/hills-front.svg"),
+        include_bytes!("../../src/assets/xmas/hills-back.svg"), include_bytes!("../../src/assets/xmas/hills-mid.svg"), include_bytes!("../../src/assets/xmas/hills-front.svg"),
+        include_bytes!("../../src/assets/day/tree.svg"), include_bytes!("../../src/assets/xmas/tree.svg")];
+    let scene = Rc::new(RefCell::new(background::Scene::new(Some(include_bytes!("../../src/assets/xmas/tree-night.svg")), &day_svg)));
     {
         // the sky's contents, made once; Slint animates them
         let s = scene.borrow();
         ui.set_stars(m(s.stars.iter().map(|x| Star { x: x.x, y: x.y, r: x.r, p: x.p, s: x.s, a: x.a }).collect()));
         ui.set_snow(m(s.snow.iter().map(|f| Flake { x: f.x, y: f.y, r: f.r, v: f.v, p: f.p, s: f.s, a: f.a }).collect()));
         ui.set_sparks(m(s.sparks.iter().map(|&(x, y, sz, p)| Spark { x, y, s: sz, p }).collect()));
+        ui.set_clouds(m(s.clouds.iter().map(|c| Cloud { n: c.n as i32, x: c.x, y: c.y, w: c.w, h: c.h, v: c.v, a: c.a, par: c.par }).collect()));
+        ui.set_motes(m(s.motes.iter().map(|f| Flake { x: f.x, y: f.y, r: f.r, v: f.v, p: f.p, s: f.s, a: f.a }).collect()));
     }
 
     let w = ui.as_weak();
@@ -172,14 +192,16 @@ fn main() -> Result<(), slint::PlatformError> {
     let w = ui.as_weak();
     let shared = size.clone();
     // the worker's latest pictures, picked up on the next tick so they don't cause redraws of their own
-    type Pics = (Option<SharedPixelBuffer<Rgba8Pixel>>, SharedPixelBuffer<Rgba8Pixel>, Option<SharedPixelBuffer<Rgba8Pixel>>, f32, Option<SharedPixelBuffer<Rgba8Pixel>>, f32, f32, f32);
+    type Pics = (Option<SharedPixelBuffer<Rgba8Pixel>>, SharedPixelBuffer<Rgba8Pixel>, Option<SharedPixelBuffer<Rgba8Pixel>>, f32, Option<SharedPixelBuffer<Rgba8Pixel>>, f32, f32, f32, bool, bool);
     let slot: std::sync::Arc<std::sync::Mutex<Option<Pics>>> = Default::default();
     let take = slot.clone();
     clock.start(slint::TimerMode::Repeated, std::time::Duration::from_millis(if fps30 { 33 } else { 16 }), move || {
         let Some(u) = w.upgrade() else { return };
         let win = u.window();
         *shared.lock().unwrap() = (win.size().width, win.size().height, win.scale_factor());
-        if let Some((back, hills, blurred, hy, moon, sf, lw, lh)) = take.lock().unwrap().take() {
+        if let Some((back, hills, blurred, hy, moon, sf, lw, lh, day, xmas)) = take.lock().unwrap().take() {
+            // a theme switch shows here, with the first sky drawn in it
+            app::show_theme(&u, day, xmas);
             let theme = u.global::<Theme>();
             if let Some(b) = back { theme.set_bg(Image::from_rgba8_premultiplied(b)); }
             theme.set_hills(Image::from_rgba8_premultiplied(hills));
@@ -194,6 +216,7 @@ fn main() -> Result<(), slint::PlatformError> {
     });
     let mut scene = Rc::try_unwrap(scene).ok().expect("scene still shared").into_inner();
     if !no_blur {
+        background::WORKER.store(true, std::sync::atomic::Ordering::Relaxed);
         std::thread::spawn(move || {
             let mut moon_ppu = 0f32;
             let period = std::time::Duration::from_micros(33_333);
@@ -210,7 +233,7 @@ fn main() -> Result<(), slint::PlatformError> {
                     let mut g = slot.lock().unwrap();
                     let old = g.take();
                     let (back, blurred, moon) = match old { Some((ob, _, obl, _, om, ..)) => (back.or(ob), blurred.or(obl), moon.or(om)), None => (back, blurred, moon) };
-                    *g = Some((back, hills, blurred, hy, moon, sf, lw, lh));
+                    *g = Some((back, hills, blurred, hy, moon, sf, lw, lh, scene.day, scene.xmas));
                 }
                 next += period;
                 let now = Instant::now();

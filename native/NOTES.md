@@ -1,6 +1,7 @@
-# vesper-native (on hold)
+# vesper-native
 
-A Slint rebuild of the desktop launcher without WebView2. Paused on 2026-12-15; the shipping launcher is still the Tauri one in `src/` + `src-tauri/`.
+A Slint rebuild of the desktop launcher without WebView2. It ships next to the Tauri launcher (`src/` + `src-tauri/`)
+from the next release on, as `Vesper-native-windows-x64.exe` (see Releases below).
 
 Done: the Instances page (title bar, sidebar, cards, + button), the night/Christmas sky in `ui/sky.slint`, glass panels from a
 blurred quarter-size copy of the sky (`src/background.rs`), Windows 11 rounded corners and shadow.
@@ -58,9 +59,31 @@ built-in switches, Update the game), the + menu (new instance, import a modpack,
 menu (Ctrl+B), Christmas off (colours, snow and trees change live), the full HUD editor (text, colours, border,
 padding, add-on elements), and the page animations (cards rising in, cursor spotlight, button ripple).
 
-Not yet: project details windows, the light theme, updating in place (the update check opens the site), the 3D card
-tilt (Slint can only rotate flat), and the one-column HUD layout for narrow windows.
+Also in: Light (the sunny day of background-day.js: sky, sun and turning rays, drifting clouds, dust, birds, the day
+hills and oaks with butterflies, snowy versions at Christmas; every colour follows the theme), the project details
+window (click a Mod Library row: Description, Gallery, Versions with their own Install buttons, Changelog; the Horizon
+library's window with its notes, versions and Open page), updating in place, the card tilt (suggested: Slint can only
+rotate flat, so cards lean toward the cursor and their shadow falls the other way), and the HUD page in one column
+under 960 px.
 
-`VESPER_TEST=form|fabric|installed|search|ask|update|console|collapse|rust|cf|toast|switch` presses buttons that only
+Not yet: descriptions are shown as plain text (headings, lists and code kept; pictures, tables and link addresses left
+out), and text can't be selected.
+
+## Releases and updates
+
+`release.yml` builds this app in the Windows job, signs it with the same key as the launcher's updates
+(`tauri signer sign`, the TAURI_SIGNING_PRIVATE_KEY secret) and uploads `Vesper-native-windows-x64.exe` + `.sig`.
+`scripts/make-latest-json.mjs` lists it in latest.json as `native-windows-x86_64`, a platform name the launcher's
+own updater doesn't read. A failed native build leaves it out of that release without stopping the rest.
+
+The app checks latest.json (on start when "Check for updates" is on, and from Settings). When the release has its
+exe, "Update now" downloads it with the progress dock, checks the signature against the key in
+`src-tauri/tauri.conf.json` (`src/updater.rs`), renames the running exe to `vesper-native.old.exe`, puts the new one in
+its place, starts it and closes; the old file is removed on the next start. In a folder it can't write to, it says so.
+A release without the exe offers the website instead.
+
+`VESPER_TEST=form|fabric|installed|search|ask|update|console|collapse|rust|cf|toast|switch|light|lightxmas|project|horizonproject` presses buttons that only
 read or ask, or shows something without touching your files, for checking. `VESPER_TEST_WAIT=ms` sets when (default
-1500). `VESPER_SCROLL=px` opens pages scrolled down. `VESPER_DUMP=dir` writes each page's data as JSON and exits.
+1500). `VESPER_SCROLL=px` opens pages scrolled down. `light`
+and `lightxmas` show Light without saving it. `VESPER_VERIFY=file,sigfile` checks a file against the update key and
+writes the answer to `%TEMP%\vesper-verify.txt`. `VESPER_DUMP=dir` writes each page's data as JSON and exits.

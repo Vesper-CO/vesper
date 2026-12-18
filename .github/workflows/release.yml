@@ -7,6 +7,7 @@ name: Release
 # them all on the release with one latest.json. The names are what the website links to
 # (releases/latest/download/<name>), so keep them stable:
 #   Vesper-Setup.exe                   Windows installer
+#   Vesper-native-windows-x64.exe      Windows, the new app without WebView2 (native/), one file that updates itself
 #   Vesper-linux-x86_64.AppImage       Linux, any distribution (also what the Linux updater installs)
 #   Vesper-linux-amd64.deb             Debian, Ubuntu, Mint...
 #   Vesper-macOS.dmg                   macOS 11+, Apple silicon and Intel (universal)
@@ -50,6 +51,7 @@ jobs:
           workspaces: |
             src-tauri -> target
             installer/src-tauri -> target
+            native -> target
 
       - name: Check the update signing key
         shell: bash
@@ -97,6 +99,26 @@ jobs:
           Copy-Item installer/src-tauri/target/release/vesper-setup.exe dist/Vesper-Setup.exe
           Copy-Item $nsis.FullName dist/Vesper-windows-x64-setup.exe
           Copy-Item "$($nsis.FullName).sig" dist/Vesper-windows-x64-setup.exe.sig
+
+      # The app without WebView2 (native/), signed with the same key so it can update itself from latest.json.
+      # A failure here leaves it out of this release without stopping the rest.
+      - name: Build the native app
+        continue-on-error: true
+        shell: pwsh
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          Push-Location native
+          cargo build --release
+          if ($LASTEXITCODE -ne 0) { throw "The native app did not build" }
+          Pop-Location
+          Copy-Item native/target/release/vesper-native.exe dist/Vesper-native-windows-x64.exe
+          npx tauri signer sign dist/Vesper-native-windows-x64.exe
+          if (-not (Test-Path dist/Vesper-native-windows-x64.exe.sig)) {
+            Remove-Item dist/Vesper-native-windows-x64.exe
+            throw "The native app was not signed"
+          }
 
       - uses: actions/upload-artifact@v4
         with:

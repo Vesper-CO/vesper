@@ -1,4 +1,4 @@
-// Colours, sizes and shared state, from src/styles.css (dark theme with the Christmas accents).
+// Colours, sizes and shared state, from src/styles.css (dark or light, with or without the Christmas accents).
 
 export global Account {
     in property <string> name: "Sign in";
@@ -19,27 +19,35 @@ export global Theme {
     in property <image> blurred;
     in property <length> win-w: 1200px;
     in property <length> win-h: 760px;
-    out property <color> text: #ecebf7;
-    out property <color> muted: #a09fba;
-    // the Christmas theme (on by default) turns the purple accents red and green (:root[data-xmas="on"])
+    // Light (Settings > Appearance) is a sunny day: sky blue and sun yellow (:root[data-theme="light"])
+    in property <bool> light: false;
+    // true for a moment while the theme switches, so colours change at once instead of fading through each other
+    in property <bool> snap: false;
+    out property <color> page-bg: light ? #9fd2ff : #0b0b17;
+    out property <color> popup: light ? #ffffff : #1a1736; // select menus (option background)
+    out property <color> text: light ? #14213d : #ecebf7;
+    out property <color> muted: light ? #485a78 : #a09fba;
+    // the Christmas theme (on by default) turns the accents red and green (:root[data-xmas="on"]), on dark or light
     in property <bool> xmas: true;
-    out property <color> accent: xmas ? #ff6b6b : #8f7cff;
-    out property <color> accent2: xmas ? #63e08f : #c9bfff;
-    out property <color> accent-soft: xmas ? #ff6b6b29 : #8f7cff2e;
-    out property <color> accent-ink: xmas ? #ffffff : #0d0b1f;
-    out property <color> btn: xmas ? #d6303a : #6f5cf2; // --btn-rgb
-    out property <color> line: xmas ? #ffaaaa29 : #aca0ff29;
-    out property <color> glass: #1210288c;
-    out property <color> glass2: #221e488c;
-    out property <color> glass-strong: #100e24db;
-    out property <color> track: xmas ? #ff787838 : #a096ff40;
-    out property <color> danger: #ff7a89;
-    out property <color> ok: #66e0a8;
-    out property <color> warn: #f2c35b;
-    out property <color> titlebar: #ecebf7;
-    out property <color> wc: #b9b7d4;
-    out property <color> shadow: #00000052;
-    out property <brush> btn-grad: xmas ? @linear-gradient(135deg, #ff8a8a 0%, #e03a44 45%, #a8161f 100%) : @linear-gradient(135deg, #b3a7ff 0%, #8f7cff 45%, #6f5cf2 100%);
+    out property <color> accent: xmas ? (light ? #c4262e : #ff6b6b) : (light ? #1f64d6 : #8f7cff);
+    out property <color> accent2: xmas ? (light ? #2f9e5b : #63e08f) : (light ? #8bb8ff : #c9bfff);
+    out property <color> accent-soft: xmas ? (light ? #c4262e1f : #ff6b6b29) : (light ? #1f64d621 : #8f7cff2e);
+    out property <color> accent-ink: xmas ? #ffffff : (light ? #3a2300 : #0d0b1f);
+    out property <color> btn: xmas ? #d6303a : (light ? #ff9f1c : #6f5cf2); // --btn-rgb
+    out property <color> line: xmas ? (light ? #a0283233 : #ffaaaa29) : (light ? #19509633 : #aca0ff29);
+    out property <color> glass: light ? #ffffff9e : #1210288c;
+    out property <color> glass2: light ? #ecf6ffb3 : #221e488c;
+    out property <color> glass-strong: light ? #fffffff0 : #100e24db;
+    out property <color> track: xmas ? (light ? #c4262e33 : #ff787838) : (light ? #285aa040 : #a096ff40);
+    out property <color> danger: light ? #d6384c : #ff7a89;
+    out property <color> ok: light ? #138a5c : #66e0a8;
+    out property <color> warn: light ? #a86a00 : #f2c35b;
+    out property <color> titlebar: light ? #0e2747 : #ecebf7;
+    out property <color> wc: light ? #2c4a73 : #b9b7d4;
+    out property <color> shadow: light ? #143c7833 : #00000052;
+    out property <brush> btn-grad: xmas ? @linear-gradient(135deg, #ff8a8a 0%, #e03a44 45%, #a8161f 100%)
+        : light ? @linear-gradient(135deg, #ffe590 0%, #ffc83d 45%, #ff9f1c 100%)
+        : @linear-gradient(135deg, #b3a7ff 0%, #8f7cff 45%, #6f5cf2 100%);
     out property <color> btn-glow: btn.with-alpha(0.4);
     out property <string> font: "Segoe UI Variable Text";
     out property <string> mono: "Cascadia Mono";

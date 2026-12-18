@@ -7,7 +7,7 @@ export component Glass inherits Rectangle {
     in property <color> tint: Theme.glass;
     in property <color> edge: Theme.line;
     border-radius: radius;
-    background: #0b0b17; // under the glass; it also lets the panel cast its shadow
+    background: Theme.page-bg; // under the glass; it also lets the panel cast its shadow
     clip: true;
     // only this panel's part of the window-sized blurred sky, shown 1:1 (cheap for the software renderer)
     Image {
@@ -42,36 +42,101 @@ export component Card inherits Rectangle {
     in property <length> rest-shadow: 0;    // a shadow it always has (.hero)
     in property <length> rest-offset: 0;
     out property <bool> hover: ta.has-hover;
+    callback clicked(); // a click on the card itself (not on a button in it)
     property <float> shown: 0;
     // set a frame after it appears: a value set while it is created is not animated
     Timer { interval: 1ms; running: true; triggered => { parent.shown = 1; self.running = false; } }
     opacity: shown;
     animate opacity { duration: 600ms; delay: min(order, 5) * 50ms; easing: cubic-bezier(0.2, 0.8, 0.2, 1); }
+    // The web cards tilt toward the cursor in 3D: perspective(900px) rotateX/rotateY of up to 4 degrees (cards under
+    // 520 px wide), the side under the cursor pressed away. Slint's software renderer can't transform, so the same
+    // projection is worked out here for the card's four corners and its outline is drawn as that shape (a Path);
+    // the glass fills the largest upright rectangle inside it and a thin rim of tint fills the rest. Only the
+    // contents stay flat; at 4 degrees they would move a pixel or two.
+    property <bool> tilts: lift && hover && root.width < 520px;
+    property <float> tx: tilts ? max(-0.5, min(0.5, ta.mouse-x / max(1px, root.width) - 0.5)) : 0;
+    property <float> ty: tilts ? max(-0.5, min(0.5, ta.mouse-y / max(1px, root.height) - 0.5)) : 0;
+    animate tx, ty { duration: 550ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    property <bool> bent: abs(tx) > 0.002 || abs(ty) > 0.002;
+    property <angle> ry: tx * 8deg;
+    property <angle> rx: -ty * 8deg;
+    property <float> w: root.width / 1px;
+    property <float> h: root.height / 1px;
+    property <float> r: root.radius / 1px;
+    property <float> m: 8; // room around the card in the paths' boxes
+    // a corner at (sx, sy) from the centre, rotated (rotateX(rx) rotateY(ry)) and seen from 900 px away
+    pure function pz(sx: float, sy: float) -> float { return sy * sin(rx) - sx * sin(ry) * cos(rx); }
+    pure function px(sx: float, sy: float) -> float { return sx * cos(ry) * 900 / (900 - pz(sx, sy)); }
+    pure function py(sx: float, sy: float) -> float { return (sy * cos(rx) + sx * sin(ry) * sin(rx)) * 900 / (900 - pz(sx, sy)); }
+    property <float> tl-x: w / 2 + px(-w / 2, -h / 2);
+    property <float> tl-y: h / 2 + py(-w / 2, -h / 2);
+    property <float> tr-x: w / 2 + px(w / 2, -h / 2);
+    property <float> tr-y: h / 2 + py(w / 2, -h / 2);
+    property <float> br-x: w / 2 + px(w / 2, h / 2);
+    property <float> br-y: h / 2 + py(w / 2, h / 2);
+    property <float> bl-x: w / 2 + px(-w / 2, h / 2);
+    property <float> bl-y: h / 2 + py(-w / 2, h / 2);
+    // the upright rectangle inside the shape, where the glass goes
+    property <float> il: max(tl-x, bl-x);
+    property <float> ir: min(tr-x, br-x);
+    property <float> it: max(tl-y, tr-y);
+    property <float> ib: min(bl-y, br-y);
+    property <color> edge: lift && hover ? Theme.accent.with-alpha(0.45) : Theme.line;
     // the card's contents sit inside its TouchArea, so it sees the mouse wherever it comes in (over a button too)
     ta := TouchArea {
-    g := Glass {
+    clicked => { root.clicked(); }
+    Rectangle {
         y: (lift && hover ? -4px : 0) + (1 - shown) * 14px;
         animate y { duration: 550ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
         width: parent.width;
         height: parent.height;
-        radius: root.radius;
-        tint: root.tint;
-        edge: lift && hover ? Theme.accent.with-alpha(0.45) : Theme.line;
-        drop-shadow-blur: !Theme.dbg-shadow ? 0 : lift && hover ? 40px : root.rest-shadow;
-        drop-shadow-offset-y: lift && hover ? 14px : root.rest-offset;
-        drop-shadow-color: Theme.shadow;
-        // .card::before: a soft white glare and a wider accent glow that follow the cursor
-        if root.lift: Rectangle {
-            opacity: root.hover ? 1 : 0;
-            animate opacity { duration: 300ms; }
-            Rectangle {
-                x: ta.mouse-x - 280px; y: ta.mouse-y - 280px; width: 560px; height: 560px;
-                background: @radial-gradient(circle, Theme.accent.with-alpha(0.22) 0%, Theme.accent.with-alpha(0) 65%);
+        g := Glass {
+            x: il * 1px;
+            y: it * 1px;
+            width: (ir - il) * 1px;
+            height: (ib - it) * 1px;
+            radius: root.radius;
+            tint: root.tint;
+            edge: bent ? transparent : root.edge;
+            drop-shadow-blur: !Theme.dbg-shadow ? 0 : lift && hover ? 40px : root.rest-shadow;
+            drop-shadow-offset-y: lift && hover ? 14px : root.rest-offset;
+            drop-shadow-color: Theme.shadow;
+            // .card::before: a soft white glare and a wider accent glow that follow the cursor
+            if root.lift: Rectangle {
+                opacity: root.hover ? 1 : 0;
+                animate opacity { duration: 300ms; }
+                Rectangle {
+                    x: ta.mouse-x - g.x - 280px; y: ta.mouse-y - g.y - 280px; width: 560px; height: 560px;
+                    background: @radial-gradient(circle, Theme.accent.with-alpha(0.22) 0%, Theme.accent.with-alpha(0) 65%);
+                }
+                Rectangle {
+                    x: ta.mouse-x - g.x - 120px; y: ta.mouse-y - g.y - 120px; width: 240px; height: 240px;
+                    background: @radial-gradient(circle, #ffffff21 0%, #ffffff00 70%);
+                }
             }
-            Rectangle {
-                x: ta.mouse-x - 120px; y: ta.mouse-y - 120px; width: 240px; height: 240px;
-                background: @radial-gradient(circle, #ffffff21 0%, #ffffff00 70%);
-            }
+        }
+        // the rim between the glass and the tilted outline, then the outline
+        if bent: Path {
+            x: -m * 1px;
+            y: -m * 1px;
+            width: (w + 2 * m) * 1px;
+            height: (h + 2 * m) * 1px;
+            viewbox-width: w + 2 * m;
+            viewbox-height: h + 2 * m;
+            fill-rule: evenodd;
+            fill: root.tint;
+            commands: "M " + ((tl-x + (tr-x - tl-x) * (r / w)) + m) + " " + ((tl-y + (tr-y - tl-y) * (r / w)) + m) + " L " + ((tr-x + (tl-x - tr-x) * (r / w)) + m) + " " + ((tr-y + (tl-y - tr-y) * (r / w)) + m) + " C " + (((tr-x + (tl-x - tr-x) * (r / w)) + (tr-x - (tr-x + (tl-x - tr-x) * (r / w))) * 0.5523) + m) + " " + (((tr-y + (tl-y - tr-y) * (r / w)) + (tr-y - (tr-y + (tl-y - tr-y) * (r / w))) * 0.5523) + m) + " " + (((tr-x + (br-x - tr-x) * (r / h)) + (tr-x - (tr-x + (br-x - tr-x) * (r / h))) * 0.5523) + m) + " " + (((tr-y + (br-y - tr-y) * (r / h)) + (tr-y - (tr-y + (br-y - tr-y) * (r / h))) * 0.5523) + m) + " " + ((tr-x + (br-x - tr-x) * (r / h)) + m) + " " + ((tr-y + (br-y - tr-y) * (r / h)) + m) + " L " + ((br-x + (tr-x - br-x) * (r / h)) + m) + " " + ((br-y + (tr-y - br-y) * (r / h)) + m) + " C " + (((br-x + (tr-x - br-x) * (r / h)) + (br-x - (br-x + (tr-x - br-x) * (r / h))) * 0.5523) + m) + " " + (((br-y + (tr-y - br-y) * (r / h)) + (br-y - (br-y + (tr-y - br-y) * (r / h))) * 0.5523) + m) + " " + (((br-x + (bl-x - br-x) * (r / w)) + (br-x - (br-x + (bl-x - br-x) * (r / w))) * 0.5523) + m) + " " + (((br-y + (bl-y - br-y) * (r / w)) + (br-y - (br-y + (bl-y - br-y) * (r / w))) * 0.5523) + m) + " " + ((br-x + (bl-x - br-x) * (r / w)) + m) + " " + ((br-y + (bl-y - br-y) * (r / w)) + m) + " L " + ((bl-x + (br-x - bl-x) * (r / w)) + m) + " " + ((bl-y + (br-y - bl-y) * (r / w)) + m) + " C " + (((bl-x + (br-x - bl-x) * (r / w)) + (bl-x - (bl-x + (br-x - bl-x) * (r / w))) * 0.5523) + m) + " " + (((bl-y + (br-y - bl-y) * (r / w)) + (bl-y - (bl-y + (br-y - bl-y) * (r / w))) * 0.5523) + m) + " " + (((bl-x + (tl-x - bl-x) * (r / h)) + (bl-x - (bl-x + (tl-x - bl-x) * (r / h))) * 0.5523) + m) + " " + (((bl-y + (tl-y - bl-y) * (r / h)) + (bl-y - (bl-y + (tl-y - bl-y) * (r / h))) * 0.5523) + m) + " " + ((bl-x + (tl-x - bl-x) * (r / h)) + m) + " " + ((bl-y + (tl-y - bl-y) * (r / h)) + m) + " L " + ((tl-x + (bl-x - tl-x) * (r / h)) + m) + " " + ((tl-y + (bl-y - tl-y) * (r / h)) + m) + " C " + (((tl-x + (bl-x - tl-x) * (r / h)) + (tl-x - (tl-x + (bl-x - tl-x) * (r / h))) * 0.5523) + m) + " " + (((tl-y + (bl-y - tl-y) * (r / h)) + (tl-y - (tl-y + (bl-y - tl-y) * (r / h))) * 0.5523) + m) + " " + (((tl-x + (tr-x - tl-x) * (r / w)) + (tl-x - (tl-x + (tr-x - tl-x) * (r / w))) * 0.5523) + m) + " " + (((tl-y + (tr-y - tl-y) * (r / w)) + (tl-y - (tl-y + (tr-y - tl-y) * (r / w))) * 0.5523) + m) + " " + ((tl-x + (tr-x - tl-x) * (r / w)) + m) + " " + ((tl-y + (tr-y - tl-y) * (r / w)) + m) + " Z" + " " + "M " + ((il + r) + m) + " " + (it + m) + " L " + ((ir - r) + m) + " " + (it + m) + " C " + ((ir - r * 0.4477) + m) + " " + (it + m) + " " + (ir + m) + " " + ((it + r * 0.4477) + m) + " " + (ir + m) + " " + ((it + r) + m) + " L " + (ir + m) + " " + ((ib - r) + m) + " C " + (ir + m) + " " + ((ib - r * 0.4477) + m) + " " + ((ir - r * 0.4477) + m) + " " + (ib + m) + " " + ((ir - r) + m) + " " + (ib + m) + " L " + ((il + r) + m) + " " + (ib + m) + " C " + ((il + r * 0.4477) + m) + " " + (ib + m) + " " + (il + m) + " " + ((ib - r * 0.4477) + m) + " " + (il + m) + " " + ((ib - r) + m) + " L " + (il + m) + " " + ((it + r) + m) + " C " + (il + m) + " " + ((it + r * 0.4477) + m) + " " + ((il + r * 0.4477) + m) + " " + (it + m) + " " + ((il + r) + m) + " " + (it + m) + " Z";
+        }
+        if bent: Path {
+            x: -m * 1px;
+            y: -m * 1px;
+            width: (w + 2 * m) * 1px;
+            height: (h + 2 * m) * 1px;
+            viewbox-width: w + 2 * m;
+            viewbox-height: h + 2 * m;
+            stroke: root.edge;
+            stroke-width: 1px;
+            commands: "M " + ((tl-x + (tr-x - tl-x) * (r / w)) + m) + " " + ((tl-y + (tr-y - tl-y) * (r / w)) + m) + " L " + ((tr-x + (tl-x - tr-x) * (r / w)) + m) + " " + ((tr-y + (tl-y - tr-y) * (r / w)) + m) + " C " + (((tr-x + (tl-x - tr-x) * (r / w)) + (tr-x - (tr-x + (tl-x - tr-x) * (r / w))) * 0.5523) + m) + " " + (((tr-y + (tl-y - tr-y) * (r / w)) + (tr-y - (tr-y + (tl-y - tr-y) * (r / w))) * 0.5523) + m) + " " + (((tr-x + (br-x - tr-x) * (r / h)) + (tr-x - (tr-x + (br-x - tr-x) * (r / h))) * 0.5523) + m) + " " + (((tr-y + (br-y - tr-y) * (r / h)) + (tr-y - (tr-y + (br-y - tr-y) * (r / h))) * 0.5523) + m) + " " + ((tr-x + (br-x - tr-x) * (r / h)) + m) + " " + ((tr-y + (br-y - tr-y) * (r / h)) + m) + " L " + ((br-x + (tr-x - br-x) * (r / h)) + m) + " " + ((br-y + (tr-y - br-y) * (r / h)) + m) + " C " + (((br-x + (tr-x - br-x) * (r / h)) + (br-x - (br-x + (tr-x - br-x) * (r / h))) * 0.5523) + m) + " " + (((br-y + (tr-y - br-y) * (r / h)) + (br-y - (br-y + (tr-y - br-y) * (r / h))) * 0.5523) + m) + " " + (((br-x + (bl-x - br-x) * (r / w)) + (br-x - (br-x + (bl-x - br-x) * (r / w))) * 0.5523) + m) + " " + (((br-y + (bl-y - br-y) * (r / w)) + (br-y - (br-y + (bl-y - br-y) * (r / w))) * 0.5523) + m) + " " + ((br-x + (bl-x - br-x) * (r / w)) + m) + " " + ((br-y + (bl-y - br-y) * (r / w)) + m) + " L " + ((bl-x + (br-x - bl-x) * (r / w)) + m) + " " + ((bl-y + (br-y - bl-y) * (r / w)) + m) + " C " + (((bl-x + (br-x - bl-x) * (r / w)) + (bl-x - (bl-x + (br-x - bl-x) * (r / w))) * 0.5523) + m) + " " + (((bl-y + (br-y - bl-y) * (r / w)) + (bl-y - (bl-y + (br-y - bl-y) * (r / w))) * 0.5523) + m) + " " + (((bl-x + (tl-x - bl-x) * (r / h)) + (bl-x - (bl-x + (tl-x - bl-x) * (r / h))) * 0.5523) + m) + " " + (((bl-y + (tl-y - bl-y) * (r / h)) + (bl-y - (bl-y + (tl-y - bl-y) * (r / h))) * 0.5523) + m) + " " + ((bl-x + (tl-x - bl-x) * (r / h)) + m) + " " + ((bl-y + (tl-y - bl-y) * (r / h)) + m) + " L " + ((tl-x + (bl-x - tl-x) * (r / h)) + m) + " " + ((tl-y + (bl-y - tl-y) * (r / h)) + m) + " C " + (((tl-x + (bl-x - tl-x) * (r / h)) + (tl-x - (tl-x + (bl-x - tl-x) * (r / h))) * 0.5523) + m) + " " + (((tl-y + (bl-y - tl-y) * (r / h)) + (tl-y - (tl-y + (bl-y - tl-y) * (r / h))) * 0.5523) + m) + " " + (((tl-x + (tr-x - tl-x) * (r / w)) + (tl-x - (tl-x + (tr-x - tl-x) * (r / w))) * 0.5523) + m) + " " + (((tl-y + (tr-y - tl-y) * (r / w)) + (tl-y - (tl-y + (tr-y - tl-y) * (r / w))) * 0.5523) + m) + " " + ((tl-x + (tr-x - tl-x) * (r / w)) + m) + " " + ((tl-y + (tr-y - tl-y) * (r / w)) + m) + " Z";
         }
         Rectangle {
             x: root.pad;
@@ -101,13 +166,13 @@ export component IconButton inherits Rectangle {
     height: 30px;
     border-radius: 9px;
     background: ta.has-hover ? Theme.accent-soft : transparent;
-    animate background { duration: 200ms; }
+    animate background { duration: Theme.snap ? 0ms : 200ms; }
     Icon {
         source: icon;
         tint: on ? on-color : ta.has-hover ? Theme.text : Theme.muted;
         width: ta.has-hover ? 18px : 16px;
         height: self.width;
-        animate tint { duration: 200ms; }
+        animate tint { duration: Theme.snap ? 0ms : 200ms; }
         animate width { duration: 200ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
     }
     ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
@@ -162,7 +227,7 @@ export component Button inherits Rectangle {
         drop-shadow-blur: Theme.dbg-shadow && primary ? (ta.has-hover ? 28px : 20px) : 0;
         drop-shadow-offset-y: primary ? (ta.has-hover ? 10px : 6px) : 0;
         drop-shadow-color: primary ? Theme.btn-glow : transparent;
-        animate background, drop-shadow-blur, drop-shadow-offset-y { duration: 250ms; }
+        animate background { duration: Theme.snap ? 0ms : 250ms; } animate drop-shadow-blur, drop-shadow-offset-y { duration: 250ms; }
         Rectangle {
             border-radius: parent.border-radius;
             clip: true;
@@ -216,7 +281,7 @@ export component Switch inherits Rectangle {
     background: on ? Theme.accent : Theme.track;
     drop-shadow-blur: on ? 14px : 0;
     drop-shadow-color: Theme.accent.with-alpha(0.55);
-    animate background { duration: 250ms; }
+    animate background { duration: Theme.snap ? 0ms : 250ms; }
     Rectangle {
         property <length> k: root.height - 6px;
         x: root.on ? root.width - k - 3px : 3px;
@@ -276,7 +341,7 @@ export component TextField inherits Rectangle {
     background: Theme.glass;
     border-width: 1px;
     border-color: ti.has-focus ? Theme.accent : Theme.line;
-    animate border-color { duration: 200ms; }
+    animate border-color { duration: Theme.snap ? 0ms : 200ms; }
     if ti.has-focus: Rectangle {
         x: -3px; y: -3px; width: parent.width + 6px; height: parent.height + 6px;
         border-radius: 14px; border-width: 3px; border-color: Theme.accent-soft;
@@ -311,7 +376,7 @@ export component Select inherits Rectangle {
     background: ta.has-hover ? Theme.glass2 : Theme.glass;
     border-width: 1px;
     border-color: ta.has-hover ? Theme.accent.with-alpha(0.5) : Theme.line;
-    animate background, border-color { duration: 250ms; }
+    animate background, border-color { duration: Theme.snap ? 0ms : 250ms; }
     Text {
         x: 14px;
         width: parent.width - 44px;
@@ -336,7 +401,7 @@ export component Select inherits Rectangle {
             opacity: 0.6 + 0.4 * s;
             clip: true;
             border-radius: 16px;
-            background: #1a1736;
+            background: Theme.popup;
             border-width: 1px;
             border-color: Theme.line;
             drop-shadow-blur: 60px;
@@ -396,13 +461,13 @@ export component Tabs inherits Rectangle {
                 background: i == root.current ? Theme.accent-soft : transparent;
                 border-width: i == root.current ? 1px : 0;
                 border-color: Theme.accent.with-alpha(0.3);
-                animate background { duration: 250ms; }
+                animate background { duration: Theme.snap ? 0ms : 250ms; }
                 tt := Text {
                     text: t;
                     color: i == root.current ? Theme.accent : tta.has-hover ? Theme.text : Theme.muted;
                     font-weight: i == root.current ? 650 : 400;
                     vertical-alignment: center;
-                    animate color { duration: 250ms; }
+                    animate color { duration: Theme.snap ? 0ms : 250ms; }
                 }
                 tta := TouchArea { mouse-cursor: pointer; clicked => { root.current = i; root.chosen(i); } }
             }
@@ -424,7 +489,7 @@ export component Check inherits HorizontalLayout {
         background: root.on ? Theme.accent : Theme.glass2;
         border-width: 1.5px;
         border-color: root.on ? Theme.accent : Theme.line;
-        animate background, border-color { duration: 250ms; }
+        animate background, border-color { duration: Theme.snap ? 0ms : 250ms; }
         if root.on: Icon { source: @image-url("icons/check.svg"); tint: Theme.accent-ink; width: 14px; height: 14px; }
     }
     Text { text: root.label; color: Theme.text; vertical-alignment: center; }
