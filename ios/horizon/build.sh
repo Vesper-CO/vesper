@@ -9,7 +9,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 IOS="$(cd "$HERE/.." && pwd)"
 # The same commit as the nightly desktop Vesper plays, so resources prepared on a PC fit. The Monday
 # workflow (ios-horizon-update.yml) moves it to each newer Horizon release that builds.
-HORIZON_SHA="${HORIZON_SHA:-f1bb66f353cf67f2aa4665293fc75c8d91186fc7}"
+HORIZON_SHA="${HORIZON_SHA:-8ac3dd0a8323ec54f484df08bb8affe2a60e5b4c}"
 SRC="${HORIZON_DIR:-$IOS/build/horizon-src}"
 OUT="$IOS/build/horizon"
 PROFILE="${HORIZON_PROFILE:-fast}"

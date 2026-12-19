@@ -169,7 +169,26 @@ edit('crates/horizon-guest-stack/src/lib.rs', guest_stack)
 
 # File locks: Rust's std has none on Android (File::try_lock fails there), and only one game runs
 # at a time on a phone. The world's session.lock and the log folder's .lock count as held.
-edit('crates/horizon-client/src/save.rs', lambda s: s if 'no file locks' in s else rep(s, """        file.try_lock()
+def save_lock(s):
+    if 'no file locks' in s:
+        return s
+    # Newer Horizon locks through its own try_lock (an fcntl lock on Linux, std's elsewhere).
+    if '#[cfg(not(target_os = "linux"))]\nfn try_lock(' in s:
+        return rep(s, """#[cfg(not(target_os = "linux"))]
+fn try_lock(file: &fs::File) -> std::result::Result<(), fs::TryLockError> {
+    file.try_lock()
+}""", """#[cfg(not(target_os = "linux"))]
+fn try_lock(file: &fs::File) -> std::result::Result<(), fs::TryLockError> {
+    let locked = file.try_lock();
+    // Vesper: Android's std has no file locks; one game runs at a time there.
+    #[cfg(target_os = "android")]
+    let locked = match locked {
+        Err(fs::TryLockError::Error(_)) => Ok(()),
+        other => other,
+    };
+    locked
+}""")
+    return rep(s, """        file.try_lock()
             .map_err(|_| format!("{} is already open in another instance", world.display()))?;""",
 """        let locked = file.try_lock();
         // Vesper: Android's std has no file locks; one game runs at a time there.
@@ -178,7 +197,10 @@ edit('crates/horizon-client/src/save.rs', lambda s: s if 'no file locks' in s el
             Err(fs::TryLockError::Error(_)) => Ok(()),
             other => other,
         };
-        locked.map_err(|_| format!("{} is already open in another instance", world.display()))?;"""))
+        locked.map_err(|_| format!("{} is already open in another instance", world.display()))?;""")
+
+
+edit('crates/horizon-client/src/save.rs', save_lock)
 edit('crates/horizon-client-render/src/logging.rs', lambda s: s if 'no file locks' in s else rep(s, """        Err(fs::TryLockError::Error(e)) => return Err(e),
     }
     let mut file = OpenOptions::new()""",
@@ -243,12 +265,8 @@ edit('crates/horizon-client/src/game/runtime/loading_screen.rs', lambda s: resur
         }
 """, 'self.renderer'))
 
-edit('crates/horizon-client/src/game/runtime/client_tick_steps.rs', lambda s: rep(s, '''                self.tick_fov();
-            }
-            self.tick_win_screen()?;
-''', '''                self.tick_fov();
-            }
-            // Vesper: what the crosshair is on, for the touch controls.
+edit('crates/horizon-client/src/game/runtime/client_tick_steps.rs', lambda s: rep(s, '''            self.tick_win_screen()?;
+''', '''            // Vesper: what the crosshair is on, for the touch controls.
             #[cfg(target_os = "android")]
             vesper_android_glue::set_target(match self.crosshair_target() {
                 Some(mod_api::CrosshairTarget::Entity { .. }) => vesper_android_glue::ENTITY,

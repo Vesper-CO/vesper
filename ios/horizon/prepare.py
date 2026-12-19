@@ -72,12 +72,9 @@ edit('crates/horizon-hdr/Cargo.toml', lambda s: rep(
 # What the crosshair is on, each client tick, for Vesper's touch controls: a tap attacks a mob
 # and uses or places on a block, as on phone Minecraft. vesper_horizon_set_target is in
 # crates/vesper-target, which vesper-horizon reads (horizon-client forbids unsafe code).
-edit('crates/horizon-client/src/game/runtime/client_tick_steps.rs', lambda s: rep(s, '''                self.tick_fov();
-            }
-            self.tick_win_screen()?;
-''', '''                self.tick_fov();
-            }
-            // Vesper: what the crosshair is on, for the touch controls.
+edit('crates/horizon-client/src/game/runtime/client_tick_steps.rs', lambda s: rep(s, '''            self.tick_win_screen()?;
+            self.native_configs_tick_client();
+''', '''            // Vesper: what the crosshair is on, for the touch controls.
             #[cfg(target_os = "ios")]
             vesper_target::set(match self.crosshair_target() {
                 Some(mod_api::CrosshairTarget::Entity { .. }) => vesper_target::ENTITY,
@@ -107,6 +104,7 @@ edit('crates/horizon-client/src/game/runtime/client_tick_steps.rs', lambda s: re
                 );
             }
             self.tick_win_screen()?;
+            self.native_configs_tick_client();
 '''))
 
 # Studio's free camera on a touch screen (VesperHorizonControls.m): it never grabs the pointer, so
