@@ -28,6 +28,9 @@ def edit(path, fn):
 
 def rep(s, a, b):
     """Replace a with b once; fine if b is already there."""
+    # An insertion (b keeps a) that Horizon already has: a is still found, inside b.
+    if a in b and b in s:
+        return s
     if a not in s:
         assert b in s, 'not found: ' + a[:100]
         return s
