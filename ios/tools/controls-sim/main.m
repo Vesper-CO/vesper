@@ -467,6 +467,12 @@ static void RunChecks(UIView *host) {
     CGFloat want = (screen.height - 24 + 14 + 10) - screen.height * 0.55;
     Check(fabs(lifted - want) < 1.5, [NSString stringWithFormat:@"typing: the box slides up over the keyboard (%.0f, want %.0f)", lifted, want]);
     printf("TYPING LIFT %.0f of %.0f\n", lifted, screen.height);
+    // What winit's layout did on a phone: the frame set back to the window's bounds, which moved
+    // the slid game back down. It slides up again on its own.
+    game.frame = host.bounds;
+    Spin(0.7);
+    CGFloat onScreen = -(CGRectGetMinY(game.frame) - CGRectGetMinY(host.bounds));
+    Check(fabs(onScreen - want) < 1.5, [NSString stringWithFormat:@"typing: still over the keyboard after the frame is set again (%.0f, want %.0f)", onScreen, want]);
     [NSNotificationCenter.defaultCenter postNotificationName:UIKeyboardWillHideNotification object:nil userInfo:@{}];
     Spin(0.5);
     Check(fabs(game.transform.ty) < 0.5, @"typing: back down when the keyboard goes");

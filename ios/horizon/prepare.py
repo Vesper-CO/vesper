@@ -545,6 +545,20 @@ def vendor_winit(src):
                 height: bounds.size.height as f64,
             };'''))
 
+    # The game slides up over the keyboard while a text box has focus (a transform on this view,
+    # VesperHorizonControls.m). winit put the view's frame back to the window's bounds on every
+    # layout whenever the two differed, and a moved view's frame differs, so the slide was undone
+    # as soon as it was made and the chat box stayed under the keyboard. Only a change in size
+    # (the portrait start this is for) puts the frame back now.
+    edit(ios + '/view.rs', lambda s: rep(s, '''            let view_frame = self.frame();
+            if view_frame != window_bounds {
+                self.setFrame(window_bounds);
+            }''', '''            // Vesper: the size only, so the slide over the keyboard stays.
+            let view_size = self.bounds().size;
+            if view_size.width != window_bounds.size.width || view_size.height != window_bounds.size.height {
+                self.setFrame(window_bounds);
+            }'''))
+
     # No status bar or home indicator over the game; the edges keep their first swipe for the
     # game (a second swipe goes home).
     edit(ios + '/view_controller.rs', lambda s: rep(s, '''        this.set_prefers_status_bar_hidden(

@@ -552,7 +552,14 @@ static const CGFloat kPinchStep = 1.25;
         // No further than keeps the box's top on the screen.
         shift = MAX(0, MIN(over, CGRectGetMinY(box) - 4));
     }
-    if (fabs(-game.transform.ty - shift) < 1) return;
+    // Where the game is on screen, not only its transform: a frame set while it was moved (winit
+    // sets it on a layout, prepare.py) shifts it back the other way. Put it back first.
+    BOOL placed = fabs(CGRectGetMinY(game.frame) + shift) < 1;
+    if (placed && fabs(-game.transform.ty - shift) < 1) return;
+    if (!placed && game.superview) {
+        game.transform = CGAffineTransformIdentity;
+        game.frame = game.superview.bounds;
+    }
     [UIView animateWithDuration:0.2 delay:0 options:UIViewAnimationOptionBeginFromCurrentState animations:^{
         game.transform = shift > 0 ? CGAffineTransformMakeTranslation(0, -shift) : CGAffineTransformIdentity;
     } completion:nil];
