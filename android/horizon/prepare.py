@@ -48,6 +48,20 @@ def no_hid(s):
     return s.replace('target_os = "ios"', 'any(target_os = "ios", target_os = "android")')
 
 
+# Horizon 0.2.110 keeps most of the Xbox pad's HID code off iOS but not these three: gate them as the rest,
+# before the iOS gates below take in Android.
+def xbox(s):
+    if '#[cfg(not(windows))]\nfn write_bluetooth(' not in s:
+        return s
+    s = rep(s, '#[cfg(not(windows))]\nfn write_bluetooth(', '#[cfg(not(any(windows, target_os = "ios")))]\nfn write_bluetooth(')
+    s = rep(s, '\nfn log_open(', '\n#[cfg(not(target_os = "ios"))]\nfn log_open(')
+    s = rep(s, '\nfn is_sonys_dualshock(', '\n#[cfg(not(target_os = "ios"))]\nfn is_sonys_dualshock(')
+    return s
+
+
+if os.path.exists('crates/horizon-dualsense/src/xbox/device.rs'):
+    edit('crates/horizon-dualsense/src/xbox/device.rs', xbox)
+
 for root, _, files in os.walk('crates/horizon-dualsense'):
     for f in files:
         if f.endswith(('.rs', '.toml')):

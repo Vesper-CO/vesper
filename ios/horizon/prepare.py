@@ -217,7 +217,8 @@ edit('crates/horizon-mod-wasm/src/module_cache.rs', lambda s: rep(s, """        
 # horizon-dualsense: the Xbox/DualShock HID helpers use hidapi, which iOS lacks
 # (newer Horizon already keeps them off iOS).
 def xbox(s):
-    if 'target_os = "ios"' in s:
+    # Horizon 0.2.110 keeps most of the file off iOS but not these three.
+    if '#[cfg(not(windows))]\nfn write_bluetooth(' not in s:
         return s
     s = rep(s, '#[cfg(not(windows))]\nfn write_bluetooth(', '#[cfg(not(any(windows, target_os = "ios")))]\nfn write_bluetooth(')
     s = rep(s, '\nfn log_open(', '\n#[cfg(not(target_os = "ios"))]\nfn log_open(')
