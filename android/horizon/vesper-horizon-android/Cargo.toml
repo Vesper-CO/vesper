@@ -12,7 +12,10 @@ crate-type = ["cdylib"]
 path = "lib.rs"
 
 [dependencies]
-horizon-game = { path = "../horizon-game" }
+# Without Horizon's `controllers` feature: its reader (gilrs) has no Android backend and the pads' own
+# output is HID, which Android's build leaves out. The app reads controllers instead (Gamepad.java) and
+# Horizon's build without a reader takes their state as its pad (prepare.py).
+horizon-game = { path = "../horizon-game", default-features = false, features = ["audio", "horizon-extras"] }
 horizon-guest-stack = { path = "../horizon-guest-stack" }
 jni = "0.21"
 libc = "0.2"
