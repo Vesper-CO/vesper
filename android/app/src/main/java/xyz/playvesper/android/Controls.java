@@ -120,6 +120,8 @@ final class Controls extends View {
     private final float[] stickCenter = new float[2], knobCenter = new float[2];
     private float stickRadius;
     private boolean captured, attached, textWanted, keyboardShown;
+    // A game controller was used last (Gamepad): the controls step aside until a touch.
+    private boolean padInUse;
     private int guiScale;
     private long guiScaleRead;
 
@@ -335,8 +337,10 @@ final class Controls extends View {
 
     private void refreshMode() {
         boolean now = input.captured();
-        boolean changed = now != captured;
+        boolean pad = Gamepad.inUse();
+        boolean changed = now != captured || pad != padInUse;
         captured = now;
+        padInUse = pad;
         Button move = named("Move");
         if (captured) move.on = false; // playing has the joystick anyway; a later menu starts without it
         boolean moving = !captured && move.on;
@@ -346,8 +350,16 @@ final class Controls extends View {
         }
         for (Button b : menuButtons) b.hidden = captured;
         named("Keyboard").hidden = captured || !(input instanceof JavaInput) || !((JavaInput) input).keyboardButton();
+        if (pad) {
+            for (Button b : buttons) b.hidden = true;
+            for (Button b : menuButtons) b.hidden = true;
+        }
         if (changed) {
             releaseAll();
+            // A toggled Attack or Use goes up: a menu (or play again) starts with no mouse button held.
+            for (Button b : buttons) {
+                if (b.on && b.action != null && b.action.startsWith("mouse:")) { b.on = false; perform(b.action, false); }
+            }
             layout();
         }
         layout(); // the inventory follows the game's GUI scale, Edit the keyboard button
@@ -356,6 +368,11 @@ final class Controls extends View {
         else if (!wants && textWanted) hideKeyboard();
         textWanted = wants;
         invalidate();
+    }
+
+    /** A controller took over from touch (Gamepad, on the UI thread): hide now, not at the next tick. */
+    void padTookOver() {
+        if (attached) refreshMode();
     }
 
     private void releaseAll() {
@@ -703,6 +720,11 @@ final class Controls extends View {
     @Override
     public boolean onTouchEvent(MotionEvent e) {
         int action = e.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            // Back from a controller: the controls show again before this touch is placed.
+            Gamepad.touched();
+            if (padInUse) refreshMode();
+        }
         switch (action) {
             case MotionEvent.ACTION_DOWN:
             case MotionEvent.ACTION_POINTER_DOWN: {
@@ -895,6 +917,17 @@ final class Controls extends View {
         };
     }
 
+    // While the keyboard is up this window has the focus, and a controller's events come here: to Gamepad too.
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        return Gamepad.key(event) || super.dispatchKeyEvent(event);
+    }
+
+    @Override
+    public boolean dispatchGenericMotionEvent(MotionEvent event) {
+        return Gamepad.motion(event) || super.dispatchGenericMotionEvent(event);
+    }
+
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
         if (keyCode == KeyEvent.KEYCODE_BACK) {
@@ -932,7 +965,7 @@ final class Controls extends View {
 
     @Override
     protected void onDraw(Canvas canvas) {
-        if ((captured || named("Move").on) && stick != null) {
+        if (!padInUse && (captured || named("Move").on) && stick != null) {
             pixels.setAlpha(Math.round(stick.item.opacity * 255));
             float r = stickRadius, k = KNOB * stickRadius;
             dst.set(stickCenter[0] - r, stickCenter[1] - r, stickCenter[0] + r, stickCenter[1] + r);

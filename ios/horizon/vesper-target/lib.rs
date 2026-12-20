@@ -83,3 +83,56 @@ pub fn studio() -> (u8, f32, f32) {
         f32::from_bits(STUDIO_BOTTOM.load(Ordering::Relaxed)),
     )
 }
+
+// A game controller on the iPhone or iPad (Apple's GameController, VesperGamepad.m), for Horizon's own
+// controller support: the iOS build has Horizon's controller handling (bindings, the menu cursor, the
+// radial menu) but no reader of its own, so the pad's state comes in here and prepare.py has Horizon
+// read it as its hardware pad.
+
+/// A pad's inputs: buttons as Horizon's `Button` bits (South 0, East 1, West 2, North 3, LB 4, RB 5,
+/// Select 8, Start 9, LS 10, RS 11, Up 12, Down 13, Left 14, Right 15), sticks `[x, y]` with right
+/// and up positive, triggers 0 to 1.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Pad {
+    pub buttons: u32,
+    pub left: [f32; 2],
+    pub right: [f32; 2],
+    pub triggers: [f32; 2],
+}
+
+/// A controller came (its glyph family: 0 unknown, 1 Xbox, 2 PlayStation, 3 Nintendo) or went.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PadChange {
+    Connected(u8),
+    Disconnected,
+}
+
+static PAD: std::sync::Mutex<Pad> = std::sync::Mutex::new(Pad {
+    buttons: 0,
+    left: [0.0; 2],
+    right: [0.0; 2],
+    triggers: [0.0; 2],
+});
+static PAD_CHANGES: std::sync::Mutex<Vec<PadChange>> = std::sync::Mutex::new(Vec::new());
+
+/// The controller's state now (all at rest when none is connected).
+pub fn set_pad(pad: Pad) {
+    *PAD.lock().unwrap_or_else(|e| e.into_inner()) = pad;
+}
+
+pub fn pad() -> Pad {
+    *PAD.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Records a controller coming or going, for the game's notice.
+pub fn pad_changed(change: PadChange) {
+    let mut changes = PAD_CHANGES.lock().unwrap_or_else(|e| e.into_inner());
+    if changes.len() < 16 {
+        changes.push(change);
+    }
+}
+
+/// The comings and goings since the last call.
+pub fn take_pad_changes() -> Vec<PadChange> {
+    std::mem::take(&mut *PAD_CHANGES.lock().unwrap_or_else(|e| e.into_inner()))
+}

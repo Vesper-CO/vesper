@@ -380,6 +380,30 @@ pub extern "C" fn vesper_horizon_text_area(out: *mut f64) -> bool {
     true
 }
 
+/// A game controller's state (VesperGamepad.m): `buttons` as Horizon's `Button` bits, sticks with
+/// right and up positive (-1 to 1), triggers 0 to 1. Horizon reads it as its hardware pad.
+#[unsafe(no_mangle)]
+pub extern "C" fn vesper_horizon_pad(buttons: u32, lx: f32, ly: f32, rx: f32, ry: f32, lt: f32, rt: f32) {
+    let unit = |v: f32| if v.is_finite() { v.clamp(-1.0, 1.0) } else { 0.0 };
+    vesper_target::set_pad(vesper_target::Pad {
+        buttons,
+        left: [unit(lx), unit(ly)],
+        right: [unit(rx), unit(ry)],
+        triggers: [unit(lt).max(0.0), unit(rt).max(0.0)],
+    });
+}
+
+/// A controller connected (`family`: 0 unknown, 1 Xbox, 2 PlayStation, 3 Nintendo) or disconnected,
+/// for the game's notice and its button glyphs.
+#[unsafe(no_mangle)]
+pub extern "C" fn vesper_horizon_pad_connected(connected: bool, family: u8) {
+    vesper_target::pad_changed(if connected {
+        vesper_target::PadChange::Connected(family)
+    } else {
+        vesper_target::PadChange::Disconnected
+    });
+}
+
 /// Whether the game holds the pointer (playing) rather than showing a menu.
 #[unsafe(no_mangle)]
 pub extern "C" fn vesper_horizon_captured() -> bool {

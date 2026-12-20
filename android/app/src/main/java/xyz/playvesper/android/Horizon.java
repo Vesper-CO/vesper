@@ -45,4 +45,13 @@ final class Horizon {
     static native boolean textFocused();
 
     static native boolean textArea(double[] out);
+
+    /**
+     * A game controller's state (Gamepad): buttons as Horizon's Button bits, sticks with right and up positive
+     * (-1 to 1), triggers 0 to 1. Horizon reads it as its hardware pad.
+     */
+    static native void pad(int buttons, float lx, float ly, float rx, float ry, float lt, float rt);
+
+    /** A controller connected (family: 0 unknown, 1 Xbox, 2 PlayStation, 3 Nintendo) or disconnected. */
+    static native void padConnected(boolean connected, int family);
 }

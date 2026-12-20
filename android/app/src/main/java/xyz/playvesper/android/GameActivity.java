@@ -5,6 +5,8 @@ import android.content.Intent;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Process;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
@@ -14,6 +16,7 @@ import android.view.WindowManager;
  * Java Edition: Horizon in its own process (":game", AndroidManifest.xml). NativeActivity loads
  * libvesper_horizon.so and runs its android_main; the touch controls (Controls) sit in a window of their own
  * above the game. When the game ends, so does this process, and the launcher's Play starts a fresh one.
+ * Game controllers go to Horizon through Gamepad.
  */
 public class GameActivity extends NativeActivity {
     static final String EXTRA_ARGS = "args", EXTRA_ENV = "env", EXTRA_LOG = "log", EXTRA_GAME_DIR = "gameDir",
@@ -50,6 +53,10 @@ public class GameActivity extends NativeActivity {
             getWindow().setAttributes(lp);
         }
         hideBars();
+        // Controllers, for Horizon's own controller support; the touch controls step aside while one is used.
+        Gamepad.start(this, () -> {
+            if (controls != null) controls.padTookOver();
+        });
         double size = intent.getDoubleExtra(EXTRA_CONTROLS, 1.0);
         String gameDir = intent.getStringExtra(EXTRA_GAME_DIR);
         View decor = getWindow().getDecorView();
@@ -60,6 +67,24 @@ public class GameActivity extends NativeActivity {
                 controls = Controls.attach(this, size, gameDir);
             }
         });
+    }
+
+    // A controller's buttons, sticks and d-pad come here (the game's window passes them on, prepare.py) and go to
+    // Gamepad, not to Android's own handling: B isn't Back, the d-pad doesn't move a focus.
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        return Gamepad.key(event) || super.dispatchKeyEvent(event);
+    }
+
+    @Override
+    public boolean dispatchGenericMotionEvent(MotionEvent event) {
+        return Gamepad.motion(event) || super.dispatchGenericMotionEvent(event);
+    }
+
+    @Override
+    protected void onPause() {
+        Gamepad.rest(); // nothing stays held while the game is away
+        super.onPause();
     }
 
     @Override
@@ -99,6 +124,7 @@ public class GameActivity extends NativeActivity {
     protected void onDestroy() {
         if (controls != null) controls.detach();
         controls = null;
+        Gamepad.stop();
         super.onDestroy();
         // The game can't start twice in one process (its event loop and globals are made once).
         if (prepared) Process.killProcess(Process.myPid());

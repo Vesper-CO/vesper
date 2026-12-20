@@ -63,8 +63,8 @@ final class TouchLayout {
         kind("jump", "Jump", "jump", ACTION, GameInput.K_SPACE, -1, false, false, false);
         kind("sneak", "Sneak", "sneak", ACTION, GameInput.K_SHIFT, -1, true, true, false);
         kind("sprint", "Sprint", "sprint", ACTION, GameInput.K_CTRL, -1, true, false, false);
-        kind("attack", "Attack / break", "attack", ACTION, -1, GameInput.LEFT, false, false, false);
-        kind("use", "Use / interact", "use", ACTION, -1, GameInput.RIGHT, false, false, false);
+        kind("attack", "Attack / break", "attack", ACTION, -1, GameInput.LEFT, true, false, false);
+        kind("use", "Use / interact", "use", ACTION, -1, GameInput.RIGHT, true, false, false);
         kind("inventory", "Inventory", "more", SMALL, GameInput.K_E, -1, false, false, false);
         kind("drop", "Drop", "drop", KEY, GameInput.K_Q, -1, false, false, false);
         kind("chat", "Chat", "chat", SMALL, GameInput.K_T, -1, false, false, false);

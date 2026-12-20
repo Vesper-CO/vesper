@@ -28,6 +28,9 @@ def edit(path, fn):
 
 def rep(s, a, b):
     """Replace a with b once; fine if b is already there."""
+    # An insertion (b keeps a) that Horizon already has: a is still found, inside b.
+    if a in b and b in s:
+        return s
     if a not in s:
         assert b in s, 'not found: ' + a[:100]
         return s
@@ -72,12 +75,9 @@ edit('crates/horizon-hdr/Cargo.toml', lambda s: rep(
 # What the crosshair is on, each client tick, for Vesper's touch controls: a tap attacks a mob
 # and uses or places on a block, as on phone Minecraft. vesper_horizon_set_target is in
 # crates/vesper-target, which vesper-horizon reads (horizon-client forbids unsafe code).
-edit('crates/horizon-client/src/game/runtime/client_tick_steps.rs', lambda s: rep(s, '''                self.tick_fov();
-            }
-            self.tick_win_screen()?;
-''', '''                self.tick_fov();
-            }
-            // Vesper: what the crosshair is on, for the touch controls.
+edit('crates/horizon-client/src/game/runtime/client_tick_steps.rs', lambda s: rep(s, '''            self.tick_win_screen()?;
+            self.native_configs_tick_client();
+''', '''            // Vesper: what the crosshair is on, for the touch controls.
             #[cfg(target_os = "ios")]
             vesper_target::set(match self.crosshair_target() {
                 Some(mod_api::CrosshairTarget::Entity { .. }) => vesper_target::ENTITY,
@@ -107,6 +107,7 @@ edit('crates/horizon-client/src/game/runtime/client_tick_steps.rs', lambda s: re
                 );
             }
             self.tick_win_screen()?;
+            self.native_configs_tick_client();
 '''))
 
 # Studio's free camera on a touch screen (VesperHorizonControls.m): it never grabs the pointer, so
@@ -177,6 +178,47 @@ edit('crates/horizon-client/src/game.rs', lambda s: rep(s, '''                  
                         batch.scale_since(start, cx, cy, side / 16.0, side / 16.0);
                     }
 '''))
+# Controllers: Horizon's own controller support (bindings, the menu cursor, the radial menu) is in the
+# iOS build, but its reader (gilrs, the `controllers` feature) isn't: gilrs has no iOS backend. The
+# app reads the pad with Apple's GameController (VesperGamepad.m) and hands its state over through
+# vesper-target; here the build without a reader reads that as its hardware pad, so a controller
+# plays as on desktop.
+edit('crates/horizon-client/src/game/interface/pad/mod.rs', lambda s: rep(s, '''    impl Pads {
+        pub(super) fn read(&mut self) -> PadState {
+            PadState::default()
+        }
+''', '''    impl Pads {
+        pub(super) fn read(&mut self) -> PadState {
+            // Vesper: the iPhone's or iPad's controller (VesperGamepad.m, through vesper-target).
+            #[cfg(target_os = "ios")]
+            return self.vesper_pad();
+            #[cfg(not(target_os = "ios"))]
+            PadState::default()
+        }
+        #[cfg(target_os = "ios")]
+        fn vesper_pad(&mut self) -> PadState {
+            use horizon_client::gamepad::GlyphStyle;
+            for change in vesper_target::take_pad_changes() {
+                let change = match change {
+                    vesper_target::PadChange::Connected(family) => {
+                        let style = match family {
+                            1 => GlyphStyle::Xbox,
+                            2 => GlyphStyle::PlayStation,
+                            3 => GlyphStyle::Nintendo,
+                            _ => GlyphStyle::Auto,
+                        };
+                        self.style = style;
+                        super::Connection::Connected(style)
+                    }
+                    vesper_target::PadChange::Disconnected => super::Connection::Disconnected { active: true },
+                };
+                self.connections.push(change);
+            }
+            let pad = vesper_target::pad();
+            PadState { buttons: pad.buttons, left: pad.left, right: pad.right, triggers: pad.triggers }
+        }
+'''))
+
 edit('crates/horizon-client/Cargo.toml', lambda s: s if 'vesper-target' in s else
      s + '\n[target.\'cfg(target_os = "ios")\'.dependencies]\nvesper-target = { path = "../vesper-target" }\n')
 
@@ -219,7 +261,8 @@ edit('crates/horizon-mod-wasm/src/module_cache.rs', lambda s: rep(s, """        
 # horizon-dualsense: the Xbox/DualShock HID helpers use hidapi, which iOS lacks
 # (newer Horizon already keeps them off iOS).
 def xbox(s):
-    if 'target_os = "ios"' in s:
+    # Horizon 0.2.110 keeps most of the file off iOS but not these three.
+    if '#[cfg(not(windows))]\nfn write_bluetooth(' not in s:
         return s
     s = rep(s, '#[cfg(not(windows))]\nfn write_bluetooth(', '#[cfg(not(any(windows, target_os = "ios")))]\nfn write_bluetooth(')
     s = rep(s, '\nfn log_open(', '\n#[cfg(not(target_os = "ios"))]\nfn log_open(')
@@ -544,6 +587,20 @@ def vendor_winit(src):
                 width: bounds.size.width as f64,
                 height: bounds.size.height as f64,
             };'''))
+
+    # The game slides up over the keyboard while a text box has focus (a transform on this view,
+    # VesperHorizonControls.m). winit put the view's frame back to the window's bounds on every
+    # layout whenever the two differed, and a moved view's frame differs, so the slide was undone
+    # as soon as it was made and the chat box stayed under the keyboard. Only a change in size
+    # (the portrait start this is for) puts the frame back now.
+    edit(ios + '/view.rs', lambda s: rep(s, '''            let view_frame = self.frame();
+            if view_frame != window_bounds {
+                self.setFrame(window_bounds);
+            }''', '''            // Vesper: the size only, so the slide over the keyboard stays.
+            let view_size = self.bounds().size;
+            if view_size.width != window_bounds.size.width || view_size.height != window_bounds.size.height {
+                self.setFrame(window_bounds);
+            }'''))
 
     # No status bar or home indicator over the game; the edges keep their first swipe for the
     # game (a second swipe goes home).

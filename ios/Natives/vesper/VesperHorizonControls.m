@@ -2,6 +2,7 @@
 #import "VesperControlsEditor.h"
 #import "VesperHorizonProfiles.h"
 #import "VesperHorizonMods.h"
+#import "VesperGamepad.h"
 
 // ios/horizon/vesper-horizon/lib.rs
 extern void vesper_horizon_key(unsigned key, bool pressed);
@@ -119,6 +120,8 @@ static const NSTimeInterval kHold = 0.32, kTap = 0.28, kDropHold = 0.45, kDropRe
 // Studio's free camera flying with the pointer free: the stick and the fly buttons show, a drag on the
 // world turns the view, and taps on Studio's top bar and timeline (fractions of the screen) still click.
 @property(nonatomic) BOOL fly, studioMenu;
+// A game controller was used last (VesperGamepad): the touch controls step aside until a touch.
+@property(nonatomic) BOOL padInUse;
 @property(nonatomic) CGFloat studioTop, studioBottom;
 // The on-screen keyboard's frame (screen coordinates), empty while it's away.
 @property(nonatomic) CGRect keyboard;
@@ -140,6 +143,7 @@ static const CGFloat kPinchStep = 1.25;
         UIView *gameView = [self gameView];
         if (!gameView) return;
         [timer invalidate];
+        VesperGamepadStart(); // controllers, for Horizon's own controller support
         // The game's window covers the whole scene and turns it to landscape (its view
         // controller allows landscape only; iOS 16 and later rotate on request).
         UIWindow *window = gameView.window;
@@ -421,12 +425,14 @@ static const CGFloat kPinchStep = 1.25;
     _studioMenu = (studio & 2) != 0;
     _studioTop = bars[0];
     _studioBottom = bars[1];
-    BOOL changed = captured != _captured || fly != _fly;
+    BOOL pad = VesperGamepadInUse();
+    BOOL changed = captured != _captured || fly != _fly || pad != _padInUse;
     _captured = captured;
     _fly = fly;
-    for (VHButton *b in _buttons) b.hidden = !(captured || (fly && [self flies:b]));
-    _back.hidden = _edit.hidden = captured;
-    _stickBase.hidden = _stickKnob.hidden = !(captured || fly) || ![self hasStick];
+    _padInUse = pad;
+    for (VHButton *b in _buttons) b.hidden = pad || !(captured || (fly && [self flies:b]));
+    _back.hidden = _edit.hidden = pad || captured;
+    _stickBase.hidden = _stickKnob.hidden = pad || !(captured || fly) || ![self hasStick];
     if (changed) {
         [self releaseAll];
         [self setNeedsLayout];
@@ -552,6 +558,20 @@ static const CGFloat kPinchStep = 1.25;
         // No further than keeps the box's top on the screen.
         shift = MAX(0, MIN(over, CGRectGetMinY(box) - 4));
     }
+    // Its size and centre, not its frame. A frame set while the game is slid (winit on a layout,
+    // prepare.py; UIKit on an iPad as the keyboard comes and goes) moves the centre down by the
+    // slide to make up for it. Read back, that frame looked right, so the slide came off on its own
+    // and left the game sitting that much lower, the top of the screen empty. The frame is
+    // undefined under a transform anyway; the centre and bounds are what's kept, and a game left
+    // low that way comes back up too.
+    UIView *host = game.superview;
+    if (host) {
+        CGRect b = host.bounds;
+        CGPoint mid = CGPointMake(CGRectGetMidX(b), CGRectGetMidY(b));
+        if (fabs(game.bounds.size.width - b.size.width) >= 0.5 || fabs(game.bounds.size.height - b.size.height) >= 0.5)
+            game.bounds = CGRectMake(0, 0, b.size.width, b.size.height);
+        if (fabs(game.center.x - mid.x) >= 0.5 || fabs(game.center.y - mid.y) >= 0.5) game.center = mid;
+    }
     if (fabs(-game.transform.ty - shift) < 1) return;
     [UIView animateWithDuration:0.2 delay:0 options:UIViewAnimationOptionBeginFromCurrentState animations:^{
         game.transform = shift > 0 ? CGAffineTransformMakeTranslation(0, -shift) : CGAffineTransformIdentity;
@@ -647,6 +667,9 @@ static const CGFloat kPinchStep = 1.25;
 }
 
 - (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+    // Back from a controller: the touch controls show again before this touch is placed.
+    VesperGamepadTouched();
+    if (_padInUse) [self refreshMode];
     for (UITouch *t in touches) {
         CGPoint p = [t locationInView:self];
         VHTouch *s = [VHTouch new];
