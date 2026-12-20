@@ -108,11 +108,8 @@
 	.os-tabs button[aria-selected="true"]{background:var(--accent-soft);color:var(--accent)}
 	/* the phone guides: one step at a time, Continue for the next */
 	.guide{margin-top:18px;padding:30px;border-radius:22px;max-width:720px}
-	/* the set-up video after the phone guides */
-	.guide-video{margin-top:18px;padding:22px;border-radius:22px;max-width:720px}
-	.guide-video h3{margin:0 0 6px}
-	.guide-video p{color:var(--muted);font-size:15px;margin:0 0 16px}
-	.guide-video video{display:block;width:100%;aspect-ratio:16/9;border-radius:14px;background:#06050d;border:1px solid var(--line)}
+	/* the set-up video in each guide's last step */
+	.guide-video{display:block;width:100%;aspect-ratio:16/9;margin:16px 0 4px;border-radius:14px;background:#06050d;border:1px solid var(--line)}
 	.guide[hidden],.guide-step[hidden]{display:none}
 	.guide-top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:18px}
 	.guide-count{color:var(--accent);font-weight:700;font-size:13px;letter-spacing:.6px;text-transform:uppercase}
@@ -494,6 +491,8 @@
             <li>Hold on a block to break it, tap to use or place.</li>
             <li>Turn Vesper’s touch mods on or off per profile.</li></ul>
           <p class="tip">That’s it. After a big Minecraft update, build the game again.</p>
+          <p>Watch the whole set-up, from switching to Java to the touch controls (1:25):</p>
+          <video class="guide-video" controls playsinline preload="none" poster="media/vesper-tutorial.jpg" aria-label="Video: setting up Java Edition in Vesper, from switching to Java to the touch controls"><source src="media/vesper-tutorial.mp4" type="video/mp4"></video>
         </div>
         <div class="guide-nav"><button type="button" class="btn" data-back disabled>Back</button><button type="button" class="btn primary" data-next>Continue</button></div>
       </div>
@@ -541,17 +540,12 @@
             <li>Hold on a block to break it, tap to use or place.</li>
             <li>Add mods from Modrinth and CurseForge in the mod library.</li></ul>
           <p class="tip">That’s it. Have fun.</p>
+          <p>Watch the whole set-up, from switching to Java to the touch controls (1:25):</p>
+          <video class="guide-video" controls playsinline preload="none" poster="media/vesper-tutorial.jpg" aria-label="Video: setting up Java Edition in Vesper, from switching to Java to the touch controls"><source src="media/vesper-tutorial.mp4" type="video/mp4"></video>
         </div>
         <div class="guide-nav"><button type="button" class="btn" data-back disabled>Back</button><button type="button" class="btn primary" data-next>Continue</button></div>
       </div>
 
-      <div class="guide-video glass reveal">
-        <h3>Watch it: setting up Java Edition in Vesper</h3>
-        <p>Once the app is installed: switch to Java, sign in, build the game, add mods, play, and make the touch controls yours. About 1½ minutes.</p>
-        <video controls playsinline preload="none" poster="media/vesper-tutorial.jpg" aria-label="Video: setting up Java Edition in Vesper on iPhone and Android">
-          <source src="media/vesper-tutorial.mp4" type="video/mp4">
-        </video>
-      </div>
     </section>
 
     <section id="faq">
