@@ -363,7 +363,8 @@ final class Controls extends View {
             layout();
         }
         layout(); // the inventory follows the game's GUI scale, Edit the keyboard button
-        boolean wants = input.textFocused();
+        // With a controller in use the game's own pad keyboard types; a touch (in the box) brings the phone's back.
+        boolean wants = input.textFocused() && !pad;
         if (wants && !textWanted) showKeyboard();
         else if (!wants && textWanted) hideKeyboard();
         textWanted = wants;
