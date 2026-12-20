@@ -2,6 +2,17 @@
 // release was published on GitHub. Add an entry with every release (one newer than the running app shows as "Coming next").
 export const CHANGELOG = [
   {
+    version: '1.1.2', date: '2026-12-20',
+    title: 'Controllers on iPhone and Android',
+    items: [
+      'iPhone, iPad and Android: play with a controller. Xbox, PlayStation (DualShock and DualSense), Switch Pro and other Bluetooth or USB gamepads work, with button prompts that match your controller. The touch controls step aside while you use one, and come back when you touch the screen.',
+      'iPhone and Android: Attack and Use can be set to toggle, like Sprint and Sneak: tap once to hold, tap again to let go.',
+      'iPad: the game no longer slides down and stays there, leaving a dark bar, after you type and press Enter.',
+      'iPhone and Android: mods built for Horizon 0.2.110 load.',
+      'Windows: the new Vesper app, built without WebView2, is on the release page as Vesper-native-windows-x64.exe.',
+    ],
+  },
+  {
     version: '1.1.1', date: '2026-12-18',
     title: 'Free cams, typing and iPad fixes',
     items: [

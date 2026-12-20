@@ -9,7 +9,7 @@ $(VERBOSE).SILENT:
 SOURCEDIR   := $(shell printf "%q\n" "$(shell pwd)")
 OUTPUTDIR   := $(SOURCEDIR)/artifacts
 WORKINGDIR  := $(SOURCEDIR)/Natives/build
-VERSION     := 1.1.1
+VERSION     := 1.1.2
 RELEASE     ?= 0
 SDKPATH     ?= $(shell xcrun --sdk iphoneos --show-sdk-path)
 JOBS        ?= $(shell sysctl -n hw.logicalcpu)
