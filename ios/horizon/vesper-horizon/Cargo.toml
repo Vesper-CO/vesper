@@ -11,7 +11,10 @@ crate-type = ["staticlib"]
 path = "lib.rs"
 
 [dependencies]
-horizon-game = { path = "../horizon-game" }
+# Without `controllers`: its pad reader (gilrs) has no iOS backend, and the build without it is the one
+# that reads the app's controller (VesperGamepad.m, prepare.py). Not horizon-client/client-lib-default
+# either, which turns `controllers` back on.
+horizon-game = { path = "../horizon-game", default-features = false, features = ["audio", "horizon-extras"] }
 horizon-guest-stack = { path = "../horizon-guest-stack" }
 # The game's start, as horizon-game's main does it, with the compiled-in native mods the player turned on.
 horizon-client = { path = "../horizon-client", default-features = false }
