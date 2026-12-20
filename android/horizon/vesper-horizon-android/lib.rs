@@ -8,7 +8,8 @@
 //! mapped here first, with a guard page below it (the same as Vesper for iOS).
 //!
 //! The rest are the touch controls' calls (Controls.java), on Android's UI thread: winit's
-//! `vesper` module (prepare.py) queues their input for the game's loop.
+//! `vesper` module (prepare.py) queues their input for the game's loop. Game controllers
+//! (Gamepad.java) go through vesper-android-glue, which Horizon reads as its pad.
 
 use std::ffi::{CString, OsString, c_void};
 use std::sync::OnceLock;
@@ -414,4 +415,43 @@ pub extern "system" fn Java_xyz_playvesper_android_Horizon_textArea<'l>(
         Ok(()) => JNI_TRUE,
         Err(_) => JNI_FALSE,
     }
+}
+
+/// A game controller's state (Gamepad.java): `buttons` as Horizon's `Button` bits, sticks with
+/// right and up positive (-1 to 1), triggers 0 to 1. Horizon reads it as its hardware pad.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_xyz_playvesper_android_Horizon_pad(
+    _env: JNIEnv,
+    _class: JClass,
+    buttons: jint,
+    lx: jfloat,
+    ly: jfloat,
+    rx: jfloat,
+    ry: jfloat,
+    lt: jfloat,
+    rt: jfloat,
+) {
+    let unit = |v: f32| if v.is_finite() { v.clamp(-1.0, 1.0) } else { 0.0 };
+    vesper_android_glue::set_pad(vesper_android_glue::Pad {
+        buttons: buttons as u32,
+        left: [unit(lx), unit(ly)],
+        right: [unit(rx), unit(ry)],
+        triggers: [unit(lt).max(0.0), unit(rt).max(0.0)],
+    });
+}
+
+/// A controller connected (`family`: 0 unknown, 1 Xbox, 2 PlayStation, 3 Nintendo) or disconnected,
+/// for the game's notice and its button glyphs.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_xyz_playvesper_android_Horizon_padConnected(
+    _env: JNIEnv,
+    _class: JClass,
+    connected: jboolean,
+    family: jint,
+) {
+    vesper_android_glue::pad_changed(if connected != JNI_FALSE {
+        vesper_android_glue::PadChange::Connected(u8::try_from(family).unwrap_or(0))
+    } else {
+        vesper_android_glue::PadChange::Disconnected
+    });
 }

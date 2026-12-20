@@ -5,8 +5,8 @@
 WINIT_SRC is winit 0.30.13 from cargo's registry (after `cargo fetch`). The script
 1. keeps Horizon's desktop-only code off Android (hidapi, the launcher's holder) and lets its guest
    stack check measure Android's threads,
-2. hands the game its command line (an app's library has none) and tells the touch controls
-   what the crosshair is on,
+2. hands the game its command line (an app's library has none), tells the touch controls
+   what the crosshair is on, and has Horizon read the app's game controller as its pad,
 3. copies winit into third_party/winit with Vesper's Android changes and patches the workspace to it,
 4. adds Vesper's crates (vesper-horizon-android, the .so the app loads, and vesper-android-glue).
 Each step is skipped when the checkout already has it. The iOS build has its own prepare.py
@@ -298,6 +298,48 @@ edit('crates/horizon-client/Cargo.toml', lambda s: s if 'vesper-android-glue' in
     "vesper-android-glue = { path = \"../vesper-android-glue\" }\n"))
 
 
+# Controllers: Horizon's own controller support (bindings, the menu cursor, the radial menu, glyphs) is in
+# the Android build, but its reader (gilrs, the `controllers` feature, off in vesper-horizon-android's
+# Cargo.toml) isn't: gilrs has no Android backend. The app reads the pad from Android's key and motion
+# events (Gamepad.java) and hands its state over through vesper-android-glue; here the build without a
+# reader reads that as its hardware pad, so a controller plays as on desktop. The same as iOS.
+edit('crates/horizon-client/src/game/interface/pad/mod.rs', lambda s: rep(s, '''    impl Pads {
+        pub(super) fn read(&mut self) -> PadState {
+            PadState::default()
+        }
+''', '''    impl Pads {
+        pub(super) fn read(&mut self) -> PadState {
+            // Vesper: the phone's controller (Gamepad.java, through vesper-android-glue).
+            #[cfg(target_os = "android")]
+            return self.vesper_pad();
+            #[cfg(not(target_os = "android"))]
+            PadState::default()
+        }
+        #[cfg(target_os = "android")]
+        fn vesper_pad(&mut self) -> PadState {
+            use horizon_client::gamepad::GlyphStyle;
+            for change in vesper_android_glue::take_pad_changes() {
+                let change = match change {
+                    vesper_android_glue::PadChange::Connected(family) => {
+                        let style = match family {
+                            1 => GlyphStyle::Xbox,
+                            2 => GlyphStyle::PlayStation,
+                            3 => GlyphStyle::Nintendo,
+                            _ => GlyphStyle::Auto,
+                        };
+                        self.style = style;
+                        super::Connection::Connected(style)
+                    }
+                    vesper_android_glue::PadChange::Disconnected => super::Connection::Disconnected { active: true },
+                };
+                self.connections.push(change);
+            }
+            let pad = vesper_android_glue::pad();
+            PadState { buttons: pad.buttons, left: pad.left, right: pad.right, triggers: pad.triggers }
+        }
+'''))
+
+
 # Wasm mods link at load against the game's standard library member, horizon-wasm-std.wasm, which Horizon
 # looks for beside its program. An app's program is Android's app_process, so Vesper ships the member in the
 # APK (build.sh) and names it in VESPER_WASM_STD. Without it every wasm mod says "this game has no wasm
@@ -368,6 +410,35 @@ def vendor_winit(src):
             callback(event, self.window_target());
         }
 ''')
+        # A game controller's events go on to the app (Gamepad.java, through GameActivity): flagged unhandled,
+        # NativeActivity passes them to the activity's views. Otherwise winit makes touches of the sticks and
+        # keyboard keys of the buttons, and B, left to Android, would be Back. Sources and keys as Gamepad.isPadKey.
+        s = rep(s, '''        let mut input_status = InputStatus::Handled;
+        match event {
+            InputEvent::MotionEvent(motion_event) => {''', '''        let mut input_status = InputStatus::Handled;
+        // Vesper: a controller's sticks and buttons are the app's (Gamepad.java), not touches or keys.
+        {
+            const GAMEPAD: u32 = 0x0000_0401;
+            const JOYSTICK: u32 = 0x0100_0010;
+            let has = |sources: u32, source: u32| sources & source == source;
+            let pad = match event {
+                InputEvent::MotionEvent(e) => has(u32::from(e.source()), JOYSTICK),
+                InputEvent::KeyEvent(e) => {
+                    let sources = u32::from(e.source());
+                    let key = u32::from(e.key_code());
+                    // DPAD_UP..DPAD_CENTER 19-23, BUTTON_A..BUTTON_MODE 96-110, BUTTON_1..16 188-203; Back
+                    // stays Escape (a device that isn't a pad could send it, and Android's Back ends the game).
+                    (has(sources, GAMEPAD) || has(sources, JOYSTICK))
+                        && matches!(key, 19..=23 | 96..=110 | 188..=203)
+                },
+                _ => false,
+            };
+            if pad {
+                return InputStatus::Unhandled;
+            }
+        }
+        match event {
+            InputEvent::MotionEvent(motion_event) => {''')
         # A wake for the controls' input is a real one, and with input waiting the loop doesn't sleep.
         s = rep(s, '''            if self.running && (self.pending_redraw || self.user_events_receiver.has_incoming()) {''',
                 '''            if self.running
