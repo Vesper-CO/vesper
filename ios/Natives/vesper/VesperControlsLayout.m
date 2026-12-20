@@ -37,8 +37,8 @@ static const Kind kKinds[] = {
     {"jump", "Jump", "jump", 64, NO},
     {"sneak", "Sneak", "sneak", 64, YES},
     {"sprint", "Sprint", "sprint", 64, YES},
-    {"attack", "Attack / break", "attack", 64, NO},   // left click held while pressed
-    {"use", "Use / interact", "use", 64, NO},         // right click held while pressed
+    {"attack", "Attack / break", "attack", 64, YES},  // left click held while pressed, or a toggle (tap on, tap off)
+    {"use", "Use / interact", "use", 64, YES},        // right click held while pressed, or a toggle
     {"drop", "Drop", "drop", 48, NO},
     {"swap", "Swap hands", "swap", 48, NO},
     {"inventory", "Inventory", "more", 32, NO},

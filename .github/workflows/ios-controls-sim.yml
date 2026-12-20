@@ -8,6 +8,7 @@ on:
     paths:
       - 'ios/Natives/vesper/VesperControls*'
       - 'ios/Natives/vesper/VesperHorizonControls*'
+      - 'ios/Natives/vesper/VesperGamepad*'
       - 'ios/tools/controls-sim/**'
       - '.github/workflows/ios-controls-sim.yml'
 

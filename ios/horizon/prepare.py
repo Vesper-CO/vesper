@@ -178,6 +178,47 @@ edit('crates/horizon-client/src/game.rs', lambda s: rep(s, '''                  
                         batch.scale_since(start, cx, cy, side / 16.0, side / 16.0);
                     }
 '''))
+# Controllers: Horizon's own controller support (bindings, the menu cursor, the radial menu) is in the
+# iOS build, but its reader (gilrs, the `controllers` feature) isn't: gilrs has no iOS backend. The
+# app reads the pad with Apple's GameController (VesperGamepad.m) and hands its state over through
+# vesper-target; here the build without a reader reads that as its hardware pad, so a controller
+# plays as on desktop.
+edit('crates/horizon-client/src/game/interface/pad/mod.rs', lambda s: rep(s, '''    impl Pads {
+        pub(super) fn read(&mut self) -> PadState {
+            PadState::default()
+        }
+''', '''    impl Pads {
+        pub(super) fn read(&mut self) -> PadState {
+            // Vesper: the iPhone's or iPad's controller (VesperGamepad.m, through vesper-target).
+            #[cfg(target_os = "ios")]
+            return self.vesper_pad();
+            #[cfg(not(target_os = "ios"))]
+            PadState::default()
+        }
+        #[cfg(target_os = "ios")]
+        fn vesper_pad(&mut self) -> PadState {
+            use horizon_client::gamepad::GlyphStyle;
+            for change in vesper_target::take_pad_changes() {
+                let change = match change {
+                    vesper_target::PadChange::Connected(family) => {
+                        let style = match family {
+                            1 => GlyphStyle::Xbox,
+                            2 => GlyphStyle::PlayStation,
+                            3 => GlyphStyle::Nintendo,
+                            _ => GlyphStyle::Auto,
+                        };
+                        self.style = style;
+                        super::Connection::Connected(style)
+                    }
+                    vesper_target::PadChange::Disconnected => super::Connection::Disconnected { active: true },
+                };
+                self.connections.push(change);
+            }
+            let pad = vesper_target::pad();
+            PadState { buttons: pad.buttons, left: pad.left, right: pad.right, triggers: pad.triggers }
+        }
+'''))
+
 edit('crates/horizon-client/Cargo.toml', lambda s: s if 'vesper-target' in s else
      s + '\n[target.\'cfg(target_os = "ios")\'.dependencies]\nvesper-target = { path = "../vesper-target" }\n')
 

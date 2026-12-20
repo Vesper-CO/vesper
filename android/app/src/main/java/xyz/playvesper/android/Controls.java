@@ -348,6 +348,10 @@ final class Controls extends View {
         named("Keyboard").hidden = captured || !(input instanceof JavaInput) || !((JavaInput) input).keyboardButton();
         if (changed) {
             releaseAll();
+            // A toggled Attack or Use goes up: a menu (or play again) starts with no mouse button held.
+            for (Button b : buttons) {
+                if (b.on && b.action != null && b.action.startsWith("mouse:")) { b.on = false; perform(b.action, false); }
+            }
             layout();
         }
         layout(); // the inventory follows the game's GUI scale, Edit the keyboard button

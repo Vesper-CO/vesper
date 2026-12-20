@@ -44,6 +44,8 @@ uint8_t vesper_horizon_studio(float *out) { if (out) { out[0] = gStudioTop; out[
 static BOOL gTextFocused = NO;
 static double gTextArea[4];
 bool vesper_horizon_text_focused(void) { return gTextFocused; }
+void vesper_horizon_pad(uint32_t b, float lx, float ly, float rx, float ry, float lt, float rt) {}
+void vesper_horizon_pad_connected(bool connected, uint8_t family) {}
 bool vesper_horizon_text_area(double *out) { if (!gTextFocused) return false; memcpy(out, gTextArea, sizeof gTextArea); return true; }
 
 NSString *VesperHorizonGameDir(void) {
@@ -155,7 +157,7 @@ static void RunChecks(UIView *host) {
     Check(![read[1].ident isEqualToString:@"a"], @"odd file: a repeated id gets a new one");
     Check([read[1].key isEqualToString:@"KeyG"] && [read[1].label isEqualToString:@"GLIDE1"], @"key button: key kept, label cut to 6");
     Check([read[2].kind isEqualToString:@"joystick"] && !read[3].toggle, @"jump can't toggle");
-    Check(VesperControlCanToggle(@"key") && VesperControlCanToggle(@"sprint") && !VesperControlCanToggle(@"use"), @"keys, sneak and sprint can toggle");
+    Check(VesperControlCanToggle(@"key") && VesperControlCanToggle(@"sprint") && VesperControlCanToggle(@"attack") && VesperControlCanToggle(@"use") && !VesperControlCanToggle(@"drop"), @"keys, sneak, sprint, attack and use can toggle");
     Check(VesperControlsScreenGestures(), @"no screenGestures in the file: on");
     Check([VesperControlName(@"attack") isEqualToString:@"Attack / break"] && [VesperControlName(@"use") isEqualToString:@"Use / interact"], @"palette names attack and use clearly");
 
@@ -473,9 +475,16 @@ static void RunChecks(UIView *host) {
     Spin(0.7);
     CGFloat onScreen = -(CGRectGetMinY(game.frame) - CGRectGetMinY(host.bounds));
     Check(fabs(onScreen - want) < 1.5, [NSString stringWithFormat:@"typing: still over the keyboard after the frame is set again (%.0f, want %.0f)", onScreen, want]);
+    // What UIKit did on an iPad: the frame set again while the game is slid, then Return and the
+    // keyboard goes. Read back, that frame looked right, so only the slide came off, and the game
+    // sat lower by as much, the top of the screen empty.
+    game.frame = host.bounds;
     [NSNotificationCenter.defaultCenter postNotificationName:UIKeyboardWillHideNotification object:nil userInfo:@{}];
     Spin(0.5);
     Check(fabs(game.transform.ty) < 0.5, @"typing: back down when the keyboard goes");
+    CGFloat offset = CGRectGetMinY(game.frame) - CGRectGetMinY(host.bounds);
+    Check(fabs(offset) < 1 && fabs(game.center.y - CGRectGetMidY(host.bounds)) < 1,
+          [NSString stringWithFormat:@"typing: the game fills the screen again after the keyboard goes, not left low (%.0f)", offset]);
     gTextFocused = NO;
     [game removeFromSuperview];
     VesperControlsSave(nil, YES);

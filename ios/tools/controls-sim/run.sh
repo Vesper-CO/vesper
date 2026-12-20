@@ -13,8 +13,8 @@ rm -rf "$OUT/build" "$OUT/shots" && mkdir -p "$APP" "$OUT/shots"
 SDK=$(xcrun --sdk iphonesimulator --show-sdk-path)
 xcrun --sdk iphonesimulator clang -target arm64-apple-ios17.0-simulator -isysroot "$SDK" -fobjc-arc -O1 -g \
     -Wall -Wno-incomplete-implementation -Wno-objc-property-implementation -Wno-objc-protocol-property-synthesis \
-    -I "$SRC" "$HERE/main.m" "$SRC/VesperControlsLayout.m" "$SRC/VesperControlsEditor.m" "$SRC/VesperHorizonControls.m" \
-    -framework UIKit -framework QuartzCore -framework CoreGraphics -framework Foundation -lz \
+    -I "$SRC" "$HERE/main.m" "$SRC/VesperControlsLayout.m" "$SRC/VesperControlsEditor.m" "$SRC/VesperHorizonControls.m" "$SRC/VesperGamepad.m" \
+    -framework UIKit -framework GameController -framework QuartzCore -framework CoreGraphics -framework Foundation -lz \
     -o "$APP/ControlsSim"
 cat > "$APP/Info.plist" << PLIST
 <?xml version="1.0" encoding="UTF-8"?>
