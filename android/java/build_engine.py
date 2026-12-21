@@ -18,6 +18,9 @@ import os
 import shutil
 import subprocess
 import sys
+import hashlib
+import io
+import urllib.request
 import zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -38,6 +41,30 @@ AARS = [
     ('spirv-cross-natives.aar', ['libspirv-cross-c-shared.so']),
 ]
 LWJGL = ['3.3.3', '3.4.1']
+
+# JNA's native half (libjnidispatch.so), built for Android by JNA itself (its dist/android-*.jar). Minecraft
+# 26.4 and later load JNA at start (NativeLibrariesBootstrap.loadJNA); the copy in Minecraft's JNA jar is for
+# desktop Linux (glibc) and can't load on Android, so the game crashed before its window. The launcher points
+# jna.boot.library.path at the folder these go in. 5.18.1 to 5.19.1 ship the same file (native API 7.0, which
+# Minecraft's 5.17 and 5.19.1-mojang both accept). Pinned by hash.
+JNA_TAG = '5.19.1'
+JNA = {
+    'arm64-v8a': ('android-aarch64.jar', 'be093cb7796df563235ac17d77e6dd4e6d24b5e17b614be3675780a11d6aa8a1'),
+    'x86_64': ('android-x86-64.jar', 'ea2a8ec1cad60d12d7be6983711c7357421caeced4b44bd066bb6a1cfe42d69a'),
+}
+
+
+def jna_dispatch(abi):
+    """libjnidispatch.so for this ABI, from JNA's own Android build (checked against its hash)."""
+    jar, sha = JNA[abi]
+    url = f'https://raw.githubusercontent.com/java-native-access/jna/{JNA_TAG}/dist/{jar}'
+    with urllib.request.urlopen(url, timeout=60) as r:
+        data = r.read()
+    got = hashlib.sha256(data).hexdigest()
+    if got != sha:
+        sys.exit(f'{jar}: sha256 {got}, expected {sha}')
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        return z.read('libjnidispatch.so')
 
 
 def llvm_strip():
@@ -139,6 +166,8 @@ def main():
                     # Some come with their debug info (SPIRV-Cross: 40 MB, 3.4 MB without).
                     if strip:
                         subprocess.run([strip, '--strip-unneeded', target], check=True)
+        with open(os.path.join(dest, 'libjnidispatch.so'), 'wb') as f:
+            f.write(jna_dispatch(abi))
         for version in LWJGL:
             with zipfile.ZipFile(os.path.join(libs, f'lwjgl-{version}-natives-release.aar')) as z:
                 prefix = f'assets/components/lwjgl-{version}-natives/{abi}/'
