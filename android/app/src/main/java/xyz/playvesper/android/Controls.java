@@ -183,6 +183,9 @@ final class Controls extends View {
         // Move: the joystick (and Jump, Sneak, Sprint, custom keys) in a menu too, for screens you move around in
         // with the mouse free, like a replay mod's free camera. Taps elsewhere still click.
         menuButtons.add(new Button("Move", "move", "move:0", true, true));
+        // Shift: held while on, so a tap on a slot moves the stack straight across (shift-click) and a tap on
+        // a crafting result crafts all it can. Off again when the menu closes.
+        menuButtons.add(new Button("Shift", "", "key:" + GameInput.K_SHIFT, true, true));
         layoutFile = TouchLayout.file(activity);
         loadLayout();
     }
@@ -284,6 +287,7 @@ final class Controls extends View {
         float t = TOP * s.u, left = s.left(), right = s.right(), top = s.top();
         named("Back").frame.set(left, top, left + t, top + t);
         named("Move").frame.set(left + t + 8 * s.u, top, left + 2 * t + 8 * s.u, top + t);
+        named("Shift").frame.set(left + 2 * (t + 8 * s.u), top, left + 3 * t + 16 * s.u, top + t);
         Button keyboard = named("Keyboard");
         keyboard.frame.set(right - t, top, right, top + t);
         float editRight = keyboard.hidden ? right : right - t - 8 * s.u;
@@ -356,6 +360,8 @@ final class Controls extends View {
         }
         if (changed) {
             releaseAll();
+            Button shift = named("Shift");
+            if (shift.on) { shift.on = false; perform(shift.action, false); }
             // A toggled Attack or Use goes up: a menu (or play again) starts with no mouse button held.
             for (Button b : buttons) {
                 if (b.on && b.action != null && b.action.startsWith("mouse:")) { b.on = false; perform(b.action, false); }
@@ -982,7 +988,9 @@ final class Controls extends View {
         }
         pixels.setAlpha(255);
         for (Button b : menuButtons) {
-            if (!b.hidden) canvas.drawBitmap(ControlArt.button(b.symbol, b.lit || b.on), null, b.frame, pixels);
+            if (b.hidden) continue;
+            if (b.symbol.isEmpty()) ControlArt.key(canvas, b.frame, b.name, b.lit || b.on, pixels); // Shift: its label
+            else canvas.drawBitmap(ControlArt.button(b.symbol, b.lit || b.on), null, b.frame, pixels);
         }
         // The strip, unless the game's own box is in sight above the keyboard.
         if (keyboardShown && !(canSlide() && slid > 0 && boxKnown())) drawTyped(canvas);

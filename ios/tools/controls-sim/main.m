@@ -386,6 +386,21 @@ static void RunChecks(UIView *host) {
     gCaptured = NO; // a menu
     Spin(0.5);
     [controls layoutIfNeeded];
+    // Quick move: Shift held while on (shift-click a slot, craft all), let go when the menu closes.
+    UIView *quick = nil;
+    for (UIView *v in controls.subviews) if ([v.accessibilityLabel isEqualToString:@"Quick move (Shift)"]) quick = v;
+    Check(quick && !quick.hidden, @"in a menu: the Shift (quick move) button shows");
+    [gSent removeAllObjects];
+    t = Down(controls, CGPointMake(CGRectGetMidX(quick.frame), CGRectGetMidY(quick.frame)));
+    Up(controls, t);
+    Check([gSent isEqualToArray:@[@"key 5 1"]], [NSString stringWithFormat:@"Shift button: Shift held after the tap (%@)", [gSent componentsJoinedByString:@", "]]);
+    [gSent removeAllObjects];
+    gCaptured = YES;
+    Spin(0.5);
+    Check([gSent containsObject:@"key 5 0"] && quick.hidden, [NSString stringWithFormat:@"Shift button: let go when the menu closes (%@)", [gSent componentsJoinedByString:@", "]]);
+    gCaptured = NO;
+    Spin(0.5);
+    [controls layoutIfNeeded];
     UIView *edit = nil;
     for (UIView *v in controls.subviews) if ([v.accessibilityLabel isEqualToString:@"Edit controls"]) edit = v;
     Check(edit && !edit.hidden, @"in a menu: the edit button shows");
