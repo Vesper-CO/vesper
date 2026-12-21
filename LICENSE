@@ -2,65 +2,68 @@ Vesper License
 
 Copyright (c) 2026 Vesper-CO. All rights reserved.
 
-This license covers everything in this repository except the parts listed under "Parts under other
-licenses" below. Its source is published so people can read it, learn from it, check what it does and
-help improve it. It is not open source.
+This license covers everything in this repository except the parts listed under "Parts under other licenses" below. Its source is published so people can read it, learn from it, check what it does and help improve it. It is not open source.
+
 
 1. What you may do
 
-   a. Read the source code and build it on your own devices, for your own personal, non-commercial use.
-   b. Make changes for your own use on your own devices, without sharing them.
-   c. Send changes back to this repository as pull requests or patches. By doing so you agree that
-      Vesper-CO may use, change and release them under this license or any other.
-   d. Link to this repository, the release page and https://playvesper.xyz.
+a) Read the source code and build it on your own devices, for your own personal, non-commercial use.
+
+b) Make changes for your own use on your own devices, without sharing them.
+
+c) Send changes back to this repository as pull requests or patches. By doing so you agree that Vesper-CO may use, change and release them under this license or any other.
+
+d) Link to this repository, the release page and https://playvesper.xyz.
+
 
 2. What you may not do
 
-   Unless Vesper-CO gives you written permission, you may not:
+Unless Vesper-CO gives you written permission, you may not:
 
-   a. Share, publish, sell, rent or host the source code, or any app built from it, in its original or
-      in a changed form, including forks published elsewhere and rebranded copies.
-   b. Remove, get around or switch off Vesper's account sign-in or its check that a player owns
-      Minecraft: Java Edition, or share any version, patch, mod, script or instructions that do.
-   c. Use Vesper to play, or to help others play, Minecraft without a legitimately owned copy of the game.
-   d. Remove or change the copyright, license and credit notices in the source or in the apps.
-   e. Use this code to build a competing launcher or service.
+a) Share, publish, sell, rent or host the source code, or any app built from it, in its original or in a changed form, including forks published elsewhere and rebranded copies.
 
-   Forking this repository on GitHub only to open a pull request is allowed.
+b) Remove, get around or switch off Vesper's account sign-in or its check that a player owns Minecraft: Java Edition, or share any version, patch, mod, script or instructions that do.
+
+c) Use Vesper to play, or to help others play, Minecraft without a legitimately owned copy of the game.
+
+d) Remove or change the copyright, license and credit notices in the source or in the apps.
+
+e) Use this code to build a competing launcher or service.
+
+Forking this repository on GitHub only to open a pull request is allowed.
+
 
 3. Name and logo
 
-   "Vesper", the Vesper logo and the Vesper icons belong to Vesper-CO. This license gives you no right to
-   use them, including on a changed version of the app, and none of the licenses listed below grants
-   that right either. A changed version must not be called Vesper or look like it comes from Vesper-CO.
+"Vesper", the Vesper logo and the Vesper icons belong to Vesper-CO. This license gives you no right to use them, including on a changed version of the app, and none of the licenses listed below grants that right either. A changed version must not be called Vesper or look like it comes from Vesper-CO.
+
 
 4. Parts under other licenses
 
-   These keep their own licenses, which take the place of this one for those parts:
+These keep their own licenses, which take the place of this one for those parts:
 
-   - `ios/`: Vesper for iOS, under the GNU General Public License v3.0. See `ios/LICENSE` and
-     `ios/NOTICE.md`.
-   - `android/`: Vesper for Android, under the GNU General Public License v3.0. See `android/LICENSE`
-     and `android/NOTICE.md`.
-   - Third-party code and libraries, including Horizon, Tauri, Slint and the ASM library in
-     `hud-agent/`, under their authors' licenses.
+- ios/ : Vesper for iOS, under the GNU General Public License v3.0. See ios/LICENSE and ios/NOTICE.md.
 
-   Section 3 still applies to those parts: their licenses cover the code, not Vesper's name and logo.
+- android/ : Vesper for Android, under the GNU General Public License v3.0. See android/LICENSE and android/NOTICE.md.
+
+- Third-party code and libraries, including Horizon, Tauri, Slint and the ASM library in hud-agent/, under their authors' licenses.
+
+Section 3 still applies to those parts: their licenses cover the code, not Vesper's name and logo.
+
 
 5. Minecraft
 
-   Vesper is not made by, or endorsed by, Mojang or Microsoft. Minecraft is a trademark of Mojang AB.
-   Vesper does not include or host any of Mojang's files: the game is downloaded from Mojang for each
-   player who owns it.
+Vesper is not made by, or endorsed by, Mojang or Microsoft. Minecraft is a trademark of Mojang AB. Vesper does not include or host any of Mojang's files: the game is downloaded from Mojang for each player who owns it.
+
 
 6. Ending this license
 
-   If you break this license, your rights under it end straight away, and you must delete any copies
-   and builds you made under it.
+If you break this license, your rights under it end straight away, and you must delete any copies and builds you made under it.
+
 
 7. No warranty
 
-   Vesper is provided "as is", without any warranty. Vesper-CO is not responsible for any damage, loss
-   of data or other harm that comes from using it, as far as the law allows.
+Vesper is provided "as is", without any warranty. Vesper-CO is not responsible for any damage, loss of data or other harm that comes from using it, as far as the law allows.
+
 
 For permission to do anything this license doesn't allow, ask in the Vesper Discord.
