@@ -185,7 +185,7 @@ final class Controls extends View {
         menuButtons.add(new Button("Move", "move", "move:0", true, true));
         // Shift: held while on, so a tap on a slot moves the stack straight across (shift-click) and a tap on
         // a crafting result crafts all it can. Off again when the menu closes.
-        menuButtons.add(new Button("Shift", "", "key:" + GameInput.K_SHIFT, true, true));
+        menuButtons.add(new Button("Shift", "shift", "key:" + GameInput.K_SHIFT, true, true));
         layoutFile = TouchLayout.file(activity);
         loadLayout();
     }
@@ -988,9 +988,7 @@ final class Controls extends View {
         }
         pixels.setAlpha(255);
         for (Button b : menuButtons) {
-            if (b.hidden) continue;
-            if (b.symbol.isEmpty()) ControlArt.key(canvas, b.frame, b.name, b.lit || b.on, pixels); // Shift: its label
-            else canvas.drawBitmap(ControlArt.button(b.symbol, b.lit || b.on), null, b.frame, pixels);
+            if (!b.hidden) canvas.drawBitmap(ControlArt.button(b.symbol, b.lit || b.on), null, b.frame, pixels);
         }
         // The strip, unless the game's own box is in sight above the keyboard.
         if (keyboardShown && !(canSlide() && slid > 0 && boxKnown())) drawTyped(canvas);
