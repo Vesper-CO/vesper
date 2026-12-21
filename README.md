@@ -64,3 +64,7 @@ The [Platforms](.github/workflows/platforms.yml) workflow builds Vesper for ever
 ## AI
 
 AI is used as a tool in the creation of Vesper.
+
+## License
+
+Vesper's source is published so you can read it and help improve it, but it isn't open source: see [LICENSE](LICENSE). You may build it for your own use and send changes as pull requests. You may not share changed or rebranded copies, or remove the Minecraft account and ownership check. The iOS and Android apps (`ios/`, `android/`) are under the GPL-3.0. Under every license, the Vesper name and logo are Vesper-CO's.
