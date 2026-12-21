@@ -620,10 +620,11 @@ static void Show(UIView *host, NSString *state) {
         gCaptured = ![state containsString:@"menu"];
         VesperHorizonControls *controls = [[VesperHorizonControls alloc] initWithFrame:game.bounds];
         [game addSubview:controls];
-        if ([state isEqualToString:@"play-menu-editor"]) {
+        if ([state isEqualToString:@"play-menu-editor"] || [state isEqualToString:@"play-menu-shift"]) {
+            NSString *tap = [state hasSuffix:@"shift"] ? @"Quick move (Shift)" : @"Edit controls";
             [controls layoutIfNeeded];
             for (UIView *v in controls.subviews) {
-                if (![v.accessibilityLabel isEqualToString:@"Edit controls"]) continue;
+                if (![v.accessibilityLabel isEqualToString:tap]) continue;
                 FakeTouch *t = Down(controls, CGPointMake(CGRectGetMidX(v.frame), CGRectGetMidY(v.frame)));
                 Up(controls, t);
             }

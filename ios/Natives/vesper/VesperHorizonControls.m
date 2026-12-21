@@ -262,7 +262,7 @@ static const CGFloat kPinchStep = 1.25;
     _edit.action = @"edit";
     _edit.menu = YES;
     [self addSubview:_edit];
-    _quick = [[VHButton alloc] initWithName:@"Quick move (Shift)" symbol:@""];
+    _quick = [[VHButton alloc] initWithName:@"Quick move (Shift)" symbol:nil];
     _quick.text = @"Shift";
     [_quick paint];
     _quick.action = [NSString stringWithFormat:@"key:%u", VHKeyShift];
