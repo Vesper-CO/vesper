@@ -1,4 +1,5 @@
 #import "VesperHorizonControls.h"
+#import <QuartzCore/QuartzCore.h>
 #import "VesperControlsEditor.h"
 #import "VesperHorizonProfiles.h"
 #import "VesperHorizonMods.h"
@@ -106,6 +107,9 @@ static const NSTimeInterval kHold = 0.32, kTap = 0.28, kDropHold = 0.45, kDropRe
 @property(nonatomic) NSMapTable<UITouch *, VHTouch *> *touches;
 @property(nonatomic) NSMutableArray<VHButton *> *buttons;
 @property(nonatomic) VHButton *back, *edit; // in a menu: back (Esc) and the layout editor, top left
+// In a menu, beside them: Shift held while it is on, so a tap on a slot moves the stack straight
+// across (shift-click) and a tap on a crafting result crafts all it can. Off again when the menu closes.
+@property(nonatomic) VHButton *quick;
 @property(nonatomic) UIView *stickBase, *stickKnob;
 @property(nonatomic) CGPoint stickSpot; // the joystick's centre as a fraction of the screen
 @property(nonatomic) CGFloat stickScale; // its size in the layout
@@ -138,12 +142,35 @@ static const CGFloat kPinchStep = 1.25;
 
 @implementation VesperHorizonControls
 
+// The screen's refresh rate. The game draws to its Metal layer from winit's drawRect, which nothing
+// ties to the screen, so a ProMotion screen (120 Hz) stayed at 60, or wandered between rates and
+// paced the game's frames to 40; screen recording holds the screen at 60, which is why it "fixed"
+// it. A display link asking for the screen's full rate tells iOS the app wants it (Info.plist's
+// CADisableMinimumFrameDurationOnPhone allows it). It does nothing on each frame: the game's own
+// frame limit still applies below that. Low Power Mode still caps the screen at 60.
++ (void)vesperFrame:(CADisplayLink *)link {}
+
++ (void)askForFullFrameRate {
+    static CADisplayLink *link;
+    if (link) return;
+    link = [CADisplayLink displayLinkWithTarget:self selector:@selector(vesperFrame:)];
+    NSInteger max = UIScreen.mainScreen.maximumFramesPerSecond;
+    if (@available(iOS 15.0, *)) {
+        float top = (float)MAX(max, 60);
+        link.preferredFrameRateRange = CAFrameRateRangeMake(MIN(60.f, top), top, top);
+    } else {
+        link.preferredFramesPerSecond = max;
+    }
+    [link addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
+}
+
 + (void)attachWhenReady {
     [NSTimer scheduledTimerWithTimeInterval:0.25 repeats:YES block:^(NSTimer *timer) {
         UIView *gameView = [self gameView];
         if (!gameView) return;
         [timer invalidate];
         VesperGamepadStart(); // controllers, for Horizon's own controller support
+        [self askForFullFrameRate];
         // The game's window covers the whole scene and turns it to landscape (its view
         // controller allows landscape only; iOS 16 and later rotate on request).
         UIWindow *window = gameView.window;
@@ -235,6 +262,11 @@ static const CGFloat kPinchStep = 1.25;
     _edit.action = @"edit";
     _edit.menu = YES;
     [self addSubview:_edit];
+    _quick = [[VHButton alloc] initWithName:@"Quick move (Shift)" symbol:@"shift"];
+    _quick.action = [NSString stringWithFormat:@"key:%u", VHKeyShift];
+    _quick.toggle = YES;
+    _quick.menu = YES;
+    [self addSubview:_quick];
 
     [self loadLayout];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(layoutChanged) name:VesperControlsLayoutChanged object:nil];
@@ -358,6 +390,7 @@ static const CGFloat kPinchStep = 1.25;
     CGFloat t = kTop * u, left = MAX(safe.left, 16) + 10, top = MAX(safe.top, 8) + 8;
     _back.frame = CGRectMake(left, top, t, t);
     _edit.frame = CGRectMake(left + t + 6 * u, top, t, t);
+    _quick.frame = CGRectMake(left + 2 * (t + 6 * u), top, t, t);
     [self sendSlotButtons];
 }
 
@@ -431,10 +464,11 @@ static const CGFloat kPinchStep = 1.25;
     _fly = fly;
     _padInUse = pad;
     for (VHButton *b in _buttons) b.hidden = pad || !(captured || (fly && [self flies:b]));
-    _back.hidden = _edit.hidden = pad || captured;
+    _back.hidden = _edit.hidden = _quick.hidden = pad || captured;
     _stickBase.hidden = _stickKnob.hidden = pad || !(captured || fly) || ![self hasStick];
     if (changed) {
         [self releaseAll];
+        if (_quick.on) { _quick.on = NO; [self perform:_quick.action down:NO]; [self paint:_quick down:NO]; }
         [self setNeedsLayout];
         [self sendSlotButtons];
     }
@@ -681,6 +715,7 @@ static const CGFloat kPinchStep = 1.25;
         NSMutableArray<VHButton *> *order = [[[_buttons reverseObjectEnumerator] allObjects] mutableCopy];
         [order insertObject:_back atIndex:0];
         [order insertObject:_edit atIndex:0];
+        [order insertObject:_quick atIndex:0];
         for (VHButton *b in order) {
             if (b.hidden || !CGRectContainsPoint(CGRectInset(b.frame, -6, -6), p)) continue;
             s.role = VHRoleButton;
