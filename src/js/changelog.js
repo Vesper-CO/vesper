@@ -6,6 +6,7 @@ export const CHANGELOG = [
     title: 'The ground is back on iPhone',
     items: [
       'iPhone and iPad: in Vesper Rust the ground no longer goes missing, leaving only water and sky.',
+      'Macs with an M1 or M2: the same missing ground is fixed there too.',
       'iPhone: the game runs at up to 120 frames a second on ProMotion screens.',
       'iPhone and Android: a Shift button in menus, to move items quickly.',
       'Android: Minecraft 26.4 no longer closes as it starts.',
