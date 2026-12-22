@@ -2,6 +2,16 @@
 // release was published on GitHub. Add an entry with every release (one newer than the running app shows as "Coming next").
 export const CHANGELOG = [
   {
+    version: '1.1.3', date: '2026-12-21',
+    title: 'The ground is back on iPhone',
+    items: [
+      'iPhone and iPad: in Vesper Rust the ground no longer goes missing, leaving only water and sky.',
+      'iPhone: the game runs at up to 120 frames a second on ProMotion screens.',
+      'iPhone and Android: a Shift button in menus, to move items quickly.',
+      'Android: Minecraft 26.4 no longer closes as it starts.',
+    ],
+  },
+  {
     version: '1.1.2', date: '2026-12-20',
     title: 'Controllers on iPhone and Android',
     items: [
