@@ -234,10 +234,37 @@ fn command(program: &Path) -> Command {
     if !game_shows_presence() {
         c.env("HORIZON_NO_DISCORD", "1");
     }
+    // Set by the player, the switch is theirs.
+    if cfg!(target_os = "macos") && std::env::var_os(MESH_SHADER_ENV).is_none() && mesh_terrain_drops_ground(&mac_chip()) {
+        c.env(MESH_SHADER_ENV, "0");
+    }
     #[cfg(windows)]
     c.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     c.kill_on_drop(true);
     c
+}
+
+/// Horizon's switch for drawing terrain with mesh shaders ("0": never), over its own Terrain Pipeline setting.
+const MESH_SHADER_ENV: &str = "HORIZON_MESH_SHADER";
+
+/// Whether this Mac's chip leaves the ground undrawn with mesh shaders. Metal starts at most 1024 mesh workgroups a
+/// draw on M1 and M2 and drops the rest, so only water draws (horizon-rust/horizon#24141), yet Horizon's Auto times
+/// mesh shaders as the fastest and picks them. Horizon turns them off on those chips itself from 690deaca8 on.
+fn mesh_terrain_drops_ground(chip: &str) -> bool {
+    let mut words = chip.split_whitespace();
+    words.next() == Some("Apple") && matches!(words.next(), Some("M1" | "M2"))
+}
+
+/// The Mac's chip, such as "Apple M2 Pro"; empty on other systems.
+fn mac_chip() -> String {
+    if !cfg!(target_os = "macos") {
+        return String::new();
+    }
+    std::process::Command::new("/usr/sbin/sysctl")
+        .args(["-n", "machdep.cpu.brand_string"])
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .unwrap_or_default()
 }
 
 fn stage(app: &AppHandle, id: &str, s: &str) {
@@ -624,6 +651,28 @@ pub async fn play(app: AppHandle, running: &Running, mut inst: Instance, sess: S
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mesh_terrain_is_off_on_m1_and_m2_only() {
+        for chip in ["Apple M1", "Apple M1 Pro", "Apple M2", "Apple M2 Ultra", "Apple M1 (Virtual)"] {
+            assert!(mesh_terrain_drops_ground(chip), "{chip}");
+        }
+        for chip in ["Apple M3", "Apple M4 Max", "Apple M10", "Apple M20", "Intel(R) Core(TM) i7-9750H CPU @ 2.60GHz", ""] {
+            assert!(!mesh_terrain_drops_ground(chip), "{chip}");
+        }
+    }
+
+    // On an M1 or M2 Mac the game starts with mesh shaders off; elsewhere Vesper leaves the switch alone.
+    #[test]
+    fn the_game_gets_the_mesh_switch_only_where_needed() {
+        if std::env::var_os(MESH_SHADER_ENV).is_some() {
+            return;
+        }
+        let c = command(Path::new("game"));
+        let set = c.as_std().get_envs().any(|(k, v)| k == MESH_SHADER_ENV && v == Some("0".as_ref()));
+        println!("chip {:?}: mesh shaders off = {set}", mac_chip());
+        assert_eq!(set, mesh_terrain_drops_ground(&mac_chip()));
+    }
 
     #[test]
     fn horizon_comes_from_github_then_gitlab_then_its_download_server() {
