@@ -258,6 +258,20 @@ edit('crates/horizon-mod-wasm/src/module_cache.rs', lambda s: rep(s, """        
         let child = if cfg!(test) || cfg!(target_os = "ios") {
             None"""))
 
+# Terrain never goes through mesh shaders on iOS. Horizon times each way of drawing it at the first start and
+# picks mesh shaders as the fastest, but on A14 to A16 and M1/M2 Metal starts at most 1024 mesh workgroups a
+# draw and the rest are dropped: the ground is missing and only water draws, with nothing in the log
+# (horizon-rust/horizon#24141). Horizon 690deaca8 turns them off for those GPUs only; here it's every iPhone
+# and iPad, which draw terrain flat, as Horizon does on every Metal GPU without mesh shaders.
+edit('crates/horizon-client-render/src/gfx/mesh_shader.rs', lambda s: rep(s, """    if adapter.get_info().device_type == wgpu::DeviceType::Cpu {
+        crate::graphics::MeshPipelineOffer::Software
+    } else if""", """    if adapter.get_info().device_type == wgpu::DeviceType::Cpu {
+        crate::graphics::MeshPipelineOffer::Software
+    } else if cfg!(target_os = "ios") {
+        // Vesper: they leave the ground undrawn on most iPhones.
+        crate::graphics::MeshPipelineOffer::Unsupported
+    } else if"""))
+
 # horizon-dualsense: the Xbox/DualShock HID helpers use hidapi, which iOS lacks
 # (newer Horizon already keeps them off iOS).
 def xbox(s):
