@@ -9,7 +9,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 IOS="$(cd "$HERE/.." && pwd)"
 # The same commit as the nightly desktop Vesper plays, so resources prepared on a PC fit. The Monday
 # workflow (ios-horizon-update.yml) moves it to each newer Horizon release that builds.
-HORIZON_SHA="${HORIZON_SHA:-8ac3dd0a8323ec54f484df08bb8affe2a60e5b4c}"
+HORIZON_SHA="${HORIZON_SHA:-0342a42bd8279d6d5ba4b06ef6f3271b797f5667}"
 SRC="${HORIZON_DIR:-$IOS/build/horizon-src}"
 OUT="$IOS/build/horizon"
 PROFILE="${HORIZON_PROFILE:-fast}"
@@ -31,6 +31,10 @@ git -C "$SRC" checkout -q --force "$HORIZON_SHA"
 git -C "$SRC" clean -q -fdx -e target
 
 cd "$SRC"
+# The app tells old game files and mods apart by this version, so it has to be Horizon's.
+GAME="$(sed -n 's/^pub const VANILLA_VERSION: &str = "\(.*\)";$/\1/p' crates/horizon-core/src/version.rs)"
+grep -qF "VESPER_HORIZON_GAME @\"$GAME\"" "$IOS/Natives/vesper/VesperHorizon.h" || {
+  echo "This Horizon plays Minecraft $GAME: set VESPER_HORIZON_GAME in ios/Natives/vesper/VesperHorizon.h"; exit 1; }
 cargo fetch --target "$TARGET" >/dev/null
 WINIT="$(ls -d "${CARGO_HOME:-$HOME/.cargo}"/registry/src/*/winit-0.30.13 | head -1)"
 # Vesper's name instead of Horizon's, as on desktop (rebrand/README.md), then the iOS changes.

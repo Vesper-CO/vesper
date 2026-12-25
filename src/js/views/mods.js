@@ -98,7 +98,7 @@ const hButton = (h) => {
   if (h.installed && !h.update) return '<button class="btn sm" disabled>Installed</button>';
   if (h.installed && h.update) return '<button class="btn primary sm" data-i="1">Update</button>';
   if (h.support === 'ok') return '<button class="btn primary sm" data-i="1">Install</button>';
-  const why = { pending: 'In newest build', native: h.broken ? 'Doesn\'t build yet' : 'Next build', code: 'Not supported', version: 'No 26.3 version', other: 'Not installable' }[h.support] || 'Unavailable';
+  const why = { pending: 'In newest build', native: h.broken ? 'Doesn\'t build yet' : 'Next build', code: 'Not supported', version: 'No 26.4.1 version', other: 'Not installable' }[h.support] || 'Unavailable';
   return `<button class="btn sm" disabled>${why}</button>`;
 };
 

@@ -9,7 +9,11 @@
 //   game/       saves, options.txt, packs
 //   logs/       Horizon's logs and crash reports, and vesper-horizon.log (its output)
 
-// {available: built with Horizon, ready: resources found, folder: Documents/Horizon path}
+// The Minecraft version of the Horizon this app is built with (ios/horizon/build.sh checks it against Horizon's own).
+#define VESPER_HORIZON_GAME @"26.4.1"
+
+// {available: built with Horizon, ready: resources for its Minecraft version found, folder: Documents/Horizon path,
+// old: the version of resources made for another Minecraft version (the game can't use them), game: its version}
 NSDictionary *VesperHorizonStatus(void);
 
 // Starts the game on the main run loop shortly after it returns. Horizon's window covers

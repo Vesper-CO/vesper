@@ -18,7 +18,7 @@ use tauri::{AppHandle, Emitter};
 use tokio::{io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader}, process::Command};
 
 /// The Minecraft version Horizon is built for. Updated from the build itself on first Play.
-pub const MC_VERSION: &str = "26.3";
+pub const MC_VERSION: &str = "26.4.1";
 
 /// Vesper's own build of the Rust client (rebranded; made by the `vesper-rust` repository's workflow).
 const VESPER_BASE: &str = "https://github.com/Vesper-CO/vesper-rust/releases/latest/download";

@@ -589,7 +589,8 @@ function horizonHTML() {
   }
   if (!horizon.ready) {
     return `${accountHTML()}<div class="card soon">
-      <h3>Set up Java Edition</h3>
+      <h3>${horizon.old ? `Update to Minecraft ${esc(horizon.game)}` : 'Set up Java Edition'}</h3>
+      ${horizon.old ? `<p class="small">Vesper now plays Minecraft ${esc(horizon.game)}, and your game files are for ${esc(horizon.old)}. Set up once more to play. Your worlds and settings are kept. Some mods may need an update first.</p>` : ''}
       <p class="muted">Java Edition runs on <b>Horizon</b>, Minecraft: Java Edition in Rust, with no JIT. It needs the game's resources, made once from Minecraft: Java Edition's own files.${build && build.available ? ' Build them on this iPhone, or get them from Vesper on a computer.' : ' Vesper on a computer makes them.'}</p>
       ${buildHTML()}
       ${build && build.available ? '<h4 class="hz-or">Or get them from a computer</h4>' : ''}
@@ -1285,7 +1286,7 @@ async function mockInvoke(cmd, args) {
   }
   // Java Edition in a plain browser: add ?java to the address
   if (cmd === 'horizon_status' && location.search.includes('java')) return { available: true, ready: !mockInvoke.noRes, folder: '', running: false };
-  if (cmd === 'horizon_versions') return { resources: mockInvoke.noRes ? null : { version: '26.3', size: 1.52e9 }, packed: false, build: mockInvoke.noBuild ? 0 : 9.1e7 };
+  if (cmd === 'horizon_versions') return { resources: mockInvoke.noRes ? null : { version: '26.4.1', size: 1.52e9 }, packed: false, build: mockInvoke.noBuild ? 0 : 9.1e7 };
   if (cmd === 'horizon_delete_resources') { mockInvoke.noRes = true; return mockInvoke('horizon_status'); }
   if (cmd === 'build_delete_files') { mockInvoke.noBuild = true; return {}; }
   if (cmd === 'controls_edit') { toast('The touch controls editor opens here in the app.'); return {}; }

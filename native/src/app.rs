@@ -318,7 +318,7 @@ fn instance_act(u: &AppWindow, n: usize, act: &str) {
 
 const LOADERS: [&str; 6] = ["vanilla", "fabric", "quilt", "forge", "neoforge", "rust"];
 const PERFS: [&str; 4] = ["auto", "fps", "lowram", "off"];
-const RUST_NOTE: &str = "Rust runs Minecraft 26.3 natively, rewritten in Rust with no Java, so memory and Java settings do not apply. Mods come from the Horizon library; resource packs and shaders from Modrinth. You need a graphics card with Vulkan or DirectX 12. The first launch downloads the Rust build and prepares the game from your own Minecraft account, which takes a few minutes.";
+const RUST_NOTE: &str = "Rust runs Minecraft 26.4.1 natively, rewritten in Rust with no Java, so memory and Java settings do not apply. Mods come from the Horizon library; resource packs and shaders from Modrinth. You need a graphics card with Vulkan or DirectX 12. The first launch downloads the Rust build and prepares the game from your own Minecraft account, which takes a few minutes.";
 
 fn type_of(t: &str) -> i32 { match t { "release" => 0, "snapshot" => 1, _ => 2 } }
 
@@ -592,7 +592,7 @@ fn hit_row(h: &Value, horizon: bool) -> ModHit {
             "pending" => "In newest build",
             "native" => if h["broken"].as_bool().unwrap_or(false) { "Doesn't build yet" } else { "Next build" },
             "code" => "Not supported",
-            "version" => "No 26.3 version",
+            "version" => "No 26.4.1 version",
             "other" => "Not installable",
             _ => "Unavailable",
         };

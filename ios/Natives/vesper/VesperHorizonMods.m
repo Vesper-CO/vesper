@@ -1,4 +1,5 @@
 #import "VesperHorizonMods.h"
+#import "VesperHorizon.h"
 #import "VesperHorizonProfiles.h"
 #import <CommonCrypto/CommonDigest.h>
 
@@ -7,9 +8,8 @@
 extern bool vesper_minisign_verify(const uint8_t *data, size_t len, const char *key, const char *signature);
 #endif
 
-// The Minecraft version of the Horizon this app is built with (ios/horizon/build.sh's
-// HORIZON_SHA: horizon-core's VANILLA_VERSION). Library versions are made for one version each.
-static NSString *const kGame = @"26.3";
+// Library versions are made for one Minecraft version each.
+static NSString *const kGame = VESPER_HORIZON_GAME;
 
 // The library is on GitHub (its Pages site and releases); Horizon mirrors both on
 // dl.playhorizon.dev, used when GitHub can't be reached. The mirror's index still lists GitHub

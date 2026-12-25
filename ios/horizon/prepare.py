@@ -90,81 +90,14 @@ edit('crates/horizon-client/src/game/runtime/client_tick_steps.rs', lambda s: re
                 self.selected as u8,
                 (0..9).filter(|&i| self.inventory.get(i).is_some_and(Option::is_some)).fold(0, |m, i| m | 1 << i),
             );
-            // Vesper: Studio's free camera and how much of the screen its bars cover.
-            #[cfg(target_os = "ios")]
-            {
-                let flying = self.studio.flying() && self.screen == Screen::Playing && !self.dialog_open();
-                let size = self.renderer.as_ref().map_or([1, 1], |r| [r.config.width, r.config.height]);
-                let height = super::HudBatch::new(size, self.settings.gui_scale_inputs()).height.max(1.0);
-                let bars = self.replay.playing();
-                let top = if bars { self.studio.topbar.height / height } else { 0.0 };
-                let bottom = if bars && self.studio.timeline.visible { self.studio.timeline.height() / height } else { 0.0 };
-                let menu = bars && self.studio.topbar.open_menu.is_some();
-                vesper_target::set_studio(
-                    u8::from(flying) * vesper_target::STUDIO_FLYING | u8::from(menu) * vesper_target::STUDIO_MENU,
-                    top,
-                    bottom,
-                );
-            }
             self.tick_win_screen()?;
             self.native_configs_tick_client();
 '''))
 
-# Studio's free camera on a touch screen (VesperHorizonControls.m): it never grabs the pointer, so
-# taps still reach the top bar and the timeline, and the controls' drags turn it without the grab.
-# The sneak and sprint keys (the controls' buttons and stick) fly it down and fast.
-edit('crates/horizon-client/src/game/interface/studio.rs', lambda s: rep(s, '''                    self.studio
-                        .freecam
-                        .activate(position, yaw, pitch, self.settings.fov);
-                    self.capture(true);
-''', '''                    self.studio
-                        .freecam
-                        .activate(position, yaw, pitch, self.settings.fov);
-                    #[cfg(not(target_os = "ios"))]
-                    self.capture(true);
-'''))
-edit('crates/horizon-client/src/game/interface/studio.rs', lambda s: rep(s, '''        let vertical = held(KeyCode::KeyE) - held(KeyCode::KeyQ) + held(KeyCode::Space);
-        let fast = self.keys.raw(&KeyCode::ControlRight);
-''', '''        let vertical = held(KeyCode::KeyE) - held(KeyCode::KeyQ) + held(KeyCode::Space);
-        let fast = self.keys.raw(&KeyCode::ControlRight);
-        #[cfg(target_os = "ios")]
-        let (vertical, fast) = (
-            (vertical - held(KeyCode::ShiftLeft)).clamp(-1.0, 1.0),
-            fast || self.keys.raw(&KeyCode::ControlLeft),
-        );
-'''))
-edit('crates/horizon-client/src/game/interface/play_input.rs', lambda s: rep(s, '''            | KeyCode::Space
-            | KeyCode::ControlRight
-    )
-}
-''', '''            | KeyCode::Space
-            | KeyCode::ControlRight
-    ) || (cfg!(target_os = "ios") && matches!(key, KeyCode::ShiftLeft | KeyCode::ControlLeft))
-}
-'''))
-edit('crates/horizon-client/src/game/runtime/window_handler.rs', lambda s: rep(s, '''            && !self.unclaimed_window
-            && self.captured
-            && self.focused
-''', '''            && !self.unclaimed_window
-            && (self.captured || (cfg!(target_os = "ios") && self.studio.flying()))
-            && self.focused
-'''))
-edit('crates/horizon-client/src/game/interface/pointer_capture.rs', lambda s: rep(s, '''        let pointer = self.captured || self.agent_pointer;
-''', '''        let pointer = self.captured || self.agent_pointer || (cfg!(target_os = "ios") && self.studio.flying());
-'''))
-
 # Vesper's hotbar slot buttons (VesperHorizonControls.m): the game draws each slot's item in its
 # button, larger, with its count and durability, as in the hotbar.
-edit('crates/horizon-client/src/game.rs', lambda s: rep(s, '''                            if let Some(stack) = stack {
-                                g.draw_item(batch, stack, x as f32, y as f32);
-                            }
-                        }
-                    }
-''', '''                            if let Some(stack) = stack {
-                                g.draw_item(batch, stack, x as f32, y as f32);
-                            }
-                        }
-                    }
+edit('crates/horizon-client/src/game/interface/hud.rs', lambda s: rep(s, '''                    g.hotbar_items = items;
+''', '''                    g.hotbar_items = items;
                     // Vesper: the hotbar slot buttons' items.
                     #[cfg(target_os = "ios")]
                     for [slot, cx, cy, bw, bh] in vesper_target::slot_buttons() {
@@ -291,7 +224,7 @@ if os.path.exists('crates/horizon-dualsense/src/xbox/device.rs'):
 # The PvP & HUD widgets start in the middle of the screen, a little apart, instead of in the
 # corners: on a phone the top corners sit under the notch and the top buttons, where they are
 # hard to grab in the HUD editor. Reset puts them back there too.
-edit('crates/horizon-client-render/src/pvp_hud.rs', lambda s: rep(rep(s, '''#[derive(Clone, Copy, Debug, Default, PartialEq)]
+edit('crates/horizon-pvp-hud/src/pvp_hud.rs', lambda s: rep(rep(s, '''#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Layout(pub [Place; 13]);''', '''#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Layout(pub [Place; 13]);
 impl Default for Layout {
@@ -829,15 +762,25 @@ edit('crates/horizon-prepare/src/lib.rs', lambda s: rep(
     '#[cfg(target_os = "ios")]\n#[path = "vesper_java.rs"]\nmod worker;\n'))
 
 
+FIND = '''
+pub fn find_with_probe(
+    major: i64,
+    more: &[PathBuf],
+    compiler: bool,
+    probe: &dyn Fn(Command) -> std::io::Result<Output>,
+) -> Result<Jdk, String> {
+'''
+
+
 def prepare_java(s):
-    s = rep(s, '\nfn find_tools(major: i64, more: &[PathBuf], compiler: bool) -> Result<Jdk, String> {\n',
+    s = rep(s, FIND,
             '\n// Vesper: on iOS the app\'s own JVM (vesper_java.rs) runs every Java step.\n'
             '#[cfg(target_os = "ios")]\n'
-            'fn find_tools(_major: i64, _more: &[PathBuf], _compiler: bool) -> Result<Jdk, String> {\n'
+            'pub fn find_with_probe(\n    _major: i64,\n    _more: &[PathBuf],\n    _compiler: bool,\n'
+            '    _probe: &dyn Fn(Command) -> std::io::Result<Output>,\n) -> Result<Jdk, String> {\n'
             '    Ok(Jdk { javac: PathBuf::from("/vesper/java/bin/javac"), java: PathBuf::from("/vesper/java/bin/java") })\n'
             '}\n\n'
-            '#[cfg(not(target_os = "ios"))]\n'
-            'fn find_tools(major: i64, more: &[PathBuf], compiler: bool) -> Result<Jdk, String> {\n')
+            '#[cfg(not(target_os = "ios"))]' + FIND)
     s = rep(s, '\n    pub fn java(&self, args: &[String], cwd: Option<&Path>, log: &fs::File) -> Result<(), String> {\n',
             '\n    #[cfg(target_os = "ios")]\n'
             '    pub fn java(&self, args: &[String], cwd: Option<&Path>, log: &fs::File) -> Result<(), String> {\n'

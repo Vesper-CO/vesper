@@ -717,7 +717,8 @@ function rustHTML() {
       ${account.signedIn ? '' : '<p class="muted small">Sign in with Microsoft above first: only the account that owns the game can download it.</p>'}
       <h4>Or from a computer (faster)</h4>` : '';
     return `${accountHTML()}<div class="card soon">
-      <h3>Set up Java Edition</h3>
+      <h3>${horizon.old ? `Update to Minecraft ${esc(horizon.game)}` : 'Set up Java Edition'}</h3>
+      ${horizon.old ? `<p class="small">Vesper now plays Minecraft ${esc(horizon.game)}, and your game files are for ${esc(horizon.old)}. Set up once more to play. Your worlds and settings are kept. Some mods may need an update first.</p>` : ''}
       <p class="muted">Java Edition runs on <b>Horizon</b>, Minecraft: Java Edition in Rust, with no JIT. It needs the game's resources, made once from your own copy of Minecraft: Java Edition${horizon.canPrepare ? ', on this phone or by Vesper on a computer' : ' by Vesper on a computer'}.</p>${here}
       <ol class="steps">
         <li><b>Prepare on your computer</b><span>Open Vesper, pick the Rust edition and press Play once.</span></li>

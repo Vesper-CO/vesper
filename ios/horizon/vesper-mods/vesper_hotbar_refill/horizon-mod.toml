@@ -11,6 +11,6 @@ license = "GPL-3.0-or-later"
 capabilities = ["registries"]
 
 [native]
-game = "26.3"
+game = "26.4.1"
 horizon = "f1bb66f353cf67f2aa4665293fc75c8d91186fc7"
 mixins = "f1bb66f353cf67f2aa4665293fc75c8d91186fc7"

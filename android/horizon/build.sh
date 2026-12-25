@@ -52,6 +52,10 @@ git -C "$SRC" checkout -q --force "$HORIZON_SHA"
 git -C "$SRC" clean -q -fdx -e target
 
 cd "$SRC"
+# The app tells old game files apart by this version, so it has to be Horizon's.
+GAME="$(sed -n 's/^pub const VANILLA_VERSION: &str = "\(.*\)";$/\1/p' crates/horizon-core/src/version.rs)"
+grep -qF "MINECRAFT = \"$GAME\"" "$ANDROID/app/src/main/java/xyz/playvesper/android/Game.java" || {
+  echo "This Horizon plays Minecraft $GAME: set MINECRAFT in android/app/src/main/java/xyz/playvesper/android/Game.java"; exit 1; }
 cargo fetch --target "$TARGET" >/dev/null
 WINIT="$(ls -d "${CARGO_HOME:-$HOME/.cargo}"/registry/src/*/winit-0.30.13 | head -1)"
 # Vesper's name instead of Horizon's, as on desktop and iOS (ios/horizon/rebrand), then Android's changes.

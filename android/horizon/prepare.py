@@ -189,9 +189,8 @@ edit('crates/horizon-guest-stack/src/lib.rs', guest_stack)
 def save_lock(s):
     if 'no file locks' in s:
         return s
-    # Newer Horizon locks through its own try_lock (an fcntl lock on Linux, std's elsewhere).
-    if '#[cfg(not(target_os = "linux"))]\nfn try_lock(' in s:
-        return rep(s, """#[cfg(not(target_os = "linux"))]
+    # Horizon's own try_lock: an fcntl lock on Linux, std's elsewhere.
+    return rep(s, """#[cfg(not(target_os = "linux"))]
 fn try_lock(file: &fs::File) -> std::result::Result<(), fs::TryLockError> {
     file.try_lock()
 }""", """#[cfg(not(target_os = "linux"))]
@@ -205,19 +204,9 @@ fn try_lock(file: &fs::File) -> std::result::Result<(), fs::TryLockError> {
     };
     locked
 }""")
-    return rep(s, """        file.try_lock()
-            .map_err(|_| format!("{} is already open in another instance", world.display()))?;""",
-"""        let locked = file.try_lock();
-        // Vesper: Android's std has no file locks; one game runs at a time there.
-        #[cfg(target_os = "android")]
-        let locked = match locked {
-            Err(fs::TryLockError::Error(_)) => Ok(()),
-            other => other,
-        };
-        locked.map_err(|_| format!("{} is already open in another instance", world.display()))?;""")
 
 
-edit('crates/horizon-client/src/save.rs', save_lock)
+edit('crates/horizon-world/src/session_lock.rs', save_lock)
 edit('crates/horizon-client-render/src/logging.rs', lambda s: s if 'no file locks' in s else rep(s, """        Err(fs::TryLockError::Error(e)) => return Err(e),
     }
     let mut file = OpenOptions::new()""",
@@ -235,7 +224,7 @@ edit('crates/horizon-client-render/src/logging.rs', lambda s: s if 'no file lock
 # The PvP & HUD widgets start in the middle of the screen, a little apart, instead of in the
 # corners: on a phone the top corners sit under the notch and the top buttons, where they are
 # hard to grab in the HUD editor. Reset puts them back there too.
-edit('crates/horizon-client-render/src/pvp_hud.rs', lambda s: rep(rep(s, '''#[derive(Clone, Copy, Debug, Default, PartialEq)]
+edit('crates/horizon-pvp-hud/src/pvp_hud.rs', lambda s: rep(rep(s, '''#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Layout(pub [Place; 13]);''', '''#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Layout(pub [Place; 13]);
 impl Default for Layout {

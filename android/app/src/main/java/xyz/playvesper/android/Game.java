@@ -38,6 +38,9 @@ final class Game {
     static final String DEFAULT = "default";
     private static final String GAME_PROCESS = ":game";
 
+    /** The Minecraft version of the Horizon in this app (android/horizon/build.sh checks it against Horizon's own). */
+    static final String MINECRAFT = "26.4.1";
+
     private Game() {}
 
     static File horizonDir(Context c) {
@@ -57,9 +60,22 @@ final class Game {
         return dir;
     }
 
+    /** The resources, when they are for the Minecraft version this app plays: the game stops at once on others. */
     static File resourcesDir(Context c) {
         File own = new File(horizonDir(c), "resources");
-        return new File(own, "horizon-resources.json").isFile() ? own : null;
+        String version = resourcesVersion(c);
+        return version != null && (version.isEmpty() || version.equals(MINECRAFT)) ? own : null;
+    }
+
+    /** The Minecraft version the resources were made from: null when there are none, "" when they don't say. */
+    private static String resourcesVersion(Context c) {
+        File info = new File(horizonDir(c), "resources/horizon-resources.json");
+        if (!info.isFile()) return null;
+        try {
+            return new JSONObject(read(info)).optString("minecraft", "");
+        } catch (Exception e) {
+            return "";
+        }
     }
 
     static boolean running(Context c) {
@@ -393,7 +409,10 @@ final class Game {
 
     static JSONObject status(Context c) throws JSONException {
         File dir = horizonDir(c);
-        return new JSONObject().put("available", true).put("ready", resourcesDir(c) != null)
+        boolean ready = resourcesDir(c) != null;
+        String old = ready ? null : resourcesVersion(c);
+        return new JSONObject().put("available", true).put("ready", ready)
+                .put("old", old == null ? "" : old).put("game", MINECRAFT)
                 .put("folder", dir.getPath()).put("running", running(c)).put("ended", false).put("code", 0)
                 .put("graphics", graphics(c));
     }
@@ -408,7 +427,7 @@ final class Game {
         }
         if (java) return playJava(c, sessionFile);
         File res = resourcesDir(c);
-        if (res == null) throw new Fail("Copy the prepared resources into Horizon/resources first.");
+        if (res == null) throw new Fail("Set up Java Edition for Minecraft " + MINECRAFT + " first.");
         File gameDir = gameDir(c);
         // A profile's first start: settings that fit this device instead of the game's (desktop) ones.
         tuneOptions(c, gameDir, false);

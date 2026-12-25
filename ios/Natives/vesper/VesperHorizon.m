@@ -45,14 +45,28 @@ static NSString *HorizonDir(void) {
     return dir;
 }
 
+// The Minecraft version the resources in `dir` were made from: nil when there are none, "" when they don't say.
+static NSString *ResourcesVersion(NSString *dir) {
+    NSData *data = [NSData dataWithContentsOfFile:[dir stringByAppendingPathComponent:@"horizon-resources.json"]];
+    if (!data) return nil;
+    id info = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+    id version = [info isKindOfClass:NSDictionary.class] ? info[@"minecraft"] : nil;
+    return [version isKindOfClass:NSString.class] ? version : @"";
+}
+
+// The game stops at once on resources made for another Minecraft version.
+static BOOL Fits(NSString *dir) {
+    NSString *version = ResourcesVersion(dir);
+    return version && (!version.length || [version isEqualToString:VESPER_HORIZON_GAME]);
+}
+
 // Resources copied into Files > Vesper > Horizon > resources win; otherwise the ones packed into this
 // app on the player's own computer (tools/pack-java-resources.py), read in place from the bundle.
 static NSString *ResourcesDir(NSString *dir) {
-    NSFileManager *fm = NSFileManager.defaultManager;
     NSString *own = [dir stringByAppendingPathComponent:@"resources"];
-    if ([fm fileExistsAtPath:[own stringByAppendingPathComponent:@"horizon-resources.json"]]) return own;
+    if (Fits(own)) return own;
     NSString *packed = [NSBundle.mainBundle.resourcePath stringByAppendingPathComponent:@"HorizonResources"];
-    if ([fm fileExistsAtPath:[packed stringByAppendingPathComponent:@"horizon-resources.json"]]) return packed;
+    if (Fits(packed)) return packed;
     return nil;
 }
 
@@ -76,11 +90,8 @@ unsigned long long VesperFolderSize(NSString *path) {
 
 NSDictionary *VesperHorizonResources(void) {
     NSString *own = [HorizonDir() stringByAppendingPathComponent:@"resources"];
-    NSData *data = [NSData dataWithContentsOfFile:[own stringByAppendingPathComponent:@"horizon-resources.json"]];
-    if (!data) return nil;
-    id info = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
-    id version = [info isKindOfClass:NSDictionary.class] ? info[@"version"] : nil;
-    return @{@"version": [version isKindOfClass:NSString.class] ? version : @"", @"size": @(VesperFolderSize(own))};
+    NSString *version = ResourcesVersion(own);
+    return version ? @{@"version": version, @"size": @(VesperFolderSize(own))} : nil;
 }
 
 BOOL VesperHorizonHasPackedResources(void) {
@@ -173,7 +184,10 @@ NSDictionary *VesperHorizonStatus(void) {
 #else
     BOOL available = NO;
 #endif
-    return @{@"available": @(available), @"ready": @(ResourcesReady(dir)), @"folder": dir,
+    BOOL ready = ResourcesReady(dir);
+    NSString *old = ready ? nil : ResourcesVersion([dir stringByAppendingPathComponent:@"resources"]);
+    return @{@"available": @(available), @"ready": @(ready), @"folder": dir,
+             @"old": old ?: @"", @"game": VESPER_HORIZON_GAME,
              @"running": @(started && !ended && !paused), @"paused": @(paused && !ended),
              @"ended": @(ended), @"code": @(endCode)};
 }
@@ -338,7 +352,7 @@ NSString *VesperHorizonPlay(NSDictionary *opts) {
     if (paused) { ResumeHorizon(); return nil; }
     if (started) return @"Horizon is already running.";
     NSString *dir = HorizonDir();
-    if (!ResourcesReady(dir)) return @"Copy the prepared resources into Horizon/resources first.";
+    if (!ResourcesReady(dir)) return @"Set up Java Edition for Minecraft " VESPER_HORIZON_GAME @" first.";
     // A profile's first start: settings that fit this device instead of the game's (desktop) ones.
     TuneOptions(VesperHorizonGameDir(), NO);
 
