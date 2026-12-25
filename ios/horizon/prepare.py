@@ -68,6 +68,8 @@ pub fn vulkan_multi_draw_limit(_adapter: &wgpu::Adapter) -> Option<u32> {
 
 
 edit('crates/horizon-hdr/src/lib.rs', hdr_lib)
+# The Vulkan device calls for VR and upscaler mods: iOS takes the stubs macOS has.
+edit('crates/horizon-hdr/src/vulkan_interop.rs', lambda s: s.replace('target_os = "macos"', 'target_vendor = "apple"'))
 edit('crates/horizon-hdr/Cargo.toml', lambda s: rep(
     s, "[target.'cfg(not(target_os = \"macos\"))'.dependencies]",
     "[target.'cfg(not(target_vendor = \"apple\"))'.dependencies]"))
