@@ -2,6 +2,17 @@
 // release was published on GitHub. Add an entry with every release (one newer than the running app shows as "Coming next").
 export const CHANGELOG = [
   {
+    version: '1.1.4', date: '2026-12-25',
+    title: 'Vesper Rust plays Minecraft 26.4.1',
+    items: [
+      'Vesper Rust is now Minecraft 26.4.1 on iPhone, iPad and Android, the same as on computers.',
+      'iPhone and Android: your game files have to be set up once more for 26.4.1, and Vesper tells you when. Your worlds and settings are kept.',
+      'Mods made for 26.3 need a 26.4.1 version. The mod library shows the ones that have it, with more to come.',
+      'A world opened in 26.4.1 may not open in 26.3 again, so back up the ones you care about first.',
+      'iPhone: the touch controls for the replay free camera are gone, because that camera is no longer part of the game.',
+    ],
+  },
+  {
     version: '1.1.3', date: '2026-12-21',
     title: 'The ground is back on iPhone',
     items: [
