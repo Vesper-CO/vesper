@@ -11,7 +11,7 @@
 
 use std::ffi::OsString;
 use std::sync::OnceLock;
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 static ARGS: OnceLock<Vec<OsString>> = OnceLock::new();
 
@@ -42,6 +42,18 @@ pub fn set_target(kind: u8) {
 /// What the crosshair was on at the last client tick.
 pub fn target() -> u8 {
     TARGET.load(Ordering::Relaxed)
+}
+
+static HOLD_USES: AtomicBool = AtomicBool::new(false);
+
+/// Records whether the item in hand is one to hold down to use now: food the player can eat, a drink, a bow, a shield...
+pub fn set_hold_uses(uses: bool) {
+    HOLD_USES.store(uses, Ordering::Relaxed);
+}
+
+/// Whether holding the screen should use the item in hand (else it breaks), as of the last client tick.
+pub fn hold_uses() -> bool {
+    HOLD_USES.load(Ordering::Relaxed)
 }
 
 // A game controller on the phone (Android's key and motion events, Gamepad.java), for Horizon's own

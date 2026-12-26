@@ -26,6 +26,9 @@ interface GameInput {
     /** What the crosshair is on: 0 nothing (or not known), 1 a block, 2 an entity. */
     int target();
 
+    /** Whether holding the screen uses the item in hand (false: it breaks, or not known). */
+    boolean holdUses();
+
     boolean captured();
 
     boolean textFocused();
@@ -42,6 +45,7 @@ interface GameInput {
         public void text(String text) { Horizon.text(text); }
         public void overlayFocus(boolean focused) { Horizon.overlayFocus(focused); }
         public int target() { return Horizon.target(); }
+        public boolean holdUses() { return Horizon.holdUses(); }
         public boolean captured() { return Horizon.captured(); }
         public boolean textFocused() { return Horizon.textFocused(); }
         public boolean textArea(double[] out) { return Horizon.textArea(out); }

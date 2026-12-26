@@ -86,6 +86,15 @@ edit('crates/horizon-client/src/game/runtime/client_tick_steps.rs', lambda s: re
                 Some(_) => vesper_target::BLOCK,
                 None => vesper_target::NOTHING,
             });
+            // Vesper: whether holding the screen uses the item in hand (food while it can be eaten, drinks, bows,
+            // shields) or breaks.
+            #[cfg(target_os = "ios")]
+            vesper_target::set_hold_uses(self.held().cloned().is_some_and(|stack| {
+                let info = self.items().get(&stack.item);
+                let food = horizon_client::item_sync::food(&stack, info.and_then(|i| i.food)).is_some();
+                let always = horizon_client::item_sync::can_always_eat(&stack, info.is_some_and(|i| i.can_always_eat));
+                self.use_duration(&stack) > 0 && (!food || self.can_eat(Some(&stack), always))
+            }));
             // Vesper: the hotbar, for the hotbar slot buttons.
             #[cfg(target_os = "ios")]
             vesper_target::set_hotbar(

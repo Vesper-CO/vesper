@@ -74,6 +74,11 @@ final class JavaInput implements GameInput {
     }
 
     @Override
+    public boolean holdUses() {
+        return false;
+    }
+
+    @Override
     public boolean captured() {
         boolean grabbed = CallbackBridge.isGrabbing();
         return grabbed;

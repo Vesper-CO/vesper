@@ -39,6 +39,8 @@ final class Horizon {
 
     /** What the crosshair is on: 0 nothing, 1 a block, 2 an entity. */
     static native int target();
+    /** Whether holding the screen uses the item in hand (eat, drink, block, draw a bow) rather than breaks. */
+    static native boolean holdUses();
 
     static native boolean captured();
 

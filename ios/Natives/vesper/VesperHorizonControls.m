@@ -13,6 +13,7 @@ extern void vesper_horizon_pointer(double x, double y);
 extern void vesper_horizon_scroll(float lines);
 extern bool vesper_horizon_captured(void);
 extern uint8_t vesper_horizon_target(void);
+extern bool vesper_horizon_hold_uses(void);
 extern uint16_t vesper_horizon_hotbar(uint8_t *selected);
 extern void vesper_horizon_set_slot_buttons(const float *buttons, size_t count);
 extern bool vesper_horizon_text_focused(void);
@@ -95,7 +96,8 @@ static const NSTimeInterval kHold = 0.32, kTap = 0.28, kDropHold = 0.45, kDropRe
 @property(nonatomic) VHRole role;
 @property(nonatomic) CGPoint start, last;
 @property(nonatomic) NSTimeInterval began;
-@property(nonatomic) BOOL holding; // look touch turned into breaking
+@property(nonatomic) BOOL holding; // look touch turned into breaking, or using the item in hand
+@property(nonatomic) unsigned holdButton; // the mouse button it holds
 @property(nonatomic) BOOL pressed, releaseOnPress; // a menu click, pressed a frame after the move
 @property(nonatomic, weak) VHButton *button;
 @property(nonatomic) NSTimer *holdTimer;
@@ -772,7 +774,7 @@ static const CGFloat kPinchStep = 1.25;
         }
         if (other && [self countRole:VHRolePinch] == 0 && [VesperHorizonMods isOn:@"vesper_zoom"]) {
             [other.holdTimer invalidate];
-            if (other.holding) { vesper_horizon_mouse_button(VHLeft, false); other.holding = NO; }
+            if (other.holding) { vesper_horizon_mouse_button(other.holdButton, false); other.holding = NO; }
             other.role = VHRolePinch;
             s.role = VHRolePinch;
             _pinchFrom = MAX(1, hypot(p.x - other.last.x, p.y - other.last.y));
@@ -786,8 +788,10 @@ static const CGFloat kPinchStep = 1.25;
         s.holdTimer = [NSTimer scheduledTimerWithTimeInterval:kHold repeats:NO block:^(NSTimer *timer) {
             VHTouch *ws = weakTouch;
             if (!ws || ws.role != VHRoleLook || !self.gestures || !self.captured || hypot(ws.last.x - ws.start.x, ws.last.y - ws.start.y) > kTapMove) return;
-            ws.holding = YES; // held still: break
-            vesper_horizon_mouse_button(VHLeft, true);
+            // Held still: eat, drink, block or draw a bow with such an item in hand, else break.
+            ws.holding = YES;
+            ws.holdButton = vesper_horizon_hold_uses() ? VHRight : VHLeft;
+            vesper_horizon_mouse_button(ws.holdButton, true);
         }];
     }
 }
@@ -873,7 +877,7 @@ static const CGFloat kPinchStep = 1.25;
             break;
         case VHRoleLook:
             if (s.holding) {
-                vesper_horizon_mouse_button(VHLeft, false);
+                vesper_horizon_mouse_button(s.holdButton, false);
             } else if (_gestures && _captured && !cancelled && t.timestamp - s.began < kTap && hypot(s.last.x - s.start.x, s.last.y - s.start.y) <= kTapMove) {
                 // A quick tap, as on phone Minecraft: hit a mob, use or place on anything else.
                 unsigned button = vesper_horizon_target() == 2 ? VHLeft : VHRight;

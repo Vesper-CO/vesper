@@ -26,6 +26,9 @@ void vesper_horizon_pointer(double x, double y) { Sent(@"pointer"); }
 void vesper_horizon_scroll(float lines) { Sent(@"scroll"); }
 bool vesper_horizon_captured(void) { return gCaptured; }
 uint8_t vesper_horizon_target(void) { return 0; }
+// Whether the item in hand is one to hold down to use, as a test sets it.
+static BOOL gHoldUses = NO;
+bool vesper_horizon_hold_uses(void) { return gHoldUses; }
 // The hotbar as a test sets it, and the slot buttons the controls last sent.
 static uint8_t gSelected = 0;
 static uint16_t gFilled = 0;
@@ -321,6 +324,19 @@ static void RunChecks(UIView *host) {
     Up(controls, t);
     Check(![gSent containsObject:@"key 14 1"], @"no hotbar in the layout: a tap there picks no slot");
     Check([gSent containsObject:@"mouse 1 1"], @"screen gestures on: a tap on the world uses");
+    // A hold on the world breaks, or with food, a shield or a bow in hand uses it until the finger lifts.
+    for (int uses = 0; uses < 2; uses++) {
+        Spin(0.2);
+        [gSent removeAllObjects];
+        gHoldUses = uses;
+        t = Down(controls, CGPointMake(0.5 * screen.width, 0.4 * screen.height));
+        Spin(0.6);
+        gHoldUses = !uses; // the last bite eaten: the same button is let go
+        Up(controls, t);
+        Check([gSent isEqual:(uses ? @[@"mouse 1 1", @"mouse 1 0"] : @[@"mouse 0 1", @"mouse 0 0"])],
+              [NSString stringWithFormat:@"hold on the world %@ (%@)", uses ? @"with food in hand: uses it" : @"breaks", [gSent componentsJoinedByString:@", "]]);
+    }
+    gHoldUses = NO;
     // Attack and Use buttons hold their mouse button while pressed; with screen gestures off a tap does nothing.
     VesperControl *atk = [VesperControl kind:@"attack" x:0.6 y:0.3];
     VesperControl *use = [VesperControl kind:@"use" x:0.6 y:0.6];

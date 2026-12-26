@@ -88,6 +88,7 @@ final class Controls extends View {
         float startX, startY, lastX, lastY;
         long began;
         boolean holding, pressed, releaseOnPress;
+        int holdButton; // the mouse button a held look touch holds
         int slot = -1;
         Button button;
         Runnable holdTask;
@@ -636,8 +637,9 @@ final class Controls extends View {
         s.role = Role.LOOK;
         s.holdTask = () -> {
             if (!screenGestures || s.role != Role.LOOK || Math.hypot(s.lastX - s.startX, s.lastY - s.startY) > TAP_MOVE * dp) return;
-            s.holding = true; // held still: break
-            input.mouseButton(GameInput.LEFT, true);
+            s.holding = true; // held still: eat, drink, block or draw a bow with such an item in hand, else break
+            s.holdButton = input.holdUses() ? GameInput.RIGHT : GameInput.LEFT;
+            input.mouseButton(s.holdButton, true);
         };
         ui.postDelayed(s.holdTask, HOLD);
     }
@@ -699,7 +701,7 @@ final class Controls extends View {
                 break;
             case LOOK:
                 if (s.holding) {
-                    input.mouseButton(GameInput.LEFT, false);
+                    input.mouseButton(s.holdButton, false);
                 } else if (screenGestures && !cancelled && SystemClock.uptimeMillis() - s.began < TAP
                         && Math.hypot(s.lastX - s.startX, s.lastY - s.startY) <= TAP_MOVE * dp) {
                     // A quick tap, as on phone Minecraft: hit a mob, use or place on anything else.

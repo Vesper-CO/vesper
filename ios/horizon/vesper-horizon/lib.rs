@@ -322,6 +322,12 @@ pub extern "C" fn vesper_horizon_target() -> u8 {
     vesper_target::get()
 }
 
+/// Whether holding the screen should use the item in hand (eat, drink, block, draw a bow) rather than break.
+#[unsafe(no_mangle)]
+pub extern "C" fn vesper_horizon_hold_uses() -> bool {
+    vesper_target::hold_uses()
+}
+
 /// The hotbar's selected slot (written to `selected`) and its filled slots (bit i for slot i),
 /// for the hotbar slot buttons.
 #[unsafe(no_mangle)]

@@ -371,6 +371,15 @@ pub extern "system" fn Java_xyz_playvesper_android_Horizon_target(
     jint::from(vesper_android_glue::target())
 }
 
+/// Whether holding the screen should use the item in hand (eat, drink, block, draw a bow) rather than break.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_xyz_playvesper_android_Horizon_holdUses(
+    _env: JNIEnv,
+    _class: JClass,
+) -> jboolean {
+    if vesper_android_glue::hold_uses() { JNI_TRUE } else { JNI_FALSE }
+}
+
 /// Whether the game holds the pointer (playing) rather than showing a menu.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_xyz_playvesper_android_Horizon_captured(

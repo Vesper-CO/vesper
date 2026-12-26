@@ -279,6 +279,15 @@ edit('crates/horizon-client/src/game/runtime/client_tick_steps.rs', lambda s: re
                 Some(_) => vesper_android_glue::BLOCK,
                 None => vesper_android_glue::NOTHING,
             });
+            // Vesper: whether holding the screen uses the item in hand (food while it can be eaten, drinks, bows,
+            // shields) or breaks.
+            #[cfg(target_os = "android")]
+            vesper_android_glue::set_hold_uses(self.held().cloned().is_some_and(|stack| {
+                let info = self.items().get(&stack.item);
+                let food = horizon_client::item_sync::food(&stack, info.and_then(|i| i.food)).is_some();
+                let always = horizon_client::item_sync::can_always_eat(&stack, info.is_some_and(|i| i.can_always_eat));
+                self.use_duration(&stack) > 0 && (!food || self.can_eat(Some(&stack), always))
+            }));
             self.tick_win_screen()?;
 '''))
 edit('crates/horizon-client/Cargo.toml', lambda s: s if 'vesper-android-glue' in s else rep(
