@@ -816,9 +816,13 @@ async function versionsSheet() {
 }
 
 // ---------- Horizon's mod library (Java mode) ----------
-const HZ_GROUPS = [['vesper', 'Vesper'], ['mods', 'Mods'], ['packs', 'Packs'], ['native', 'Native']];
+const HZ_GROUPS = [['vesper', 'Vesper'], ['mods', 'Mods'], ['shaders', 'Shaders'], ['packs', 'Packs'], ['native', 'Native']];
 const HZ_SORTS = [['relevance', 'Popular'], ['downloads', 'Most downloaded'], ['stars', 'Most stars'], ['updated', 'Recently updated'], ['name', 'Name']];
 const HZ_KIND = { mod: 'Mod', 'native-mod': 'Native mod', resourcepack: 'Resource pack', shader: 'Shader', shaderpack: 'Shader pack', datapack: 'Data pack' };
+const HZ_INTRO = {
+  vesper: "Vesper's own mods, made for playing on a touch screen. They're built into the app: turn any on, and it works from the next game start.",
+  shaders: "Iris shader packs from Modrinth. They're heavy on a phone: start with a light one like MakeUp Ultra Fast. One is on at a time. If the game won't start with a pack on, turn it off here.",
+};
 const hz = { group: 'vesper', sort: 'relevance', query: '', offset: 0, total: 0, hits: [], seq: 0, installed: [] };
 
 function hzRenderControls() {
@@ -881,14 +885,12 @@ async function hzSearch(reset) {
     hz.total = r.total || 0;
     hz.offset += r.hits.length;
     const list = $('#hz-results');
-    FX.digits($('#hz-count'), hz.total ? `${num(hz.total)} ${hz.group === 'packs' ? 'packs' : hz.group === 'vesper' ? "of Vesper's mods" : 'mods'}` : '');
-    if (from === 0 && hz.group === 'vesper' && !hz.query) {
-      list.dataset.intro = '1';
-    } else delete list.dataset.intro;
+    FX.digits($('#hz-count'), hz.total ? `${num(hz.total)} ${['packs', 'shaders'].includes(hz.group) ? 'packs' : hz.group === 'vesper' ? "of Vesper's mods" : 'mods'}` : '');
+    const intro = hz.query ? '' : HZ_INTRO[hz.group] || '';
     if (!hz.hits.length) {
       list.innerHTML = `<div class="empty">${ICON.empty}<b>Nothing found</b><span class="small">Try other words, or another group.</span></div>`;
     } else if (from === 0) {
-      list.innerHTML = (list.dataset.intro ? '<p class="muted small hz-intro">Vesper\'s own mods, made for playing on a touch screen. They\'re built into the app: turn any on, and it works from the next game start.</p>' : '')
+      list.innerHTML = (intro ? `<p class="muted small hz-intro">${intro}</p>` : '')
         + hz.hits.map((p, i) => hzItemHTML(p, i, 'disc')).join('');
       FX.reveal(list);
     } else {
@@ -932,7 +934,7 @@ async function hzInstall(p, btn) {
     const fresh = await invoke('hzmods_install', { id: p.id });
     FX.haptic('success');
     toast(p.support === 'built-in' ? `${p.name} is on from the next start of the game.`
-      : `${p.name} is installed${fresh.on !== undefined ? ' and on' : '. Pick it in the game under Options'}.`, false, 'ok');
+      : `${p.name} is installed${fresh.on === false ? '. Turn it on to use it' : fresh.on ? ' and on' : '. Pick it in the game under Options'}.`, false, 'ok');
     hzReplace(p.id, fresh);
     if (!$('#hz-installed').closest('.page').hidden) hzLoadInstalled();
   } catch (e) {
@@ -1005,6 +1007,11 @@ document.addEventListener('click', async (e) => {
       if (b.dataset.w === 'lib') { hz.installed[+b.dataset.i].on = r.on; } else { hzReplace(p.id, { on: r.on }); }
       b.setAttribute('aria-pressed', r.on);
       b.innerHTML = `<span class="hz-sw${r.on ? ' on' : ''}"></span>${r.on ? 'On' : 'Off'}`;
+      // One shader pack at a time: the one that was on is off now.
+      if (p.id.startsWith('modrinth:') && r.on) {
+        if (b.dataset.w === 'lib') hzLoadInstalled();
+        else hz.hits.filter((h) => h.id !== p.id && h.on && h.id.startsWith('modrinth:')).forEach((h) => hzReplace(h.id, { on: false }));
+      }
       toast(`${p.name} is ${r.on ? 'on' : 'off'} the next time the game starts.`);
     } catch (err) { fail(err); }
     return;
@@ -1275,7 +1282,7 @@ async function mockInvoke(cmd, args) {
     return { hits, total: hits.length, categories: [] };
   }
   if (cmd === 'hzmods_search') {
-    const kinds = args.group === 'packs' ? ['shader', 'resourcepack'] : args.group === 'native' ? ['native-mod'] : ['mod'];
+    const kinds = args.group === 'shaders' ? ['shaderpack'] : args.group === 'packs' ? ['shader', 'resourcepack'] : args.group === 'native' ? ['native-mod'] : ['mod'];
     const hits = Array.from({ length: 6 }, (_, i) => ({
       id: 'sample' + i, kind: kinds[i % kinds.length], name: ['Copper Golems+', 'Better Lanterns', 'Alvorada', 'Cozy Biomes', 'Quick Stack', 'Night Skies'][i],
       summary: 'A sample project shown only when Vesper runs in a plain browser.', authors: ['someone'], icon: '', downloads: 1200 * (i + 1),

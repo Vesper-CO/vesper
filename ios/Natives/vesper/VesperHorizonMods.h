@@ -10,11 +10,14 @@
 // ones the iPhone build can carry are built in (ios/horizon/native_mods.py), and installing one
 // switches it on; the others are listed but not installable.
 //
-// Every download: HTTPS from GitHub's or GitLab's release servers (or Horizon's mirror), a plain
+// Iris shader packs also come from Modrinth (group "shaders"): from its file server, checked against the SHA-512 it
+// lists. One is on at a time, switched here or in the game.
+//
+// Every download from the library: HTTPS from GitHub's or GitLab's release servers (or Horizon's mirror), a plain
 // file name, the size and SHA-256 the library lists, not in its list of files taken down, and,
 // for a project with a signing key, a minisign signature that verifies with that key.
 @interface VesperHorizonMods : NSObject
-/// args: query, group ("mods", "packs" or "native"), sort ("relevance", "downloads", "stars",
+/// args: query, group ("mods", "packs", "shaders" or "native"), sort ("relevance", "downloads", "stars",
 /// "updated" or "name"), category, offset. Replies {hits, total, categories}.
 + (void)search:(NSDictionary *)args reply:(VesperReply)reply;
 /// One project's details and its newest version for this game.
