@@ -391,13 +391,19 @@ export component Select inherits Rectangle {
         x: 0;
         y: root.height + 6px;
         width: root.width;
+        // Its full height from the start: Slint measures a popup once, as it opens, and a click below that size only
+        // closes it. The list inside grows into it.
+        property <length> full: root.options.length * 38px + 10px;
+        height: min(self.full, 314px);
+        // A choice closes it itself, last: nothing after close() runs, as it takes the popup away.
+        close-policy: close-on-click-outside;
         Rectangle {
             property <float> s: 0;
             // set a frame after it appears: a value set while it is created is not animated
     Timer { interval: 1ms; running: true; triggered => { parent.s = 1; self.running = false; } }
             animate s { duration: 380ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
             y: 0;
-            height: mv.preferred-height * (0.35 + 0.65 * s);
+            height: menu.height * (0.35 + 0.65 * s);
             opacity: 0.6 + 0.4 * s;
             clip: true;
             border-radius: 16px;
@@ -407,28 +413,35 @@ export component Select inherits Rectangle {
             drop-shadow-blur: 60px;
             drop-shadow-offset-y: 24px;
             drop-shadow-color: #00000080;
-            mv := VerticalLayout {
+            // long lists (Minecraft versions) scroll, and open at the current choice
+            Flickable {
                 y: 0;
-                height: self.preferred-height;
-                padding: 6px;
-                spacing: 2px;
-                for o[i] in root.options: Rectangle {
-                    property <float> shown: 0;
-                    // set a frame after it appears: a value set while it is created is not animated
-    Timer { interval: 1ms; running: true; triggered => { parent.shown = 1; self.running = false; } }
-                    animate shown { duration: 300ms; delay: 60ms + min(i, 10) * 30ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
-                    opacity: shown;
-                    height: 36px;
-                    border-radius: 11px;
-                    background: ota.has-hover ? Theme.accent-soft : transparent;
-                    Text {
-                        x: 12px;
-                        text: o;
-                        color: i == root.current ? Theme.accent : Theme.text;
-                        font-weight: i == root.current ? 650 : 400;
-                        vertical-alignment: center;
+                height: menu.height;
+                viewport-height: menu.full;
+                viewport-y: -max(0px, min(menu.full - menu.height, root.current * 38px - 133px));
+                VerticalLayout {
+                    padding: 6px;
+                    spacing: 2px;
+                    for o[i] in root.options: Rectangle {
+                        property <float> shown: 0;
+                        // set a frame after it appears: a value set while it is created is not animated
+                        Timer { interval: 1ms; running: true; triggered => { parent.shown = 1; self.running = false; } }
+                        animate shown { duration: 300ms; delay: 60ms + min(i, 10) * 30ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+                        opacity: shown;
+                        height: 36px;
+                        border-radius: 11px;
+                        background: ota.has-hover ? Theme.accent-soft : transparent;
+                        Text {
+                            x: 12px;
+                            width: parent.width - 24px;
+                            text: o;
+                            color: i == root.current ? Theme.accent : Theme.text;
+                            font-weight: i == root.current ? 650 : 400;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                        ota := TouchArea { mouse-cursor: pointer; clicked => { root.current = i; root.chosen(i); menu.close(); } }
                     }
-                    ota := TouchArea { mouse-cursor: pointer; clicked => { root.current = i; root.chosen(i); } }
                 }
             }
         }

@@ -202,7 +202,7 @@ fn play(u: &AppWindow, n: usize) {
     open_console(u, &inst.id);
     let id = inst.id.clone();
     spawn(u, launch::play(app().clone(), games(), id.clone()), move |u, r| match r {
-        Ok(()) => { if st(|s| s.running.contains_key(&id)) { set_stage(u, &id, Some("Running")); } }
+        Ok(()) => { if st(|s| s.running.contains_key(&id)) { set_stage(u, &id, Some("Running")); } reload_instances(u); } // "Played", and the version of an updated Rust game
         Err(e) => { set_stage(u, &id, None); append_log(u, &id, &format!("Launch failed: {}", e.0), true); toast(u, &e.0, 2); }
     });
 }

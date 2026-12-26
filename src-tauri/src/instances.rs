@@ -44,7 +44,18 @@ pub fn now() -> u64 {
 pub fn load(id: &str) -> Result<Instance> {
     paths::safe_id(id)?;
     let b = std::fs::read(paths::instance_dir(id).join("instance.json")).with_context(|| format!("Instance '{id}' not found"))?;
-    Ok(serde_json::from_slice(&b)?)
+    let mut i: Instance = serde_json::from_slice(&b)?;
+    if i.loader == "rust" && older(&i.mc_version, crate::rust::MC_VERSION) {
+        i.mc_version = crate::rust::MC_VERSION.into();
+    }
+    Ok(i)
+}
+
+/// Whether Minecraft version `a` is older than `b`. Every Rust instance runs the one game that is installed, so one made
+/// for an older game moves on with it; one a newer game already moved past this Vesper's version stays.
+fn older(a: &str, b: &str) -> bool {
+    let n = |v: &str| v.split('.').map(|p| p.parse::<u32>().unwrap_or(0)).collect::<Vec<_>>();
+    n(a) < n(b)
 }
 
 pub fn save(i: &Instance) -> Result<()> {
@@ -145,4 +156,15 @@ pub fn open_instance_folder(app: AppHandle, id: String) -> CmdResult<()> {
     paths::safe_id(&id)?;
     app.opener().open_path(paths::game_dir(&id).to_string_lossy().to_string(), None::<&str>)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::older;
+
+    #[test]
+    fn rust_instances_only_move_forward() {
+        assert!(older("26.3", "26.4.1") && older("26.4", "26.4.1"));
+        assert!(!older("26.4.1", "26.4.1") && !older("26.5", "26.4.1") && !older("26.10", "26.4.1"));
+    }
 }
