@@ -427,6 +427,148 @@ static void InstallOne(NSDictionary *p, void (^done)(NSString *error)) {
     });
 }
 
+#pragma mark - Iris shader packs, from Modrinth
+
+// The game reads shader packs in the Iris/OptiFine format itself (a zip with a shaders/ folder), so they come from
+// Modrinth as they are. Their ids here are "modrinth:<project id>". One pack is on at a time, and the switch is in
+// Vesper too: a pack too heavy for the phone can stop the game from starting, and then its own menu is out of reach.
+static NSString *const kModrinth = @"https://api.modrinth.com/v2";
+static NSString *const kModrinthId = @"modrinth:";
+
+static NSString *ModrinthId(NSString *projectId) {
+    if (![projectId hasPrefix:kModrinthId]) return nil;
+    NSString *mid = [projectId substringFromIndex:kModrinthId.length];
+    NSCharacterSet *bad = [NSCharacterSet characterSetWithCharactersInString:
+        @"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"].invertedSet;
+    return mid.length && mid.length <= 32 && [mid rangeOfCharacterFromSet:bad].location == NSNotFound ? mid : nil;
+}
+
+static NSString *Hex512(NSData *data) {
+    unsigned char h[CC_SHA512_DIGEST_LENGTH];
+    CC_SHA512(data.bytes, (CC_LONG)data.length, h);
+    NSMutableString *s = [NSMutableString stringWithCapacity:sizeof h * 2];
+    for (size_t i = 0; i < sizeof h; i++) [s appendFormat:@"%02x", h[i]];
+    return s;
+}
+
+/// JSON from Modrinth's API; `done` runs on the main thread.
+static void Modrinth(NSString *path, NSDictionary<NSString *, NSString *> *query, void (^done)(id json, NSString *error)) {
+    NSURLComponents *u = [NSURLComponents componentsWithString:[kModrinth stringByAppendingString:path]];
+    NSMutableArray *items = [NSMutableArray array];
+    for (NSString *k in query) [items addObject:[NSURLQueryItem queryItemWithName:k value:query[k]]];
+    if (items.count) u.queryItems = items;
+    // "+" means a space to the server, and NSURLComponents leaves one as it is.
+    u.percentEncodedQuery = [u.percentEncodedQuery stringByReplacingOccurrencesOfString:@"+" withString:@"%2B"];
+    Fetch(u.URL.absoluteString, kMaxIndex, ^(NSData *data, NSString *error) {
+        id json = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+        Main(^{ json ? done(json, nil) : done(nil, error ?: @"Modrinth's answer couldn't be read."); });
+    });
+}
+
+// The pack the game draws with: the pickedShaderPack line of horizon-graphics.txt (none: no pack).
+static NSString *GraphicsPath(void) { return [GameDir() stringByAppendingPathComponent:@"horizon-graphics.txt"]; }
+static NSString *const kPicked = @"pickedShaderPack:";
+
+static NSString *PickedPack(void) {
+    NSString *text = [NSString stringWithContentsOfFile:GraphicsPath() encoding:NSUTF8StringEncoding error:nil];
+    for (NSString *line in [text componentsSeparatedByCharactersInSet:NSCharacterSet.newlineCharacterSet]) {
+        if ([line hasPrefix:kPicked]) return [line substringFromIndex:kPicked.length];
+    }
+    return @"";
+}
+
+static BOOL PickPack(NSString *file) {
+    NSString *text = [NSString stringWithContentsOfFile:GraphicsPath() encoding:NSUTF8StringEncoding error:nil];
+    // A file that is there but can't be read is left alone: it holds the player's graphics settings.
+    if (!text && [NSFileManager.defaultManager fileExistsAtPath:GraphicsPath()]) return NO;
+    NSMutableArray *lines = [NSMutableArray array];
+    for (NSString *line in [text componentsSeparatedByCharactersInSet:NSCharacterSet.newlineCharacterSet]) {
+        if (line.length && ![line hasPrefix:kPicked]) [lines addObject:line];
+    }
+    [lines addObject:[kPicked stringByAppendingString:file]];
+    [NSFileManager.defaultManager createDirectoryAtPath:GameDir() withIntermediateDirectories:YES attributes:nil error:nil];
+    return [[[lines componentsJoinedByString:@"\n"] stringByAppendingString:@"\n"]
+        writeToFile:GraphicsPath() atomically:YES encoding:NSUTF8StringEncoding error:nil];
+}
+
+/// A Modrinth search hit or project, as the library page shows it.
+static NSDictionary *ShaderHit(NSDictionary *m, NSArray *items) {
+    NSString *mid = Str(m[@"project_id"]).length ? m[@"project_id"] : Str(m[@"id"]);
+    NSString *pid = [kModrinthId stringByAppendingString:mid];
+    NSString *author = Str(m[@"author"]), *updated = Str(m[@"date_modified"]).length ? m[@"date_modified"] : Str(m[@"updated"]);
+    NSDictionary *item = ItemFor(items, pid);
+    NSMutableDictionary *h = [@{
+        @"id": pid, @"kind": @"shaderpack", @"name": Str(m[@"title"]), @"summary": Str(m[@"description"]),
+        @"authors": author.length ? @[author] : @[], @"icon": Str(m[@"icon_url"]), @"downloads": @(Num(m[@"downloads"])),
+        @"updated": updated, @"version": Str(item[@"version"]), @"support": @"ok", @"installed": @(item != nil), @"update": @NO,
+    } mutableCopy];
+    if (item) h[@"on"] = @([PickedPack() isEqualToString:item[@"filename"]]);
+    return h;
+}
+
+/// The version to install, with its file: made for this game when there is one, else the newest.
+static NSDictionary *ShaderVersion(id versions) {
+    NSDictionary *any = nil;
+    for (id raw in Arr(versions)) {
+        NSDictionary *v = Dict(raw), *file = nil;
+        NSArray *loaders = Arr(v[@"loaders"]);
+        if (![loaders containsObject:@"iris"] && ![loaders containsObject:@"optifine"]) continue;
+        for (id f in Arr(v[@"files"])) if (!file || [Dict(f)[@"primary"] isEqual:@YES]) file = Dict(f);
+        if (![Str(file[@"filename"]).lowercaseString hasSuffix:@".zip"]) continue;
+        NSDictionary *found = @{@"version": Str(v[@"version_number"]), @"changelog": Str(v[@"changelog"]), @"file": file};
+        if ([Arr(v[@"game_versions"]) containsObject:kGame]) return found;
+        if (!any) any = found;
+    }
+    return any;
+}
+
+static void InstallShader(NSString *projectId, VesperReply reply) {
+    NSString *mid = ModrinthId(projectId);
+    if (!mid) return reply(nil, @"That isn't a shader pack Vesper knows.");
+    Modrinth([@"/project/" stringByAppendingString:mid], nil, ^(id project, NSString *perror) {
+        if (perror) return reply(nil, perror);
+        Modrinth([NSString stringWithFormat:@"/project/%@/version", mid], nil, ^(id versions, NSString *verror) {
+            if (verror) return reply(nil, verror);
+            NSDictionary *v = ShaderVersion(versions), *f = Dict(v[@"file"]), *m = Dict(project);
+            NSString *name = Str(f[@"filename"]), *url = Str(f[@"url"]), *sha = Str(Dict(f[@"hashes"])[@"sha512"]).lowercaseString;
+            if (!v || ![Str(m[@"project_type"]) isEqualToString:@"shader"]) return reply(nil, @"This pack has no version the game can use.");
+            if (![url hasPrefix:@"https://cdn.modrinth.com/data/"] || !SafeName(name) || sha.length != 128) {
+                return reply(nil, @"Modrinth lists this pack's file in a way Vesper can't check, so it wasn't installed.");
+            }
+            Fetch(url, kMaxFile, ^(NSData *data, NSString *error) {
+                NSString *problem = !data ? [NSString stringWithFormat:@"Couldn't download %@: %@", name, error]
+                    : ![Hex512(data) isEqualToString:sha] ? [NSString stringWithFormat:@"%@ didn't match its checksum, so it wasn't installed.", name] : nil;
+                NSString *dir = DirFor(VHMPlaceShader);
+                Main(^{
+                    if (problem) return reply(nil, problem);
+                    NSMutableArray *items = ReadItems();
+                    for (NSDictionary *i in items) {
+                        if (![i[@"id"] isEqualToString:projectId] && KindPlace(Str(i[@"kind"])) == VHMPlaceShader && [i[@"filename"] isEqualToString:name]) {
+                            return reply(nil, [NSString stringWithFormat:@"%@ has a file with the same name. Remove it first.", Str(i[@"title"])]);
+                        }
+                    }
+                    NSFileManager *fm = NSFileManager.defaultManager;
+                    [fm createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
+                    NSError *werr;
+                    if (![data writeToFile:[dir stringByAppendingPathComponent:name] options:NSDataWritingAtomic error:&werr]) return reply(nil, werr.localizedDescription);
+                    NSDictionary *old = ItemFor(items, projectId);
+                    if (old) {
+                        [items removeObject:old];
+                        if (![old[@"filename"] isEqualToString:name]) {
+                            if ([PickedPack() isEqualToString:old[@"filename"]]) PickPack(name);
+                            [fm removeItemAtPath:[dir stringByAppendingPathComponent:old[@"filename"]] error:nil];
+                        }
+                    }
+                    [items addObject:@{@"id": projectId, @"title": Str(m[@"title"]), @"version": v[@"version"], @"filename": name, @"sha256": Hex(data),
+                                       @"icon": Str(m[@"icon_url"]), @"summary": Str(m[@"description"]), @"kind": @"shaderpack"}];
+                    if (!WriteItems(items)) return reply(nil, @"Couldn't save the list of installed mods.");
+                    reply(ShaderHit(m, items), nil);
+                });
+            });
+        });
+    });
+}
+
 static NSDictionary *Hit(NSDictionary *p, NSArray *items) {
     NSDictionary *v = Pick(p);
     NSString *newest = Str(v[@"version"]);
@@ -472,6 +614,22 @@ static BOOL InGroup(NSDictionary *p, NSString *group) {
             return [a[@"name"] localizedCaseInsensitiveCompare:b[@"name"]];
         }];
         return reply(@{@"hits": hits, @"total": @(hits.count), @"categories": @[]}, nil);
+    }
+    if ([Str(args[@"group"]) isEqualToString:@"shaders"]) {
+        NSString *sort = Str(args[@"sort"]);
+        NSString *index = [sort isEqualToString:@"updated"] ? @"updated" : [sort isEqualToString:@"stars"] ? @"follows"
+            : [sort isEqualToString:@"relevance"] && Str(args[@"query"]).length ? @"relevance" : @"downloads";
+        Modrinth(@"/search", @{
+            @"query": Str(args[@"query"]), @"index": index, @"limit": @(kPage).stringValue, @"offset": @(Num(args[@"offset"])).stringValue,
+            @"facets": @"[[\"project_type:shader\"],[\"categories:iris\",\"categories:optifine\"]]",
+        }, ^(id json, NSString *error) {
+            if (error) return reply(nil, error);
+            NSArray *items = ReadItems();
+            NSMutableArray *hits = [NSMutableArray array];
+            for (id m in Arr(Dict(json)[@"hits"])) [hits addObject:ShaderHit(Dict(m), items)];
+            reply(@{@"hits": hits, @"total": @(Num(Dict(json)[@"total_hits"])), @"categories": @[]}, nil);
+        });
+        return;
     }
     Library(^(NSString *error) {
         if (error) return reply(nil, error);
@@ -542,6 +700,23 @@ static BOOL InGroup(NSDictionary *p, NSString *group) {
         d[@"signed"] = @NO;
         return reply(d, nil);
     }
+    NSString *mid = ModrinthId(projectId);
+    if (mid) {
+        Modrinth([@"/project/" stringByAppendingString:mid], nil, ^(id json, NSString *error) {
+            if (error) return reply(nil, error);
+            NSDictionary *m = Dict(json);
+            NSMutableDictionary *d = [ShaderHit(m, ReadItems()) mutableCopy];
+            // The long description is a web page's worth of markup: the page button opens it.
+            d[@"description"] = Str(m[@"description"]);
+            d[@"license"] = Str(Dict(m[@"license"])[@"id"]);
+            NSString *source = Str(m[@"source_url"]);
+            d[@"source"] = [source hasPrefix:@"https://"] ? source : @"";
+            d[@"page"] = [@"https://modrinth.com/shader/" stringByAppendingString:mid];
+            d[@"signed"] = @NO;
+            reply(d, nil);
+        });
+        return;
+    }
     Library(^(NSString *error) {
         if (error) return reply(nil, error);
         NSDictionary *p = Find(projectId ?: @"");
@@ -561,6 +736,7 @@ static BOOL InGroup(NSDictionary *p, NSString *group) {
 }
 
 + (void)install:(NSString *)projectId reply:(VesperReply)reply {
+    if ([projectId hasPrefix:kModrinthId]) return InstallShader(projectId, reply);
     NSDictionary *own = VesperProject(projectId);
     if (own) {
         InstallOne(own, ^(NSString *ierr) { reply(ierr ? nil : Hit(own, ReadItems()), ierr); });
@@ -591,6 +767,7 @@ static BOOL InGroup(NSDictionary *p, NSString *group) {
                 else h[@"summary"] = @"Not built into this version of Vesper.";
             }
             if (KindPlace(Str(i[@"kind"])) == VHMPlaceMod) h[@"on"] = @(IsEnabled(i[@"id"]));
+            if (ModrinthId(i[@"id"])) h[@"on"] = @([PickedPack() isEqualToString:i[@"filename"]]);
             if (p && !h[@"summary"]) h[@"summary"] = Str(p[@"summary"]);
             [out addObject:h];
         }
@@ -605,6 +782,11 @@ static BOOL InGroup(NSDictionary *p, NSString *group) {
 + (void)toggle:(NSString *)projectId reply:(VesperReply)reply {
     NSDictionary *item = ItemFor(ReadItems(), projectId ?: @"");
     if (!item) return reply(nil, @"That mod isn't installed.");
+    if (ModrinthId(projectId)) {
+        BOOL pick = ![PickedPack() isEqualToString:item[@"filename"]];
+        if (!PickPack(pick ? item[@"filename"] : @"")) return reply(nil, @"Couldn't save the change.");
+        return reply(@{@"on": @(pick)}, nil);
+    }
     if (KindPlace(Str(item[@"kind"])) != VHMPlaceMod) return reply(nil, @"Packs are switched on in the game, under Options › Resource Packs or Shader Packs.");
     BOOL on = !IsEnabled(projectId);
     if (!SetEnabled(projectId, on)) return reply(nil, @"Couldn't save the change.");
@@ -619,6 +801,7 @@ static BOOL InGroup(NSDictionary *p, NSString *group) {
     if (!IsNative(Str(item[@"kind"]))) {
         [NSFileManager.defaultManager removeItemAtPath:[DirFor(KindPlace(Str(item[@"kind"]))) stringByAppendingPathComponent:item[@"filename"]] error:nil];
     }
+    if (ModrinthId(projectId) && [PickedPack() isEqualToString:item[@"filename"]]) PickPack(@"");
     [items removeObject:item];
     WriteItems(items);
     if (KindPlace(Str(item[@"kind"])) == VHMPlaceMod) SetEnabled(projectId, NO);
