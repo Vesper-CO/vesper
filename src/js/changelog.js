@@ -2,6 +2,14 @@
 // release was published on GitHub. Add an entry with every release (one newer than the running app shows as "Coming next").
 export const CHANGELOG = [
   {
+    version: '1.1.7', date: '2026-12-26',
+    title: 'Hold the screen to eat',
+    items: [
+      'iPhone, iPad and Android: in Vesper Rust, hold the screen to eat, drink, block with a shield or draw a bow. With anything else in your hand, holding still breaks blocks.',
+      'Computers: downloads skip repeated files, so two copies of the same file can no longer get in each other\'s way.',
+    ],
+  },
+  {
     version: '1.1.6', date: '2026-12-26',
     title: 'Shaders on iPhone',
     items: [
