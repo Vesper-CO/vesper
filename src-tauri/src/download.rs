@@ -10,6 +10,7 @@ use reqwest::Client;
 use serde::{de::DeserializeOwned, Serialize};
 use sha1::{Digest, Sha1};
 use std::{
+    collections::HashSet,
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicUsize, Ordering},
@@ -150,8 +151,17 @@ struct Progress<'a> {
     total: usize,
 }
 
+/// Each file once. Minecraft's asset index names some files several times (identical sounds and textures share a
+/// hash), and two downloads of one file at the same time would share its `.part` and break each other.
+pub fn unique(mut jobs: Vec<Job>) -> Vec<Job> {
+    let mut seen = HashSet::new();
+    jobs.retain(|j| seen.insert(j.path.clone()));
+    jobs
+}
+
 /// Download many files, 16 at a time, skipping the ones that are already valid.
 pub async fn download_all(app: &AppHandle, label: &str, jobs: Vec<Job>) -> Result<()> {
+    let jobs = unique(jobs);
     let total = jobs.len();
     if total == 0 {
         return Ok(());
@@ -178,4 +188,16 @@ pub async fn download_all(app: &AppHandle, label: &str, jobs: Vec<Job>) -> Resul
         .try_collect::<Vec<()>>()
         .await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_file_named_twice_is_downloaded_once() {
+        let job = |name: &str| Job { url: format!("https://example.com/{name}"), path: PathBuf::from("objects").join(name), sha1: None, size: None };
+        let names: Vec<_> = unique(vec![job("a"), job("b"), job("a"), job("c"), job("b")]).into_iter().map(|j| j.path).collect();
+        assert_eq!(names, ["a", "b", "c"].map(|n| PathBuf::from("objects").join(n)));
+    }
 }

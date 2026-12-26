@@ -262,12 +262,12 @@ pub fn running_instances(state: State<'_, Running>) -> Vec<String> {
 #[cfg(test)]
 mod smoke {
     use super::*;
-    use crate::download::{download_one, get_json, Job};
+    use crate::download::{download_one, get_json, unique, Job};
     use futures_util::StreamExt;
     use tokio::io::AsyncBufReadExt;
 
     async fn fetch(jobs: Vec<Job>) {
-        let results: Vec<_> = futures_util::stream::iter(jobs).map(|j| async move { (download_one(&j).await, j.url) }).buffer_unordered(16).collect().await;
+        let results: Vec<_> = futures_util::stream::iter(unique(jobs)).map(|j| async move { (download_one(&j).await, j.url) }).buffer_unordered(16).collect().await;
         for (r, url) in results {
             r.unwrap_or_else(|e| panic!("{url}: {e:#}"));
         }
