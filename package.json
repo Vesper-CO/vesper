@@ -2,7 +2,7 @@
   "name": "vesper",
   "private": true,
   "license": "SEE LICENSE IN LICENSE",
-  "version": "1.1.5",
+  "version": "1.1.6",
   "description": "Vesper - a fast, small Minecraft: Java Edition launcher",
   "scripts": {
     "dev": "tauri dev",

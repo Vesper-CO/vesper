@@ -2,6 +2,15 @@
 // release was published on GitHub. Add an entry with every release (one newer than the running app shows as "Coming next").
 export const CHANGELOG = [
   {
+    version: '1.1.6', date: '2026-12-26',
+    title: 'Shaders on iPhone',
+    items: [
+      'iPhone and iPad: shader packs in Vesper Rust. In Java mode, open Discover, then Shaders, get a pack and turn it on.',
+      'Shaders make a phone work harder, so it can get warm. A lower Max Framerate or Render Distance in the game helps.',
+      'iPhone, iPad and Android: Vesper Rust shows the Mojang loading screen from your own game files, instead of the Horizon logo. Computers get it with the next Rust game update.',
+    ],
+  },
+  {
     version: '1.1.5', date: '2026-12-25',
     title: 'Dropdowns work again in the new desktop app',
     items: [
