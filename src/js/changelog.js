@@ -2,6 +2,15 @@
 // release was published on GitHub. Add an entry with every release (one newer than the running app shows as "Coming next").
 export const CHANGELOG = [
   {
+    version: '1.1.5', date: '2026-12-25',
+    title: 'Dropdowns work again in the new desktop app',
+    items: [
+      'New desktop app: you can pick from every dropdown again, such as the Minecraft version, mod loader and Install into.',
+      'New desktop app: long lists scroll, and the buttons in the New instance window no longer hang below it.',
+      'Rust instances made for an older Minecraft now show the version the game runs, 26.4.1, so the mod library offers the right mods.',
+    ],
+  },
+  {
     version: '1.1.4', date: '2026-12-25',
     title: 'Vesper Rust plays Minecraft 26.4.1',
     items: [

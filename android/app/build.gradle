@@ -15,8 +15,8 @@ android {
         minSdk 26
         targetSdk 35
         // The same version as desktop Vesper and Vesper for iOS.
-        versionCode 10104
-        versionName '1.1.4'
+        versionCode 10105
+        versionName '1.1.5'
         // -PvesperAbis=x86_64 builds for the emulator instead (Horizon's library is arm64 only).
         ndk { abiFilters(*((project.findProperty('vesperAbis') ?: 'arm64-v8a').split(','))) }
         // CurseForge's key for Bedrock search (the one desktop Vesper ships in its public source).
