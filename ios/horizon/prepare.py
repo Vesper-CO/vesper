@@ -817,6 +817,8 @@ print('copied: crates/horizon-prepare/src/vesper_java.rs')
 if os.path.isdir('crates/vesper-horizon'):
     shutil.copyfile(os.path.join(HERE, 'vesper-prepare', 'entry.rs'), 'crates/vesper-horizon/prepare_entry.rs')
     print('copied: crates/vesper-horizon/prepare_entry.rs')
+    shutil.copyfile(os.path.join(HERE, 'vesper-prepare', 'unpack.rs'), 'crates/vesper-horizon/unpack.rs')
+    print('copied: crates/vesper-horizon/unpack.rs')
 edit('crates/horizon-prepare/src/lib.rs', lambda s: rep(
     s, '\nmod worker;\n',
     '\n#[cfg(not(target_os = "ios"))]\nmod worker;\n'

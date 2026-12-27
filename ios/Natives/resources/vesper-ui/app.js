@@ -632,12 +632,13 @@ function horizonHTML() {
   </div>`;
 }
 // Build on this iPhone: Vesper downloads Minecraft from Mojang and runs Horizon's preparer here (VesperJavaBuild.m).
+const buildTitle = () => ({ java: 'Getting ready', download: 'Downloading from Mojang' })[build.stage] || 'Building on this iPhone';
 function buildHTML() {
   if (!build || !build.available) return '';
   if (build.running) {
     const pct = Math.round((build.fraction || 0) * 100);
     return `<div class="hz-build">
-      <div class="row between"><b>${build.stage === 'download' ? 'Downloading from Mojang' : 'Building on this iPhone'}</b><span class="small muted">${pct}%</span></div>
+      <div class="row between"><b>${buildTitle()}</b><span class="small muted">${pct}%</span></div>
       <div class="hz-bar"><i style="width:${pct}%"></i></div>
       <p class="small muted hz-build-msg">${esc(build.message || '')}</p>
       <p class="small muted hz-build-detail">${esc(build.detail || '')}</p>
@@ -656,7 +657,7 @@ listen('build-progress', (ev) => {
   const pct = Math.round((build.fraction || 0) * 100);
   el.querySelector('.hz-bar i').style.width = `${pct}%`;
   el.querySelector('.row span').textContent = `${pct}%`;
-  el.querySelector('.row b').textContent = build.stage === 'download' ? 'Downloading from Mojang' : 'Building on this iPhone';
+  el.querySelector('.row b').textContent = buildTitle();
   if (build.message) el.querySelector('.hz-build-msg').textContent = build.message;
   el.querySelector('.hz-build-detail').textContent = build.detail || '';
 });
