@@ -395,6 +395,42 @@ final class Game {
         return api;
     }
 
+    // ---------- voice chat ----------
+    // A mod inside the game (ios/horizon/vesper-voice), off until turned on: "mod.voicechat:true" in the profile's
+    // horizon-mods.txt, which the game's own Mods screen writes too.
+
+    private static final String VOICE = "mod.voicechat:";
+
+    static boolean voiceChat(Context c) {
+        for (String line : read(new File(gameDir(c), "horizon-mods.txt")).split("\n")) {
+            if (line.trim().equals(VOICE + "true")) return true;
+        }
+        return false;
+    }
+
+    static boolean setVoiceChat(Context c, boolean on) {
+        if (running(c)) throw new Fail("The game is running. Turn voice chat on or off in its Mods screen.");
+        File file = new File(gameDir(c), "horizon-mods.txt");
+        StringBuilder out = new StringBuilder();
+        for (String line : read(file).split("\n")) {
+            if (!line.trim().isEmpty() && !line.trim().startsWith(VOICE)) out.append(line).append('\n');
+        }
+        out.append(VOICE).append(on).append('\n');
+        if (!write(file, out.toString())) throw new Fail("Couldn't write horizon-mods.txt.");
+        return on;
+    }
+
+    /** The network's name servers: Android has no file a program can read them from. */
+    private static String nameServers(Context c) {
+        List<String> out = new ArrayList<>();
+        android.net.ConnectivityManager cm = (android.net.ConnectivityManager) c.getSystemService(Context.CONNECTIVITY_SERVICE);
+        android.net.LinkProperties link = cm == null ? null : cm.getLinkProperties(cm.getActiveNetwork());
+        if (link != null) {
+            for (java.net.InetAddress a : link.getDnsServers()) if (!a.isLinkLocalAddress()) out.add(a.getHostAddress());
+        }
+        return String.join(",", out);
+    }
+
     static double controlsSize(Context c) {
         float v = prefs(c).getFloat("controlsSize", 1f);
         return v >= 0.6f && v <= 1.6f ? v : 1.0;
@@ -414,7 +450,7 @@ final class Game {
         return new JSONObject().put("available", true).put("ready", ready)
                 .put("old", old == null ? "" : old).put("game", MINECRAFT)
                 .put("folder", dir.getPath()).put("running", running(c)).put("ended", false).put("code", 0)
-                .put("graphics", graphics(c));
+                .put("graphics", graphics(c)).put("voice", voiceChat(c));
     }
 
     /** Starts the game, or brings back the running one. */
@@ -464,6 +500,7 @@ final class Game {
         // Wasm mods' standard library, from the APK (horizon/build.sh); the game looks for it beside its program.
         File wasmStd = wasmStd(c);
         if (wasmStd != null) env.add("VESPER_WASM_STD=" + wasmStd.getPath());
+        env.add("VESPER_DNS=" + nameServers(c)); // for the voice chat's server lookup
         launched = true;
         // One start per Play: the game activity takes this token, so Android starting it again (after the game
         // ended or crashed) goes back to the launcher instead of into a loop.

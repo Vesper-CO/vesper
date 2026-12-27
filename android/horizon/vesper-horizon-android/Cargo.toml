@@ -20,5 +20,7 @@ horizon-guest-stack = { path = "../horizon-guest-stack" }
 jni = "0.21"
 libc = "0.2"
 vesper-android-glue = { path = "../vesper-android-glue" }
+# Voice chat, compiled in and off until the player turns it on (ios/horizon/vesper-voice/README.md).
+vesper-voice = { path = "../vesper-voice" }
 # Patched by prepare.py: winit::platform::android::vesper takes the on-screen controls' input.
 winit = { version = "0.30", default-features = false, features = ["android-native-activity"] }

@@ -790,7 +790,7 @@ def workspace(s):
             '[patch.crates-io]\n# Vesper: winit attached to an app that already runs UIKit (iOS).\n'
             'winit = { path = "third_party/winit" }\n')
     s = rep(s, '[workspace]\nexclude = [', '[workspace]\nexclude = ["third_party/winit", ')
-    s = rep(s, 'members = [\n', 'members = [\n    "crates/vesper-horizon",\n    "crates/vesper-target",\n')
+    s = rep(s, 'members = [\n', 'members = [\n    "crates/vesper-horizon",\n    "crates/vesper-target",\n    "crates/vesper-voice",\n    "crates/vesper-voice/engine",\n')
     return s
 
 
@@ -806,6 +806,11 @@ dst = 'crates/vesper-target'
 if os.path.exists(dst):
     shutil.rmtree(dst)
 shutil.copytree(os.path.join(HERE, 'vesper-target'), dst)
+print('copied:', dst)
+dst = 'crates/vesper-voice'
+if os.path.exists(dst):
+    shutil.rmtree(dst)
+shutil.copytree(os.path.join(HERE, 'vesper-voice'), dst)
 print('copied:', dst)
 
 # ---------- 5. horizon-prepare on iOS ("Build on this iPhone") ----------

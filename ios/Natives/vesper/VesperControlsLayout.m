@@ -47,6 +47,8 @@ static const Kind kKinds[] = {
     {"pause", "Pause", "menu", 32, NO},
     {"perspective", "View (F5)", "view", 32, NO},
     {"playerlist", "Player list", "list", 32, NO},
+    {"talk", "Talk (voice chat)", "mic", 48, NO},   // the microphone on, tap again for off (VesperVoice)
+    {"voice", "Voice chat menu", "voice", 32, NO},
     {"slot", "Hotbar slot", "", 56, NO},             // shows the slot's item, a tap selects it
     {"hotbar", "Hotbar", "", 0, NO},
     {"key", "Key", "", 48, YES},
@@ -151,6 +153,8 @@ NSString *VesperControlAction(VesperControl *c) {
     });
     if ([c.kind isEqualToString:@"attack"]) return @"mouse:0";
     if ([c.kind isEqualToString:@"use"]) return @"mouse:1";
+    if ([c.kind isEqualToString:@"talk"]) return @"talk:0";
+    if ([c.kind isEqualToString:@"voice"]) return @"voice:0";
     if ([c.kind isEqualToString:@"slot"]) return [NSString stringWithFormat:@"slot:%ld", (long)c.slot];
     NSString *key = [c.kind isEqualToString:@"key"] ? c.key : keys[c.kind];
     NSInteger i = VesperControlKeyIndex(key);
@@ -375,6 +379,10 @@ static NSDictionary<NSString *, NSArray<NSString *> *> *Glyphs(void) {
                        @"##.######.", @"..........", @"##.######.", @"##.######.", @".........."],
             @"layout": @[@"....##....", @"...####...", @"....##....", @".#..##..#.", @"##########",
                          @"##########", @".#..##..#.", @"....##....", @"...####...", @"....##...."],
+            @"mic": @[@"...####...", @"...####...", @"...####...", @"...####...", @".#.####.#.",
+                      @".#..##..#.", @"..######..", @"....##....", @"....##....", @"..######.."],
+            @"voice": @[@"....#.....", @"...##..#..", @".####...#.", @"#####.#..#", @"#####..#.#",
+                        @"#####..#.#", @"#####.#..#", @".####...#.", @"...##..#..", @"....#....."],
             @"trash": @[@"...####...", @"##########", @"..........", @".########.", @".#.#..#.#.",
                         @".#.#..#.#.", @".#.#..#.#.", @".#.#..#.#.", @".########.", @".........."],
             @"plus": @[@"..........", @"....##....", @"....##....", @"....##....", @".########.",

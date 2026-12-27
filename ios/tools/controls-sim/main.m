@@ -25,6 +25,11 @@ void vesper_horizon_look(double dx, double dy) { Sent(@"look"); }
 void vesper_horizon_pointer(double x, double y) { Sent(@"pointer"); }
 void vesper_horizon_scroll(float lines) { Sent(@"scroll"); }
 bool vesper_horizon_captured(void) { return gCaptured; }
+static uint32_t gVoice;
+uint32_t vesper_voice_state(void) { return gVoice; }
+void vesper_voice_mic(uint8_t answer) { Sent([NSString stringWithFormat:@"mic %d", answer]); }
+void vesper_voice_talk(bool on) { Sent([NSString stringWithFormat:@"talk %d", on]); }
+void vesper_voice_menu(void) { Sent(@"voice menu"); }
 uint8_t vesper_horizon_target(void) { return 0; }
 // Whether the item in hand is one to hold down to use, as a test sets it.
 static BOOL gHoldUses = NO;
@@ -324,6 +329,37 @@ static void RunChecks(UIView *host) {
     Up(controls, t);
     Check(![gSent containsObject:@"key 14 1"], @"no hotbar in the layout: a tap there picks no slot");
     Check([gSent containsObject:@"mouse 1 1"], @"screen gestures on: a tap on the world uses");
+    // Voice chat: Talk and Voice show only while the server has it; Talk switches the microphone.
+    UIView *talk = nil, *voice = nil;
+    for (UIView *v in controls.subviews) {
+        if ([v.accessibilityLabel isEqualToString:VesperControlName(@"talk")]) talk = v;
+        if ([v.accessibilityLabel isEqualToString:VesperControlName(@"voice")]) voice = v;
+    }
+    Check(talk.hidden && voice.hidden, @"voice chat: no buttons on a server without it");
+    gVoice = 1;
+    Spin(0.3);
+    [controls layoutIfNeeded];
+    Check(!talk.hidden && !voice.hidden, @"voice chat: Talk and Voice show on a server with it");
+    BOOL clear = !CGRectIntersectsRect(talk.frame, voice.frame);
+    for (UIView *v in controls.subviews) {
+        if (v == talk || v == voice || v.hidden) continue;
+        clear = clear && !CGRectIntersectsRect(v.frame, talk.frame) && !CGRectIntersectsRect(v.frame, voice.frame);
+    }
+    Check(clear, @"voice chat: its buttons cover no other");
+    [gSent removeAllObjects];
+    Up(controls, Down(controls, talk.center));
+    Check([gSent isEqual:@[@"talk 1"]] && [[talk valueForKey:@"on"] boolValue], @"voice chat: Talk turns the microphone on");
+    gVoice = 3;
+    Spin(0.7);
+    Check([[talk valueForKey:@"on"] boolValue], @"voice chat: Talk stays lit while the microphone is on");
+    [gSent removeAllObjects];
+    Up(controls, Down(controls, talk.center));
+    Up(controls, Down(controls, voice.center));
+    Check([gSent isEqual:(@[@"talk 0", @"voice menu"])], [NSString stringWithFormat:@"voice chat: Talk again is off, Voice opens the menu (%@)", [gSent componentsJoinedByString:@", "]]);
+    gVoice = 0;
+    Spin(0.7);
+    Check(talk.hidden && voice.hidden && ![[talk valueForKey:@"on"] boolValue], @"voice chat: gone with the server");
+    [gSent removeAllObjects];
     // A hold on the world breaks, or with food, a shield or a bow in hand uses it until the finger lifts.
     for (int uses = 0; uses < 2; uses++) {
         Spin(0.2);
@@ -592,6 +628,7 @@ static void ShowBackgroundTest(UIView *host) {
 // A stand-in for the game behind the controls: sky, ground, the hotbar.
 static UIView *FakeGame(CGRect frame) {
     UIView *game = [[UIView alloc] initWithFrame:frame];
+    game.contentScaleFactor = UIScreen.mainScreen.scale; // as the game sets its own view
     game.backgroundColor = [UIColor colorWithRed:0.47 green:0.65 blue:0.95 alpha:1];
     UIView *ground = [[UIView alloc] initWithFrame:CGRectMake(0, frame.size.height * 0.62, frame.size.width, frame.size.height * 0.38)];
     ground.backgroundColor = [UIColor colorWithRed:0.38 green:0.55 blue:0.25 alpha:1];
@@ -634,6 +671,7 @@ static void Show(UIView *host, NSString *state) {
         UIView *game = FakeGame(host.bounds);
         [host addSubview:game];
         gCaptured = ![state containsString:@"menu"];
+        gVoice = [state hasSuffix:@"-voice"] ? 3 : 0;
         VesperHorizonControls *controls = [[VesperHorizonControls alloc] initWithFrame:game.bounds];
         [game addSubview:controls];
         if ([state isEqualToString:@"play-menu-editor"] || [state isEqualToString:@"play-menu-shift"]) {

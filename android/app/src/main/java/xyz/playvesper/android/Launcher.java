@@ -333,6 +333,8 @@ final class Launcher {
             case "graphics_api":
                 if (a.has("api")) return new JSONObject().put("api", Game.setGraphics(app, a.getString("api")));
                 return new JSONObject().put("api", Game.graphics(app));
+            case "voice_chat":
+                return new JSONObject().put("on", Game.setVoiceChat(app, a.getBoolean("on")));
             case "profiles_list":
                 return Game.profiles(app);
             case "profiles_create":

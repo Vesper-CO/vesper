@@ -107,6 +107,12 @@ extern "C" fn run_game(_: *mut c_void) {
     // A panic must not unwind out through the stack switch below.
     let ended = std::panic::catch_unwind(|| {
         std::hint::black_box(&GAME_IDENTITY);
+        horizon_game::register_builtin_mod(horizon_game::BuiltinMod {
+            built: vesper_voice::BUILT,
+            manifest_toml: vesper_voice::MANIFEST_TOML,
+            entry: vesper_voice::entry,
+            legacy_preferences: |_, _, _| {},
+        });
         horizon_game::main();
     });
     if ended.is_err() {
@@ -405,7 +411,32 @@ pub extern "system" fn Java_xyz_playvesper_android_Horizon_textFocused(
     _env: JNIEnv,
     _class: JClass,
 ) -> jboolean {
-    if input::ime_allowed() { JNI_TRUE } else { JNI_FALSE }
+    let voice = vesper_voice::phone::state() & vesper_voice::phone::TYPING != 0;
+    if input::ime_allowed() || voice { JNI_TRUE } else { JNI_FALSE }
+}
+
+/// Voice chat's state for the controls, as the bits in vesper-voice's `phone`.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_xyz_playvesper_android_Horizon_voiceState(_env: JNIEnv, _class: JClass) -> jint {
+    vesper_voice::phone::state() as jint
+}
+
+/// The microphone: 1 allowed, 2 not allowed, 0 not known.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_xyz_playvesper_android_Horizon_voiceMic(_env: JNIEnv, _class: JClass, answer: jint) {
+    vesper_voice::phone::set_allowed(answer as u8);
+}
+
+/// The Talk button: the microphone on or off.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_xyz_playvesper_android_Horizon_voiceTalk(_env: JNIEnv, _class: JClass, on: jboolean) {
+    vesper_voice::phone::talk(on != JNI_FALSE);
+}
+
+/// The Voice button: the voice chat's menu.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_xyz_playvesper_android_Horizon_voiceMenu(_env: JNIEnv, _class: JClass) {
+    vesper_voice::phone::menu();
 }
 
 /// The focused text box in the window's pixels, into `out` (x, y, width, height); false when no

@@ -73,6 +73,7 @@ final class Controls extends View {
             else if ("slot".equals(it.kind)) action = "slot:" + (it.slot - 1);
             else if (k.mouse >= 0) action = "mouse:" + k.mouse;
             else if (k.key >= 0) action = "key:" + k.key;
+            else if ("talk".equals(it.kind) || "voice".equals(it.kind)) action = it.kind + ":0";
             else action = "none:0";
             Button b = new Button(it.id, k.glyph, action, false, it.toggle);
             b.item = it;
@@ -105,6 +106,12 @@ final class Controls extends View {
     // The layout's controls, then the menus' own.
     private final List<Button> buttons = new ArrayList<>();
     private final List<Button> menuButtons = new ArrayList<>();
+    // Talk and the voice chat's menu, at the top while the server has voice chat, unless the layout has its own.
+    private final Button talk = new Button("Talk", "mic", "talk:0", false, false);
+    private final Button voice = new Button("Voice", "voice", "voice:0", false, false);
+    private int voiceState; // GameInput.VOICE_*
+    private long talkTapped;
+    private boolean micAsked, micAllowed;
     private final File layoutFile;
     private long layoutStamp = -1;
     private int ticks;
@@ -300,6 +307,18 @@ final class Controls extends View {
         keyboard.frame.set(right - t, top, right, top + t);
         float editRight = keyboard.hidden ? right : right - t - 8 * s.u;
         named("Edit").frame.set(editRight - t, top, editRight, top + t);
+        // Talk and Voice right of the default layout's top row, past any button that's there.
+        float step = t + 4 * s.u, x = getWidth() / 2f + 1.5f * t + 12 * s.u;
+        for (Button b : new Button[]{talk, voice}) {
+            boolean taken = true;
+            while (taken && x + t + step <= right) {
+                taken = false;
+                for (Button o : buttons) taken |= o.frame.intersects(x, top, x + t, top + t);
+                if (taken) x += step;
+            }
+            b.frame.set(x, top, x + t, top + t);
+            x += step;
+        }
     }
 
     @Override
@@ -361,10 +380,12 @@ final class Controls extends View {
                     || !(captured || moving && (b.isKind("jump") || b.isKind("sneak") || b.isKind("sprint") || b.isKind("key")));
         }
         for (Button b : menuButtons) b.hidden = captured;
+        refreshVoice();
         named("Keyboard").hidden = captured || !(input instanceof JavaInput) || !((JavaInput) input).keyboardButton();
         if (pad) {
             for (Button b : buttons) b.hidden = true;
             for (Button b : menuButtons) b.hidden = true;
+            talk.hidden = voice.hidden = true;
         }
         if (changed) {
             releaseAll();
@@ -385,6 +406,47 @@ final class Controls extends View {
         textWanted = wants;
         holdMouse();
         invalidate();
+    }
+
+    /** Talk and Voice show while the server has voice chat; Talk is lit while the microphone is on. */
+    private void refreshVoice() {
+        voiceState = input.voiceState();
+        boolean here = (voiceState & GameInput.VOICE_HERE) != 0, on = (voiceState & GameInput.VOICE_TALK) != 0;
+        // Just tapped: the voice chat may not have heard yet, so the light stays where the tap put it.
+        if (SystemClock.uptimeMillis() - talkTapped > 400) lightTalk(on);
+        talk.hidden = voice.hidden = !here || !captured;
+        for (Button b : buttons) {
+            if (b.isKind("talk")) talk.hidden = true;
+            else if (b.isKind("voice")) voice.hidden = true;
+            else continue;
+            if (!here) b.hidden = true;
+        }
+        if ((voiceState & GameInput.VOICE_MIC) != 0 && !micAllowed) askMicrophone();
+    }
+
+    private void lightTalk(boolean on) {
+        talk.on = on;
+        for (Button b : buttons) if (b.isKind("talk")) b.on = on;
+    }
+
+    /** The voice chat wants the microphone: Android asks the player the first time (and again after a no, on a tap). */
+    private void askMicrophone() {
+        String mic = android.Manifest.permission.RECORD_AUDIO;
+        if (activity.checkSelfPermission(mic) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            micAllowed = true;
+            input.voiceMic(1);
+        } else if (!micAsked) {
+            micAsked = true;
+            activity.requestPermissions(new String[]{mic}, MIC_REQUEST);
+        }
+    }
+
+    static final int MIC_REQUEST = 41;
+
+    /** The player's answer (GameActivity). */
+    void micAnswered() {
+        askMicrophone();
+        if (!micAllowed) input.voiceMic(2);
     }
 
     /** A controller took over from touch (Gamepad, on the UI thread): hide now, not at the next tick. */
@@ -410,6 +472,20 @@ final class Controls extends View {
             case "slot": if (down) selectSlot(n); break;
             case "edit":
                 if (down) openEditor();
+                break;
+            case "talk":
+                if (!down) break;
+                boolean on = !talk.on;
+                if (on && !micAllowed) {
+                    micAsked = false;
+                    input.voiceMic(0);
+                }
+                input.voiceTalk(on);
+                talkTapped = SystemClock.uptimeMillis();
+                lightTalk(on);
+                break;
+            case "voice":
+                if (down) input.voiceMenu();
                 break;
             case "move": // the Move toggle, on (down) or off
                 if (!down) {
@@ -589,6 +665,8 @@ final class Controls extends View {
         float pad = 6 * dp;
         List<Button> all = new ArrayList<>(menuButtons);
         for (int i = buttons.size() - 1; i >= 0; i--) all.add(buttons.get(i)); // the one drawn on top first
+        all.add(talk);
+        all.add(voice);
         for (Button b : all) {
             if (b.hidden || !(x >= b.frame.left - pad && x <= b.frame.right + pad && y >= b.frame.top - pad && y <= b.frame.bottom + pad)) continue;
             s.role = Role.BUTTON;
@@ -945,6 +1023,10 @@ final class Controls extends View {
 
     private void keyboardAgainAt(float x, float y) {
         if (keyboardShown || !input.textFocused()) return;
+        if ((voiceState & GameInput.VOICE_TYPING) != 0) { // its box's place isn't known
+            showKeyboard();
+            return;
+        }
         double[] a = new double[4];
         if (!input.textArea(a)) return;
         getLocationOnScreen(here);
@@ -1128,8 +1210,11 @@ final class Controls extends View {
         for (Button b : menuButtons) {
             if (!b.hidden) canvas.drawBitmap(ControlArt.button(b.symbol, b.lit || b.on), null, b.frame, pixels);
         }
-        // The strip, unless the game's own box is in sight above the keyboard.
-        if (keyboardShown && !(canSlide() && slid > 0 && boxKnown())) drawTyped(canvas);
+        for (Button b : new Button[]{talk, voice}) {
+            if (!b.hidden) canvas.drawBitmap(ControlArt.button(b.symbol, b.lit || b.on), null, b.frame, pixels);
+        }
+        // The strip, unless the game's own box is in sight above the keyboard (the voice chat's are at the top).
+        if (keyboardShown && (voiceState & GameInput.VOICE_TYPING) == 0 && !(canSlide() && slid > 0 && boxKnown())) drawTyped(canvas);
     }
 
     static String label(TouchLayout.Item it) {

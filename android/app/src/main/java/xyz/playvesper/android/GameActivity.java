@@ -84,6 +84,12 @@ public class GameActivity extends NativeActivity {
     }
 
     @Override
+    public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(request, permissions, results);
+        if (request == Controls.MIC_REQUEST && controls != null) controls.micAnswered();
+    }
+
+    @Override
     protected void onPause() {
         Gamepad.rest(); // nothing stays held while the game is away
         MouseKeys.rest();

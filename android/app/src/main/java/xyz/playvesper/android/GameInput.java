@@ -35,6 +35,20 @@ interface GameInput {
 
     boolean textArea(double[] out);
 
+    // ---------- voice chat (Horizon's; ios/horizon/vesper-voice, phone.rs) ----------
+
+    /** The server has voice chat; the microphone is on; it wants the microphone; its menu has a text box focused. */
+    int VOICE_HERE = 1, VOICE_TALK = 2, VOICE_MIC = 4, VOICE_TYPING = 8;
+
+    default int voiceState() { return 0; }
+
+    /** The microphone: 1 allowed, 2 not allowed, 0 not known. */
+    default void voiceMic(int answer) {}
+
+    default void voiceTalk(boolean on) {}
+
+    default void voiceMenu() {}
+
     /** Horizon, through libvesper_horizon (loaded only when this is used). */
     final class Rust implements GameInput {
         public void key(int key, boolean pressed) { Horizon.key(key, pressed); }
@@ -49,5 +63,9 @@ interface GameInput {
         public boolean captured() { return Horizon.captured(); }
         public boolean textFocused() { return Horizon.textFocused(); }
         public boolean textArea(double[] out) { return Horizon.textArea(out); }
+        public int voiceState() { return Horizon.voiceState(); }
+        public void voiceMic(int answer) { Horizon.voiceMic(answer); }
+        public void voiceTalk(boolean on) { Horizon.voiceTalk(on); }
+        public void voiceMenu() { Horizon.voiceMenu(); }
     }
 }

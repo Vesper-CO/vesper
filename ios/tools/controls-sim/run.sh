@@ -13,8 +13,8 @@ rm -rf "$OUT/build" "$OUT/shots" && mkdir -p "$APP" "$OUT/shots"
 SDK=$(xcrun --sdk iphonesimulator --show-sdk-path)
 xcrun --sdk iphonesimulator clang -target arm64-apple-ios17.0-simulator -isysroot "$SDK" -fobjc-arc -O1 -g \
     -Wall -Wno-incomplete-implementation -Wno-objc-property-implementation -Wno-objc-protocol-property-synthesis \
-    -I "$SRC" "$HERE/main.m" "$SRC/VesperControlsLayout.m" "$SRC/VesperControlsEditor.m" "$SRC/VesperHorizonControls.m" "$SRC/VesperGamepad.m" "$SRC/VesperMouseKeys.m" \
-    -framework UIKit -framework GameController -framework QuartzCore -framework CoreGraphics -framework Foundation -lz \
+    -I "$SRC" "$HERE/main.m" "$SRC/VesperControlsLayout.m" "$SRC/VesperControlsEditor.m" "$SRC/VesperHorizonControls.m" "$SRC/VesperGamepad.m" "$SRC/VesperMouseKeys.m" "$SRC/VesperVoice.m" \
+    -framework UIKit -framework GameController -framework AVFoundation -framework QuartzCore -framework CoreGraphics -framework Foundation -lz \
     -o "$APP/ControlsSim"
 cat > "$APP/Info.plist" << PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -24,6 +24,7 @@ cat > "$APP/Info.plist" << PLIST
   <key>CFBundleExecutable</key><string>ControlsSim</string>
   <key>CFBundleName</key><string>ControlsSim</string>
   <key>CFBundlePackageType</key><string>APPL</string>
+  <key>NSMicrophoneUsageDescription</key><string>Test</string>
   <key>CFBundleVersion</key><string>1</string>
   <key>CFBundleShortVersionString</key><string>1</string>
   <key>MinimumOSVersion</key><string>17.0</string>
@@ -47,7 +48,7 @@ xcrun simctl install "$DEVICE" "$APP"
 
 SIMCTL_CHILD_VCE_STATE=test xcrun simctl launch --console-pty --terminate-running-process "$DEVICE" "$ID" 2>&1 | tee "$OUT/checks.txt" || true
 
-for state in default default-selected default-drag default-palette default-gestures-off custom custom-selected custom-keys play-default play-custom play-menu play-menu-shift play-menu-editor; do
+for state in default default-selected default-drag default-palette default-gestures-off custom custom-selected custom-keys play-default play-custom play-menu play-menu-shift play-menu-editor play-default-voice play-custom-voice; do
     SIMCTL_CHILD_VCE_STATE=$state xcrun simctl launch --terminate-running-process "$DEVICE" "$ID" > /dev/null
     sleep 4
     xcrun simctl io "$DEVICE" screenshot "$OUT/shots/$state.png" > /dev/null 2>&1

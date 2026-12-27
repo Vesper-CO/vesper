@@ -72,6 +72,9 @@ final class TouchLayout {
         kind("perspective", "Perspective (F5)", "view", SMALL, GameInput.K_F5, -1, false, false, false);
         kind("swap", "Swap hands", "swap", KEY, Keys.index("KeyF"), -1, false, false, false);
         kind("playerlist", "Player list", "players", SMALL, GameInput.K_TAB, -1, false, false, false);
+        // Voice chat, while the server has it: the microphone on (tap again: off), and its menu (Controls).
+        kind("talk", "Talk (voice chat)", "mic", KEY, -1, -1, false, false, false);
+        kind("voice", "Voice chat menu", "voice", SMALL, -1, -1, false, false, false);
         kind("hotbar", "Hotbar", "hotbar", 0, -1, -1, false, false, true);
         kind("key", "Custom key", "key", KEY, -1, -1, true, false, false);
         // Selects a hotbar slot ("slot" in the file is 0 to 8; Item.slot is 1 to 9), drawn as that slot.

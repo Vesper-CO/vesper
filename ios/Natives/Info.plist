@@ -122,6 +122,8 @@
 	<array>
 		<string>_vesper-share._tcp</string>
 	</array>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Voice chat: other players hear you on servers that have it, while you have Talk on.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Vesper looks for your computer on this Wi-Fi to receive the Java Edition files it prepared from your own Minecraft.</string>
 	<key>UIApplicationSceneManifest</key>

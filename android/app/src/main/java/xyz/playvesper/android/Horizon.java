@@ -48,6 +48,16 @@ final class Horizon {
 
     static native boolean textArea(double[] out);
 
+    /** Voice chat's state (GameInput.VOICE_*). */
+    static native int voiceState();
+
+    /** The microphone: 1 allowed, 2 not allowed, 0 not known. */
+    static native void voiceMic(int answer);
+
+    static native void voiceTalk(boolean on);
+
+    static native void voiceMenu();
+
     /**
      * A game controller's state (Gamepad): buttons as Horizon's Button bits, sticks with right and up positive
      * (-1 to 1), triggers 0 to 1. Horizon reads it as its hardware pad.
