@@ -1,0 +1,19 @@
+[package]
+name = "vesper-voice-engine"
+version = "1.0.0"
+edition = "2024"
+license = "MIT"
+publish = false
+description = "The voice chat without the game: the protocol, Opus, the phone's microphone and speaker, the menu"
+
+# The versions Horizon's own lock has.
+[dependencies]
+aes-gcm = { version = "0.10.3", default-features = false, features = ["aes", "alloc"] }
+cpal = "0.16.0"
+getrandom = "0.3.4"
+# Opus in Rust: a phone has no libopus to load.
+rusty-opus = "1.2.1"
+
+# Only for running the tests on a PC.
+[target.'cfg(windows)'.dependencies]
+ipconfig = "0.3.5"

@@ -38,6 +38,12 @@ fn start_game() {
     horizon_mod_host::exit_if_compile_child();
     let startup = horizon_client::entry::prepare();
     let (mods, built) = chosen_mods(&enabled_mods());
+    horizon_mod_host::register_builtin(horizon_mod_host::BuiltinMod {
+        built: vesper_voice::BUILT,
+        manifest_toml: vesper_voice::MANIFEST_TOML,
+        entry: vesper_voice::entry,
+        legacy_preferences: |_, _, _| {},
+    });
     horizon_mod_host::main_with(mods, &[], built, startup);
 }
 
@@ -370,7 +376,31 @@ pub unsafe extern "C" fn vesper_horizon_studio(out: *mut f32) -> u8 {
 /// Whether a text box has focus (so the keyboard may be shown again after Return hid it).
 #[unsafe(no_mangle)]
 pub extern "C" fn vesper_horizon_text_focused() -> bool {
-    input::ime_allowed()
+    input::ime_allowed() || vesper_voice::phone::state() & vesper_voice::phone::TYPING != 0
+}
+
+/// Voice chat's state for the app (VesperVoice.m), as the bits in vesper-voice's `phone`.
+#[unsafe(no_mangle)]
+pub extern "C" fn vesper_voice_state() -> u32 {
+    vesper_voice::phone::state()
+}
+
+/// The microphone: 1 allowed and ready, 2 not allowed, 0 not known.
+#[unsafe(no_mangle)]
+pub extern "C" fn vesper_voice_mic(answer: u8) {
+    vesper_voice::phone::set_allowed(answer);
+}
+
+/// The Talk button: the microphone on or off.
+#[unsafe(no_mangle)]
+pub extern "C" fn vesper_voice_talk(on: bool) {
+    vesper_voice::phone::talk(on);
+}
+
+/// The Voice button: the voice chat's menu.
+#[unsafe(no_mangle)]
+pub extern "C" fn vesper_voice_menu() {
+    vesper_voice::phone::menu();
 }
 
 /// The focused text box in the game view's physical pixels, into `out` (x, y, width, height);

@@ -5,6 +5,7 @@
 #import "VesperHorizonMods.h"
 #import "VesperGamepad.h"
 #import "VesperMouseKeys.h"
+#import "VesperVoice.h"
 
 // ios/horizon/vesper-horizon/lib.rs
 extern void vesper_horizon_key(unsigned key, bool pressed);
@@ -114,6 +115,10 @@ static const NSTimeInterval kHold = 0.32, kTap = 0.28, kDropHold = 0.45, kDropRe
 // In a menu, beside them: Shift held while it is on, so a tap on a slot moves the stack straight
 // across (shift-click) and a tap on a crafting result crafts all it can. Off again when the menu closes.
 @property(nonatomic) VHButton *quick;
+// Talk and the voice chat's menu, at the top while the server has voice chat, unless the layout has its own.
+@property(nonatomic) VHButton *talk, *voice;
+@property(nonatomic) uint32_t voiceState; // VesperVoice.h
+@property(nonatomic) CFAbsoluteTime talkTapped;
 @property(nonatomic) UIView *stickBase, *stickKnob;
 @property(nonatomic) CGPoint stickSpot; // the joystick's centre as a fraction of the screen
 @property(nonatomic) CGFloat stickScale; // its size in the layout
@@ -273,6 +278,14 @@ static const CGFloat kPinchStep = 1.25;
     _quick.toggle = YES;
     _quick.menu = YES;
     [self addSubview:_quick];
+    _talk = [[VHButton alloc] initWithName:VesperControlName(@"talk") symbol:VesperControlGlyph(@"talk")];
+    _talk.action = @"talk:0";
+    _voice = [[VHButton alloc] initWithName:VesperControlName(@"voice") symbol:VesperControlGlyph(@"voice")];
+    _voice.action = @"voice:0";
+    for (VHButton *b in @[_talk, _voice]) {
+        b.hidden = YES;
+        [self addSubview:b];
+    }
 
     [self addGestureRecognizer:[[UIHoverGestureRecognizer alloc] initWithTarget:self action:@selector(hovered:)]];
 
@@ -400,6 +413,18 @@ static const CGFloat kPinchStep = 1.25;
     _back.frame = CGRectMake(left, top, t, t);
     _edit.frame = CGRectMake(left + t + 6 * u, top, t, t);
     _quick.frame = CGRectMake(left + 2 * (t + 6 * u), top, t, t);
+    // Talk and Voice right of the default layout's top row, past any button that's there.
+    CGFloat step = t + 4 * u, x = w / 2 + 1.5 * t + 12 * u, end = w - MAX(safe.right, 16) - 10;
+    for (VHButton *b in @[_talk, _voice]) {
+        CGRect place = CGRectMake(x, top, t, t);
+        for (BOOL taken = YES; taken && CGRectGetMaxX(place) + step <= end;) {
+            taken = NO;
+            for (VHButton *o in _buttons) taken = taken || CGRectIntersectsRect(o.frame, place);
+            if (taken) place.origin.x += step;
+        }
+        b.frame = place;
+        x = place.origin.x + step;
+    }
     [self sendSlotButtons];
 }
 
@@ -468,12 +493,14 @@ static const CGFloat kPinchStep = 1.25;
     _studioTop = bars[0];
     _studioBottom = bars[1];
     VesperMouseKeysUpdate(captured, _editing || self.window == nil, self.superview);
+    _voiceState = VesperVoiceUpdate(self.superview);
     BOOL pad = VesperGamepadInUse() || VesperMouseInUse();
     BOOL changed = captured != _captured || fly != _fly || pad != _padInUse;
     _captured = captured;
     _fly = fly;
     _padInUse = pad;
     for (VHButton *b in _buttons) b.hidden = pad || !(captured || (fly && [self flies:b]));
+    [self refreshVoice];
     _back.hidden = _edit.hidden = _quick.hidden = pad || captured;
     _stickBase.hidden = _stickKnob.hidden = pad || !(captured || fly) || ![self hasStick];
     if (changed) {
@@ -491,6 +518,36 @@ static const CGFloat kPinchStep = 1.25;
     if (now - _stampChecked > 2) {
         _stampChecked = now;
         if (VesperControlsLayoutStamp() != _stamp && !_editing) [self loadLayout];
+    }
+}
+
+// Talk and Voice show while the server has voice chat; Talk is lit while the microphone is on.
+- (void)refreshVoice {
+    BOOL here = (_voiceState & VesperVoiceHere) != 0, on = (_voiceState & VesperVoiceTalk) != 0;
+    BOOL ownTalk = NO, ownVoice = NO;
+    // Just tapped: the voice chat may not have heard yet, so the light stays where the tap put it.
+    BOOL wait = CFAbsoluteTimeGetCurrent() - _talkTapped < 0.4;
+    for (VHButton *b in [_buttons arrayByAddingObject:_talk]) {
+        BOOL talk = [b.action isEqualToString:@"talk:0"], voice = [b.action isEqualToString:@"voice:0"];
+        if (!talk && !voice) continue;
+        if (b != _talk) {
+            ownTalk = ownTalk || talk;
+            ownVoice = ownVoice || voice;
+            if (!here) b.hidden = YES;
+        }
+        if (talk && b.on != on && !wait) { b.on = on; [b paint]; }
+    }
+    BOOL show = here && _captured && !_padInUse;
+    _talk.hidden = !show || ownTalk;
+    _voice.hidden = !show || ownVoice;
+}
+
+- (void)tapTalk {
+    BOOL on = !_talk.on;
+    vesper_voice_talk(on);
+    _talkTapped = CFAbsoluteTimeGetCurrent();
+    for (VHButton *b in [_buttons arrayByAddingObject:_talk]) {
+        if ([b.action isEqualToString:@"talk:0"]) { b.on = on; [b paint]; }
     }
 }
 
@@ -521,7 +578,7 @@ static const CGFloat kPinchStep = 1.25;
     [self setStickKeys:[NSSet set]];
     // Toggled keys (sneak, sprint) go up too: a new layout or a menu starts with nothing held.
     for (VHButton *b in _buttons) {
-        if (b.on) { b.on = NO; [self perform:b.action down:NO]; [b paint]; }
+        if (b.on && ![b.action isEqualToString:@"talk:0"]) { b.on = NO; [self perform:b.action down:NO]; [b paint]; }
     }
 }
 
@@ -557,6 +614,8 @@ static const CGFloat kPinchStep = 1.25;
     int n = [parts.lastObject intValue];
     if ([kind isEqualToString:@"key"]) vesper_horizon_key((unsigned)n, down);
     else if ([kind isEqualToString:@"mouse"]) vesper_horizon_mouse_button((unsigned)n, down);
+    else if ([kind isEqualToString:@"talk"]) { if (down) [self tapTalk]; }
+    else if ([kind isEqualToString:@"voice"]) { if (down) vesper_voice_menu(); }
     else if ([kind isEqualToString:@"scroll"] && down) vesper_horizon_scroll((float)n);
     else if ([kind isEqualToString:@"slot"] && down) {
         [self selectSlot:n];
@@ -628,6 +687,7 @@ static const CGFloat kPinchStep = 1.25;
 - (void)keyboardAgainAt:(CGPoint)p {
     UIView *game = self.superview;
     if (!game || game.isFirstResponder || !vesper_horizon_text_focused()) return;
+    if (_voiceState & VesperVoiceTyping) { [game becomeFirstResponder]; return; } // its box's place isn't known
     double a[4];
     if (!vesper_horizon_text_area(a)) return;
     CGFloat scale = game.contentScaleFactor ?: UIScreen.mainScreen.scale;
@@ -735,6 +795,7 @@ static const CGFloat kPinchStep = 1.25;
         [order insertObject:_back atIndex:0];
         [order insertObject:_edit atIndex:0];
         [order insertObject:_quick atIndex:0];
+        [order addObjectsFromArray:@[_talk, _voice]];
         for (VHButton *b in order) {
             if (b.hidden || !CGRectContainsPoint(CGRectInset(b.frame, -6, -6), p)) continue;
             s.role = VHRoleButton;

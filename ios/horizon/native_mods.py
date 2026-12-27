@@ -419,7 +419,12 @@ def main():
 
     for mid, m in mods.items():
         m["zip"].extractall(out / mid)
-    listing = {"horizon": commit, "game": game, "mods": sorted((m["meta"] for m in mods.values()), key=lambda x: x["name"].lower())}
+    # Voice chat is in the game itself (vesper-voice): listed so the app can turn it on.
+    with open(HERE / "vesper-voice" / "horizon-mod.toml", "rb") as f:
+        voice = tomllib.load(f)
+    voice = {"id": voice["id"], "name": voice["name"], "version": voice["version"], "summary": voice["description"],
+             "license": voice["license"], "icon": "", "side": voice["side"], "source": "vesper"}
+    listing = {"horizon": commit, "game": game, "mods": sorted([voice, *(m["meta"] for m in mods.values())], key=lambda x: x["name"].lower())}
     (out / "index.json").write_text(json.dumps(listing, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
     report = [f"## Native mods built in: {len(mods)}", ""]
     if mods:

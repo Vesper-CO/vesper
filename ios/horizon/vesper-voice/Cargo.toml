@@ -1,0 +1,14 @@
+[package]
+name = "vesper-voice"
+version = "1.0.0"
+edition = "2024"
+license = "MIT"
+publish = false
+description = "Voice chat on servers with Simple Voice Chat, built into Vesper's phone games (from Nirokx's Horizon Voice Chat)"
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+horizon-mod-api = { path = "../horizon-mod-api" }
+vesper-voice-engine = { path = "engine" }

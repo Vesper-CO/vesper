@@ -1,0 +1,11 @@
+id = "voicechat"
+name = "Voice chat"
+version = "1.0.0"
+description = "Talk with other players on servers that have Simple Voice Chat. Tap Talk to speak, and Voice for the menu: volume, microphone and groups. Best with headphones. From Horizon Voice Chat by Nirokx."
+authors = ["Nirokx", "Vesper"]
+license = "MIT"
+api = "0.2"
+side = "client"
+builtin = true
+default_enabled = false
+capabilities = ["registries"]

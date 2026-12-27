@@ -757,6 +757,11 @@ function rustHTML() {
       <select data-hz-gfx${horizon.running ? ' disabled' : ''}>
         ${[['auto', 'Vulkan (OpenGL ES if needed)'], ['vulkan', 'Vulkan only'], ['opengl', 'OpenGL ES']].map(([v, t]) => `<option value="${v}"${(horizon.graphics || 'auto') === v ? ' selected' : ''}>${t}</option>`).join('')}
       </select></label>
+    <label class="hz-gfx"><span>Voice chat</span>
+      <select data-hz-voice${horizon.running ? ' disabled' : ''}>
+        <option value="">Off</option><option value="on"${horizon.voice ? ' selected' : ''}>On</option>
+      </select></label>
+    <p class="muted small">Voice chat works on servers with Simple Voice Chat: tap Talk in the game to speak.</p>
   </div>`;
 }
 function renderHorizon() {
@@ -789,6 +794,15 @@ document.addEventListener('change', async (e) => {
       const r = await invoke('graphics_api', { api: g.value });
       if (horizon) horizon.graphics = r.api;
       toast(r.api === 'opengl' ? 'The game draws with OpenGL ES from the next start.' : r.api === 'vulkan' ? 'The game draws with Vulkan from the next start.' : 'The game tries Vulkan, then OpenGL ES.', false, 'ok');
+    } catch (err) { fail(err); }
+    return;
+  }
+  const v = e.target.closest?.('[data-hz-voice]');
+  if (v) {
+    try {
+      const r = await invoke('voice_chat', { on: v.value === 'on' });
+      if (horizon) horizon.voice = r.on;
+      toast(r.on ? 'Voice chat is on for this profile.' : 'Voice chat is off for this profile.', false, 'ok');
     } catch (err) { fail(err); }
     return;
   }

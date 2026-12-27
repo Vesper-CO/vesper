@@ -587,16 +587,17 @@ def workspace(s):
                 'winit = { path = "third_party/winit" }\n')
         s = rep(s, '[workspace]\nexclude = [', '[workspace]\nexclude = ["third_party/winit", ')
     if 'crates/vesper-horizon-android' not in s:
-        s = rep(s, 'members = [\n', 'members = [\n    "crates/vesper-horizon-android",\n    "crates/vesper-android-glue",\n')
+        s = rep(s, 'members = [\n', 'members = [\n    "crates/vesper-horizon-android",\n    "crates/vesper-android-glue",\n    "crates/vesper-voice",\n    "crates/vesper-voice/engine",\n')
     return s
 
 
 edit('Cargo.toml', workspace)
 
 # ---------- 4. Vesper's crates ----------
-for name in ('vesper-horizon-android', 'vesper-android-glue'):
+for name in ('vesper-horizon-android', 'vesper-android-glue', 'vesper-voice'):
     dst = 'crates/' + name
     if os.path.exists(dst):
         shutil.rmtree(dst)
-    shutil.copytree(os.path.join(HERE, name), dst)
+    # Voice chat is the iPhone's too, kept there.
+    shutil.copytree(os.path.join(HERE, '..', '..', 'ios', 'horizon', name) if name == 'vesper-voice' else os.path.join(HERE, name), dst)
     print('copied:', dst)

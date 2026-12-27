@@ -58,6 +58,7 @@ The [Platforms](.github/workflows/platforms.yml) workflow builds Vesper for ever
 
 - Minecraft, its assets and libraries belong to Mojang/Microsoft. Vesper never bundles or redistributes them: everything is downloaded from Mojang's servers onto your device, and you must own Minecraft: Java Edition. There is no offline or cracked mode.
 - Vesper follows Mojang's [Commercial Usage Guidelines](https://www.minecraft.net/en-us/usage-guidelines) and isn't affiliated with or endorsed by Mojang or Microsoft.
+- Voice chat in the iPhone and Android apps is based on [Horizon Voice Chat](https://github.com/Nirokx/horizon-voice-chat) by Nirokx (MIT license), an unofficial client for [Simple Voice Chat](https://modrinth.com/plugin/simple-voice-chat).
 - Modrinth and CurseForge content keeps its authors' licenses. Files whose authors don't allow downloads from other apps are not downloaded.
 - Forge and NeoForge installers are downloaded from their official Maven servers and run locally.
 
