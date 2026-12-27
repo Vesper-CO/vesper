@@ -418,3 +418,5 @@ pub extern "C" fn vesper_horizon_captured() -> bool {
 
 // "Build on this iPhone": vesper_prepare, horizon-prepare in the app (vesper-prepare/entry.rs, copied by prepare.py).
 include!("prepare_entry.rs");
+// Java's files out of java.zip (vesper-prepare/unpack.rs).
+include!("unpack.rs");

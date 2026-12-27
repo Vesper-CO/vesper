@@ -14,6 +14,7 @@ import android.os.SystemClock;
 import android.text.InputType;
 import android.util.SparseArray;
 import android.view.DisplayCutout;
+import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
@@ -121,8 +122,14 @@ final class Controls extends View {
     private final float[] stickCenter = new float[2], knobCenter = new float[2];
     private float stickRadius;
     private boolean captured, attached, textWanted, keyboardShown;
-    // A game controller was used last (Gamepad): the controls step aside until a touch.
+    // A game controller (Gamepad) or a mouse was used last: the controls step aside until a touch.
     private boolean padInUse;
+    // A real mouse was used last. Playing, this window has the focus and holds the pointer, so the mouse only moves
+    // the view; in a menu it points. Its buttons the game has been told are down, as Android's bits.
+    private boolean mouseInUse;
+    private int mouseButtons;
+    private float padX, padY;
+    private int padFingers;
     private int guiScale;
     private long guiScaleRead;
 
@@ -342,7 +349,7 @@ final class Controls extends View {
 
     private void refreshMode() {
         boolean now = input.captured();
-        boolean pad = Gamepad.inUse();
+        boolean pad = Gamepad.inUse() || mouseInUse;
         boolean changed = now != captured || pad != padInUse;
         captured = now;
         padInUse = pad;
@@ -361,6 +368,7 @@ final class Controls extends View {
         }
         if (changed) {
             releaseAll();
+            pressMouse(0);
             Button shift = named("Shift");
             if (shift.on) { shift.on = false; perform(shift.action, false); }
             // A toggled Attack or Use goes up: a menu (or play again) starts with no mouse button held.
@@ -371,10 +379,11 @@ final class Controls extends View {
         }
         layout(); // the inventory follows the game's GUI scale, Edit the keyboard button
         // With a controller in use the game's own pad keyboard types; a touch (in the box) brings the phone's back.
-        boolean wants = input.textFocused() && !pad;
+        boolean wants = input.textFocused() && !Gamepad.inUse();
         if (wants && !textWanted) showKeyboard();
         else if (!wants && textWanted) hideKeyboard();
         textWanted = wants;
+        holdMouse();
         invalidate();
     }
 
@@ -655,9 +664,9 @@ final class Controls extends View {
             case STICK: moveStick(x, y); break;
             case LOOK: input.look((x - px) / dp * LOOK_SCALE, (y - py) / dp * LOOK_SCALE); break;
             // Attack and Use turn the camera while held, as on phone Minecraft: aim with the shield up, or while
-            // breaking, with the same thumb.
+            // breaking, with the same thumb (the editor turns that off per button).
             case BUTTON:
-                if (s.button.action.startsWith("mouse:")) input.look((x - px) / dp * LOOK_SCALE, (y - py) / dp * LOOK_SCALE);
+                if (s.button.action.startsWith("mouse:") && (s.button.item == null || s.button.item.look)) input.look((x - px) / dp * LOOK_SCALE, (y - py) / dp * LOOK_SCALE);
                 break;
             case POINT: pointAt(x, y); break;
             case HOTBAR: {
@@ -728,10 +737,12 @@ final class Controls extends View {
 
     @Override
     public boolean onTouchEvent(MotionEvent e) {
+        if (mouse(e)) return true;
         int action = e.getActionMasked();
         if (action == MotionEvent.ACTION_DOWN) {
-            // Back from a controller: the controls show again before this touch is placed.
+            // Back from a controller or a mouse: the controls show again before this touch is placed.
             Gamepad.touched();
+            mouseInUse = false;
             if (padInUse) refreshMode();
         }
         switch (action) {
@@ -759,6 +770,123 @@ final class Controls extends View {
         }
         invalidate();
         return true;
+    }
+
+    // ---------- a real mouse ----------
+
+    /** A mouse's event, or a touchpad's (which point as one): true when it was taken. */
+    private boolean mouse(MotionEvent e) {
+        if (!e.isFromSource(InputDevice.SOURCE_MOUSE) || e.getToolType(0) == MotionEvent.TOOL_TYPE_STYLUS) return false;
+        int action = e.getActionMasked();
+        if (touches.size() > 0 && !mouseInUse) return true; // nudged while a finger plays
+        if (action == MotionEvent.ACTION_HOVER_EXIT) return true;
+        if (!mouseInUse) {
+            mouseInUse = true;
+            refreshMode();
+        }
+        if (!captured) pointAt(e.getX(), e.getY());
+        if (action == MotionEvent.ACTION_SCROLL) {
+            input.scroll(e.getAxisValue(MotionEvent.AXIS_VSCROLL));
+            return true;
+        }
+        int buttons = e.getButtonState();
+        if (action == MotionEvent.ACTION_DOWN && buttons == 0) buttons = MotionEvent.BUTTON_PRIMARY; // a touchpad's tap
+        if (action == MotionEvent.ACTION_MOVE && buttons == 0) buttons = mouseButtons;
+        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) buttons = 0;
+        pressMouse(buttons);
+        if (action == MotionEvent.ACTION_UP && !captured) keyboardAgainAt(e.getX(), e.getY());
+        return true;
+    }
+
+    /** Tells the game which of the mouse's buttons went down or up. */
+    private void pressMouse(int buttons) {
+        int[] bits = {MotionEvent.BUTTON_PRIMARY, MotionEvent.BUTTON_SECONDARY, MotionEvent.BUTTON_TERTIARY};
+        int was = mouseButtons;
+        mouseButtons = buttons;
+        for (int i = 0; i < bits.length; i++) {
+            if (((was ^ buttons) & bits[i]) != 0) input.mouseButton(i, (buttons & bits[i]) != 0);
+        }
+    }
+
+    /** The mouse while the pointer is held (playing): how far it moved, not where it is. */
+    @Override
+    public boolean onCapturedPointerEvent(MotionEvent e) {
+        int action = e.getActionMasked();
+        if (action == MotionEvent.ACTION_SCROLL) {
+            input.scroll(e.getAxisValue(MotionEvent.AXIS_VSCROLL));
+            return true;
+        }
+        if (e.isFromSource(InputDevice.SOURCE_TOUCHPAD)) {
+            // A touchpad gives its fingers' places: one looks around, two scroll.
+            int fingers = e.getPointerCount();
+            float x = e.getX(), y = e.getY();
+            if (action == MotionEvent.ACTION_MOVE && fingers == padFingers) {
+                if (fingers == 1) {
+                    input.look(x - padX, y - padY);
+                } else if (Math.abs(y - padY) >= 60) {
+                    input.scroll(y > padY ? 1 : -1);
+                } else {
+                    return true; // not far enough yet: measured from the same place
+                }
+            }
+            padX = x;
+            padY = y;
+            padFingers = action == MotionEvent.ACTION_POINTER_UP || action == MotionEvent.ACTION_UP ? 0 : fingers;
+        } else if (action == MotionEvent.ACTION_MOVE || action == MotionEvent.ACTION_HOVER_MOVE) {
+            float dx = e.getX(), dy = e.getY();
+            for (int i = 0; i < e.getHistorySize(); i++) {
+                dx += e.getHistoricalX(i);
+                dy += e.getHistoricalY(i);
+            }
+            if (dx != 0 || dy != 0) input.look(dx, dy);
+        }
+        pressMouse(action == MotionEvent.ACTION_CANCEL ? 0 : e.getButtonState());
+        return true;
+    }
+
+    /** Takes the focus while a mouse is used (Android lets only the focused window hold the pointer), and the pointer. */
+    private void holdMouse() {
+        boolean focusable = (lp.flags & WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE) == 0;
+        if (mouseInUse && !focusable) {
+            ui.removeCallbacks(overlayFocusOff);
+            input.overlayFocus(true);
+            setWindowFocusable(true);
+            requestFocus();
+        } else if (!mouseInUse && focusable && !textWanted) {
+            setWindowFocusable(false);
+            ui.postDelayed(overlayFocusOff, 500);
+        }
+        boolean hold = mouseInUse && captured;
+        if (hold && !hasPointerCapture() && hasWindowFocus()) requestPointerCapture();
+        else if (!hold && hasPointerCapture()) releasePointerCapture();
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (!hasFocus) {
+            MouseKeys.rest();
+            pressMouse(0);
+            return;
+        }
+        hideBars();
+        if (attached) holdMouse();
+    }
+
+    /** The system bars follow the focused window, which this is while a mouse is used. */
+    @SuppressWarnings("deprecation")
+    private void hideBars() {
+        if (Build.VERSION.SDK_INT >= 30) {
+            android.view.WindowInsetsController c = getWindowInsetsController();
+            if (c != null) {
+                c.setSystemBarsBehavior(android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                c.hide(WindowInsets.Type.statusBars() | WindowInsets.Type.navigationBars());
+            }
+        } else {
+            setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_FULLSCREEN
+                    | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                    | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+        }
     }
 
     // ---------- the keyboard ----------
@@ -809,6 +937,7 @@ final class Controls extends View {
 
     private void hideKeyboard() {
         putKeyboardAway();
+        if (mouseInUse) return; // the mouse keeps the focus here
         setWindowFocusable(false);
         // Once the game window has its focus back.
         ui.postDelayed(overlayFocusOff, 500);
@@ -929,12 +1058,18 @@ final class Controls extends View {
     // While the keyboard is up this window has the focus, and a controller's events come here: to Gamepad too.
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
-        return Gamepad.key(event) || super.dispatchKeyEvent(event);
+        return Gamepad.key(event) || MouseKeys.key(event) || super.dispatchKeyEvent(event);
+    }
+
+    /** A real keyboard's key while a text box has the focus and the game's window still has the keys. */
+    boolean typeKey(KeyEvent event) {
+        return event.getAction() == KeyEvent.ACTION_DOWN && event.getKeyCode() != KeyEvent.KEYCODE_BACK
+                && input.textFocused() && onKeyDown(event.getKeyCode(), event);
     }
 
     @Override
     public boolean dispatchGenericMotionEvent(MotionEvent event) {
-        return Gamepad.motion(event) || super.dispatchGenericMotionEvent(event);
+        return Gamepad.motion(event) || mouse(event) || super.dispatchGenericMotionEvent(event);
     }
 
     @Override

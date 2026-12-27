@@ -9,6 +9,7 @@ on:
       - 'ios/Natives/vesper/VesperControls*'
       - 'ios/Natives/vesper/VesperHorizonControls*'
       - 'ios/Natives/vesper/VesperGamepad*'
+      - 'ios/Natives/vesper/VesperMouseKeys*'
       - 'ios/tools/controls-sim/**'
       - '.github/workflows/ios-controls-sim.yml'
 

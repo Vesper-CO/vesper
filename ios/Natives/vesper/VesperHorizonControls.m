@@ -4,6 +4,7 @@
 #import "VesperHorizonProfiles.h"
 #import "VesperHorizonMods.h"
 #import "VesperGamepad.h"
+#import "VesperMouseKeys.h"
 
 // ios/horizon/vesper-horizon/lib.rs
 extern void vesper_horizon_key(unsigned key, bool pressed);
@@ -44,6 +45,7 @@ static const NSTimeInterval kHold = 0.32, kTap = 0.28, kDropHold = 0.45, kDropRe
 @property(nonatomic) NSString *action; // "key:<n>", "mouse:<n>", "edit"
 @property(nonatomic) BOOL menu;   // shown while a menu is open, and only then
 @property(nonatomic) BOOL toggle; // stays down until tapped again
+@property(nonatomic) BOOL still;  // Attack or Use that leaves the camera alone while a finger slides on it
 @property(nonatomic) BOOL on, lit;
 @property(nonatomic) CGPoint spot; // its centre as a fraction of the screen (from the layout)
 @property(nonatomic) CGFloat side; // its side at size 1, before the size setting
@@ -126,7 +128,8 @@ static const NSTimeInterval kHold = 0.32, kTap = 0.28, kDropHold = 0.45, kDropRe
 // Studio's free camera flying with the pointer free: the stick and the fly buttons show, a drag on the
 // world turns the view, and taps on Studio's top bar and timeline (fractions of the screen) still click.
 @property(nonatomic) BOOL fly, studioMenu;
-// A game controller was used last (VesperGamepad): the touch controls step aside until a touch.
+// A game controller (VesperGamepad) or a mouse (VesperMouseKeys) was used last: the touch controls step
+// aside until a touch.
 @property(nonatomic) BOOL padInUse;
 @property(nonatomic) CGFloat studioTop, studioBottom;
 // The on-screen keyboard's frame (screen coordinates), empty while it's away.
@@ -172,6 +175,7 @@ static const CGFloat kPinchStep = 1.25;
         if (!gameView) return;
         [timer invalidate];
         VesperGamepadStart(); // controllers, for Horizon's own controller support
+        VesperMouseKeysStart(); // a real mouse and keyboard
         [self askForFullFrameRate];
         // The game's window covers the whole scene and turns it to landscape (its view
         // controller allows landscape only; iOS 16 and later rotate on request).
@@ -270,6 +274,8 @@ static const CGFloat kPinchStep = 1.25;
     _quick.menu = YES;
     [self addSubview:_quick];
 
+    [self addGestureRecognizer:[[UIHoverGestureRecognizer alloc] initWithTarget:self action:@selector(hovered:)]];
+
     [self loadLayout];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(layoutChanged) name:VesperControlsLayoutChanged object:nil];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(keyboardMoved:) name:UIKeyboardWillChangeFrameNotification object:nil];
@@ -327,6 +333,7 @@ static const CGFloat kPinchStep = 1.25;
         }
         b.action = action;
         b.toggle = c.toggle;
+        b.still = !c.look;
         b.spot = CGPointMake(c.x, c.y);
         b.side = VesperControlBase(c.kind);
         b.scale = c.size;
@@ -460,7 +467,8 @@ static const CGFloat kPinchStep = 1.25;
     _studioMenu = (studio & 2) != 0;
     _studioTop = bars[0];
     _studioBottom = bars[1];
-    BOOL pad = VesperGamepadInUse();
+    VesperMouseKeysUpdate(captured, _editing || self.window == nil, self.superview);
+    BOOL pad = VesperGamepadInUse() || VesperMouseInUse();
     BOOL changed = captured != _captured || fly != _fly || pad != _padInUse;
     _captured = captured;
     _fly = fly;
@@ -703,10 +711,19 @@ static const CGFloat kPinchStep = 1.25;
 }
 
 - (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
-    // Back from a controller: the touch controls show again before this touch is placed.
+    BOOL finger = NO;
+    for (UITouch *t in touches) if (![self isMouse:t]) finger = YES;
+    if (!finger) {
+        // The mouse's own click: its buttons come from VesperMouseKeys, here only where it points.
+        if (!_captured) [self pointAt:[touches.anyObject locationInView:self]];
+        return;
+    }
+    // Back from a controller or the mouse: the touch controls show again before this touch is placed.
     VesperGamepadTouched();
+    VesperMouseTouched();
     if (_padInUse) [self refreshMode];
     for (UITouch *t in touches) {
+        if ([self isMouse:t]) continue;
         CGPoint p = [t locationInView:self];
         VHTouch *s = [VHTouch new];
         s.start = s.last = p;
@@ -796,6 +813,20 @@ static const CGFloat kPinchStep = 1.25;
     }
 }
 
+// A mouse's click arriving as a touch: from its pointer on an iPad, or AssistiveTouch's on an iPhone (playing only:
+// in a menu that touch is the click).
+- (BOOL)isMouse:(UITouch *)t {
+    if (!VesperMouseConnected()) return NO;
+    if (t.type == UITouchTypeIndirectPointer) return YES;
+    return _captured && UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPhone && VesperMouseJustClicked();
+}
+
+// The mouse's pointer in a menu (iPad): the game's pointer goes where it is.
+- (void)hovered:(UIHoverGestureRecognizer *)hover {
+    if (_captured || _editing) return;
+    if (hover.state == UIGestureRecognizerStateBegan || hover.state == UIGestureRecognizerStateChanged) [self pointAt:[hover locationInView:self]];
+}
+
 - (NSInteger)countRole:(VHRole)role {
     NSInteger n = 0;
     for (UITouch *t in _touches) if ([_touches objectForKey:t].role == role) n++;
@@ -805,7 +836,11 @@ static const CGFloat kPinchStep = 1.25;
 - (void)touchesMoved:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
     for (UITouch *t in touches) {
         VHTouch *s = [_touches objectForKey:t];
-        if (!s) continue;
+        if (!s) {
+            if (!_captured && t.type == UITouchTypeIndirectPointer) [self pointAt:[t locationInView:self]]; // dragging with the mouse
+            continue;
+        }
+        VesperMouseTouched();
         CGPoint p = [t locationInView:self];
         CGPoint prev = s.last;
         s.last = p;
@@ -814,8 +849,9 @@ static const CGFloat kPinchStep = 1.25;
             case VHRoleLook: vesper_horizon_look((p.x - prev.x) * kLookScale, (p.y - prev.y) * kLookScale); break;
             case VHRoleButton:
                 // The finger on Attack or Use turns the view as it slides, so a shield held up or a
-                // block being broken can be aimed with the same thumb (as on phone Minecraft).
-                if ([s.button.action hasPrefix:@"mouse:"])
+                // block being broken can be aimed with the same thumb (as on phone Minecraft), unless
+                // the layout editor turned that off for the button.
+                if (!s.button.still && [s.button.action hasPrefix:@"mouse:"])
                     vesper_horizon_look((p.x - prev.x) * kLookScale, (p.y - prev.y) * kLookScale);
                 break;
             case VHRolePinch: [self pinchMoved]; break;
@@ -905,7 +941,10 @@ static const CGFloat kPinchStep = 1.25;
 }
 
 - (void)touchesEnded:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
-    for (UITouch *t in touches) [self end:t cancelled:NO];
+    for (UITouch *t in touches) {
+        if (!_captured && t.type == UITouchTypeIndirectPointer && ![_touches objectForKey:t]) [self keyboardAgainAt:[t locationInView:self]];
+        [self end:t cancelled:NO];
+    }
 }
 
 - (void)touchesCancelled:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {

@@ -4,7 +4,6 @@
 #import "VesperJavaBuild.h"
 #import "VesperAccount.h"
 #import "VesperJava.h"
-#import "UnzipKit.h"
 #import "VesperHorizon.h"
 
 // Horizon's preparer, linked from libvesper_horizon.a (ios/horizon/vesper-horizon/lib.rs)
@@ -12,6 +11,7 @@ extern char *vesper_prepare(const char *root, const char *serverJar, const char 
                             void (*report)(double fraction, const char *line));
 extern char *vesper_prepare_check(const char *root, const char *output);
 extern void vesper_prepare_free(char *text);
+extern char *vesper_unpack(const char *zip, const char *out, bool (*report)(uint32_t done, uint32_t total));
 
 static NSString *const kManifest = @"https://piston-meta.mojang.com/mc/game/version_manifest_v2.json";
 
@@ -99,7 +99,7 @@ static void Report(NSString *newStage, double f, NSString *text) {
         if (@available(iOS 26.0, *)) {
             BGContinuedProcessingTask *task = continued;
             if (task) {
-                double whole = [stage isEqualToString:@"download"] ? fraction * 0.1 : 0.1 + fraction * 0.9;
+                double whole = [stage isEqualToString:@"java"] ? 0 : [stage isEqualToString:@"download"] ? fraction * 0.1 : 0.1 + fraction * 0.9;
                 task.progress.completedUnitCount = (int64_t)(whole * 1000);
             }
         }
@@ -394,6 +394,20 @@ static void PrepareReport(double f, const char *line) {
     Report(nil, f >= 0 ? f : -1, text);
 }
 
+// How far unpacking is, and whether to give up on it.
+static _Atomic unsigned unpackSteps;
+static _Atomic BOOL unpackStop;
+static bool UnpackReport(uint32_t done, uint32_t total) {
+    unpackSteps++;
+    if (done % 200 == 0 || done == total) Report(nil, total ? (double)done / total : 0, @"Getting Java ready…");
+    return !unpackStop;
+}
+
+static NSString *FreeSpace(void) {
+    NSNumber *free = [NSFileManager.defaultManager attributesOfFileSystemForPath:VesperJavaWorkDirectory() error:nil][NSFileSystemFreeSize];
+    return [NSByteCountFormatter stringFromByteCount:free.longLongValue countStyle:NSByteCountFormatterCountStyleFile];
+}
+
 // Java's files out of java.zip into Library/Java/files, once for each build of Vesper (java.zip.id): loose class files
 // in the bundle would break sideloading, which takes their CAFEBABE for a Mach-O to sign.
 static BOOL UnpackJava(NSString **error) {
@@ -407,15 +421,49 @@ static BOOL UnpackJava(NSString **error) {
     NSString *mine = [NSString stringWithContentsOfFile:[files stringByAppendingPathComponent:@".id"]
                                                encoding:NSUTF8StringEncoding error:nil];
     if (shipped.length && [mine isEqualToString:shipped]) return YES;
-    Report(nil, -1, @"Getting Java ready…");
+    Report(@"java", 0, @"Getting Java ready…");
+    Log(@"Unpacking Java");
     NSDate *began = NSDate.date;
-    NSString *temp = [files stringByAppendingString:@".new"];
-    [fm removeItemAtPath:temp error:nil];
+    // A new folder each time: one that got stuck may still be writing to its own.
+    NSString *folder = files.stringByDeletingLastPathComponent, *start = [files.lastPathComponent stringByAppendingString:@".new"];
+    NSString *temp = [files stringByAppendingFormat:@".new-%@", NSUUID.UUID.UUIDString];
+    unpackStop = NO;
+    unpackSteps = 0;
+    __block NSString *problem;
+    dispatch_semaphore_t done = dispatch_semaphore_create(0);
+    NSThread *thread = [[NSThread alloc] initWithBlock:^{
+        @autoreleasepool {
+            for (NSString *name in [fm contentsOfDirectoryAtPath:folder error:nil]) {
+                if ([name hasPrefix:start]) [fm removeItemAtPath:[folder stringByAppendingPathComponent:name] error:nil];
+            }
+            unpackSteps++;
+            char *failed = vesper_unpack(zip.fileSystemRepresentation, temp.fileSystemRepresentation, UnpackReport);
+            if (failed) { problem = @(failed) ?: @"unknown"; vesper_prepare_free(failed); }
+            dispatch_semaphore_signal(done);
+        }
+    }];
+    thread.name = @"Vesper unpack Java";
+    thread.qualityOfService = NSQualityOfServiceUserInitiated;
+    thread.stackSize = 4 << 20;
+    [thread start];
+    // It takes seconds. A minute without one more file is stuck: say so, with where, rather than wait forever. Counted
+    // in waits, not by the clock, which goes on while iOS has the app paused.
+    unsigned last = 0;
+    int still = 0;
+    while (dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC))) {
+        unsigned now = unpackSteps;
+        still = now == last ? still + 1 : 0;
+        last = now;
+        if (still < 12) continue;
+        unpackStop = YES;
+        Log([NSString stringWithFormat:@"Unpacking Java got stuck after %u files; %@ free", now, FreeSpace()]);
+        *error = [NSString stringWithFormat:@"Unpacking Java got stuck after %u files (%@ free on this device). Close Vesper fully, open it and try again.", now, FreeSpace()];
+        return NO;
+    }
     NSError *e;
-    UZKArchive *archive = [[UZKArchive alloc] initWithPath:zip error:&e];
-    if (!archive || ![archive extractFilesTo:temp overwrite:YES error:&e]) {
+    if (problem) {
         [fm removeItemAtPath:temp error:nil];
-        *error = [@"Couldn't unpack Java: " stringByAppendingString:e.localizedDescription ?: @"the zip is damaged"];
+        *error = [NSString stringWithFormat:@"Couldn't unpack Java (%@ free on this device): %@", FreeSpace(), problem];
         return NO;
     }
     [shipped writeToFile:[temp stringByAppendingPathComponent:@".id"] atomically:YES encoding:NSUTF8StringEncoding error:nil];
@@ -579,16 +627,18 @@ void VesperJavaBuildStart(void (^progress)(NSDictionary *), void (^done)(NSStrin
             NSFileManager *fm = NSFileManager.defaultManager;
             NSDate *began = NSDate.date;
             NSString *error;
+            // First, so a build that stops anywhere after this says on what it ran.
+            Log([NSString stringWithFormat:@"Vesper %@ on this %@ (%@, %llu MB, %@ free)",
+                 [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"],
+                 UIDevice.currentDevice.model, UIDevice.currentDevice.systemVersion,
+                 NSProcessInfo.processInfo.physicalMemory >> 20, FreeSpace()]);
             NSString *root = PrepareRoot(&error);
             if (!root) { Finish(error, done); return; }
             NSDictionary *lock = [NSJSONSerialization JSONObjectWithData:
                 [NSData dataWithContentsOfFile:[root stringByAppendingPathComponent:@"research-lock.json"]] options:0 error:nil];
             NSDictionary *pins = lock[@"minecraft"];
             if (![pins[@"version"] isKindOfClass:NSString.class]) { Finish(@"The preparer names no Minecraft version", done); return; }
-            Log([NSString stringWithFormat:@"Vesper %@: building Minecraft %@'s resources on this %@ (%@, %llu MB)",
-                 [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"], pins[@"version"],
-                 UIDevice.currentDevice.model, UIDevice.currentDevice.systemVersion,
-                 NSProcessInfo.processInfo.physicalMemory >> 20]);
+            Log([NSString stringWithFormat:@"Building Minecraft %@'s resources", pins[@"version"]]);
             Log([NSString stringWithFormat:@"Memory: %@; increased-memory-limit %@, extended-virtual-addressing %@; Java's heap %lld MB; biggest free address range %lld MB",
                  VesperMemoryLine(), VesperHasEntitlement(@"com.apple.developer.kernel.increased-memory-limit") ? @"yes" : @"no",
                  VesperHasEntitlement(@"com.apple.developer.kernel.extended-virtual-addressing") ? @"yes" : @"no",

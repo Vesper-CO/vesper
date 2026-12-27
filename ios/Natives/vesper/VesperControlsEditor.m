@@ -763,6 +763,18 @@ typedef NS_ENUM(NSInteger, VCEStyle) { VCEStylePlain, VCEStyleGo, VCEStyleDanger
             [weak showInspector];
         }]];
     }
+    if (VesperControlCanLook(c.kind)) {
+        // Whether a finger sliding on it turns the camera (off for aiming with another finger).
+        VCEButton *look = [VCEButton title:c.look ? @"camera on" : @"camera off" style:c.look ? VCEStyleOn : VCEStylePlain tap:^{
+            VesperControl *cc = [weak control:weak.selected];
+            cc.look = !cc.look;
+            [weak changed];
+            [weak showInspector];
+        }];
+        look.accessibilityLabel = @"Sliding on this button turns the camera";
+        look.accessibilityValue = c.look ? @"On" : @"Off";
+        [row addObject:look];
+    }
     if ([c.kind isEqualToString:@"slot"]) {
         // Which hotbar slot it shows: each tap the next, 1 to 9.
         [row addObject:[VCEButton title:[NSString stringWithFormat:@"slot %ld", (long)c.slot + 1] style:VCEStylePlain tap:^{

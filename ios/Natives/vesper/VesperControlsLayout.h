@@ -3,11 +3,12 @@
 // The touch controls' layout, which the editor (VesperControlsEditor) changes. The same file and
 // format as Vesper on Android, so a layout can be copied between the two:
 //   Documents/Horizon/controls-layout.json
-//   {"version":1,"controls":[{"id","kind","x","y","size","opacity","toggle","key","label","slot"}]}
+//   {"version":1,"controls":[{"id","kind","x","y","size","opacity","toggle","look","key","label","slot"}]}
 // x and y are the control's centre as a fraction of the screen's width and height; size multiplies
 // the control's own size (and the Touch controls size setting); opacity 0.1 to 1; toggle (sneak,
 // sprint, attack, use, a key button) keeps it down until tapped again; key and label only for kind "key", key a W3C
-// KeyboardEvent.code name ("KeyF", "Digit0", "F3", "Space"...). The hotbar is where the game draws
+// KeyboardEvent.code name ("KeyF", "Digit0", "F3", "Space"...); look only for attack and use (true when
+// missing): a finger sliding on the button turns the camera. The hotbar is where the game draws
 // it: its x and y are kept but not used, and without it a tap on the hotbar is a tap on the world.
 // Kind "slot" is a hotbar slot button: "slot" 0 to 8 (missing: 0); the game draws that slot's item in
 // it, with its count and durability, and a tap selects the slot.
@@ -23,6 +24,7 @@ extern NSString *const VesperControlsLayoutChanged;
 @property(nonatomic, copy) NSString *key, *label; // kind "key" only
 @property(nonatomic) CGFloat x, y, size, opacity;
 @property(nonatomic) BOOL toggle;
+@property(nonatomic) BOOL look; // attack and use only: sliding on it turns the camera
 @property(nonatomic) NSInteger slot; // kind "slot" only: 0 to 8
 + (instancetype)kind:(NSString *)kind x:(CGFloat)x y:(CGFloat)y;
 @end
@@ -33,6 +35,8 @@ NSString *VesperControlName(NSString *kind);
 /// Its glyph in VesperControlArt ("" for a key button, which shows its label).
 NSString *VesperControlGlyph(NSString *kind);
 BOOL VesperControlCanToggle(NSString *kind);
+/// Attack and use: a finger sliding on one turns the camera, unless its `look` is off.
+BOOL VesperControlCanLook(NSString *kind);
 /// The joystick and the hotbar: one of each at most.
 BOOL VesperControlSingle(NSString *kind);
 /// Its side in points at size 1 before the size setting (the joystick: its base's width).

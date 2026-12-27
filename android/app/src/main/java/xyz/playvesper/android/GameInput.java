@@ -7,7 +7,7 @@ interface GameInput {
     int K_W = 0, K_A = 1, K_S = 2, K_D = 3, K_SPACE = 4, K_SHIFT = 5, K_CTRL = 6, K_E = 7, K_Q = 8,
             K_ESCAPE = 9, K_1 = 10, K_ENTER = 19, K_T = 20, K_F5 = 21, K_SLASH = 22, K_F3 = 23, K_TAB = 24,
             K_BACKSPACE = 25, K_C = 26;
-    int LEFT = 0, RIGHT = 1;
+    int LEFT = 0, RIGHT = 1, MIDDLE = 2;
 
     void key(int key, boolean pressed);
 

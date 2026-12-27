@@ -438,7 +438,17 @@ def vendor_winit(src):
                 },
                 _ => false,
             };
-            if pad {
+            // Vesper: a keyboard's keys too (MouseKeys.java), which also says when Shift and Control are down (winit
+            // doesn't on Android). Android's key codes: digits, arrows, letters to Space, Enter to /, Page up and
+            // down, Escape to Caps Lock, Home, End, Insert, F1 to F12, the keypad.
+            let typed = match event {
+                InputEvent::KeyEvent(e) => matches!(
+                    u32::from(e.key_code()),
+                    7..=16 | 19..=22 | 29..=62 | 66..=76 | 92 | 93 | 111..=115 | 122..=124 | 131..=142 | 144..=160
+                ),
+                _ => false,
+            };
+            if pad || typed {
                 return InputStatus::Unhandled;
             }
         }
