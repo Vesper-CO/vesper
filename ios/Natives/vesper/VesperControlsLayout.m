@@ -17,6 +17,7 @@ NSString *const VesperControlsLayoutChanged = @"VesperControlsLayoutChanged";
     c.size = 1;
     c.opacity = 1;
     c.toggle = [kind isEqualToString:@"sneak"]; // sneak was always a toggle
+    c.look = YES;
     if ([kind isEqualToString:@"key"]) c.key = @"KeyF";
     return c;
 }
@@ -24,7 +25,7 @@ NSString *const VesperControlsLayoutChanged = @"VesperControlsLayoutChanged";
 - (id)copyWithZone:(NSZone *)zone {
     VesperControl *c = [VesperControl new];
     c.ident = _ident; c.kind = _kind; c.key = _key; c.label = _label; c.slot = _slot;
-    c.x = _x; c.y = _y; c.size = _size; c.opacity = _opacity; c.toggle = _toggle;
+    c.x = _x; c.y = _y; c.size = _size; c.opacity = _opacity; c.toggle = _toggle; c.look = _look;
     return c;
 }
 
@@ -67,6 +68,7 @@ NSArray<NSString *> *VesperControlKinds(void) {
 NSString *VesperControlName(NSString *kind) { const Kind *k = KindOf(kind); return k ? @(k->name) : kind; }
 NSString *VesperControlGlyph(NSString *kind) { const Kind *k = KindOf(kind); return k ? @(k->glyph) : @""; }
 BOOL VesperControlCanToggle(NSString *kind) { const Kind *k = KindOf(kind); return k && k->toggle; }
+BOOL VesperControlCanLook(NSString *kind) { return [kind isEqualToString:@"attack"] || [kind isEqualToString:@"use"]; }
 BOOL VesperControlSingle(NSString *kind) { return [kind isEqualToString:@"joystick"] || [kind isEqualToString:@"hotbar"]; }
 CGFloat VesperControlBase(NSString *kind) { const Kind *k = KindOf(kind); return k ? k->base : 48; }
 
@@ -249,6 +251,7 @@ NSArray<VesperControl *> *VesperControlsParse(NSData *data, BOOL *screenGestures
         c.size = Number(d[@"size"], 1, 0.4, 2.5);
         c.opacity = Number(d[@"opacity"], 1, 0.1, 1);
         if ([d[@"toggle"] isKindOfClass:NSNumber.class]) c.toggle = VesperControlCanToggle(kind) && [d[@"toggle"] boolValue];
+        if ([d[@"look"] isKindOfClass:NSNumber.class]) c.look = !VesperControlCanLook(kind) || [d[@"look"] boolValue];
         if ([kind isEqualToString:@"slot"]) c.slot = (NSInteger)Number(d[@"slot"], 0, 0, 8);
         if ([kind isEqualToString:@"key"]) {
             // A key this Vesper can't press (from a newer one): left out, as Android does.
@@ -280,6 +283,7 @@ NSData *VesperControlsJSON(NSArray<VesperControl *> *controls, BOOL screenGestur
             d[@"key"] = c.key ?: @"KeyF";
             d[@"label"] = c.label ?: @"";
         }
+        if (VesperControlCanLook(c.kind)) d[@"look"] = @(c.look);
         if ([c.kind isEqualToString:@"slot"]) d[@"slot"] = @(MIN(8, MAX(0, c.slot)));
         [list addObject:d];
     }

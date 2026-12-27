@@ -33,7 +33,7 @@ final class JavaInput implements GameInput {
 
     @Override
     public void mouseButton(int button, boolean pressed) {
-        CallbackBridge.sendMouseButton(button == RIGHT ? 1 : 0, pressed);
+        CallbackBridge.sendMouseButton(button, pressed); // GLFW's numbers are the same
     }
 
     @Override

@@ -17,8 +17,8 @@ import java.util.Map;
 
 /**
  * The touch controls' layout, the same file as Vesper for iOS: controls-layout.json in the app's files folder,
- * {"version":1,"screenGestures":true,"controls":[{id, kind, x, y, size, opacity, toggle, key, label}]}, x and y the control's centre as a
- * fraction of the screen. No file (or one that doesn't read) means the default layout, worked out for the screen
+ * {"version":1,"screenGestures":true,"controls":[{id, kind, x, y, size, opacity, toggle, look, key, label}]}, x and y the control's centre as a
+ * fraction of the screen; look (attack and use only, true when missing): sliding on the button turns the camera. No file (or one that doesn't read) means the default layout, worked out for the screen
  * as the controls always were. The Controls editor (ControlsEditor) writes it; the game (Controls) reads it again
  * whenever it changes. The format is in the shared notes as touch-layout.md.
  */
@@ -232,8 +232,13 @@ final class TouchLayout {
     static final class Item {
         String id, kind, key = "", label = "";
         float x, y, size = 1, opacity = 1;
-        boolean toggle;
+        boolean toggle, look = true;
         int slot = 1; // "slot" kind: the hotbar slot, 1 to 9 (0 to 8 in the file)
+
+        /** Attack and use: a finger sliding on one turns the camera, unless `look` is off. */
+        boolean canLook() {
+            return "attack".equals(kind) || "use".equals(kind);
+        }
 
         Item copy() {
             Item i = new Item();
@@ -246,6 +251,7 @@ final class TouchLayout {
             i.size = size;
             i.opacity = opacity;
             i.toggle = toggle;
+            i.look = look;
             i.slot = slot;
             return i;
         }
@@ -283,6 +289,7 @@ final class TouchLayout {
                 it.size = clamp((float) j.optDouble("size", 1), 0.4f, 2.5f);
                 it.opacity = clamp((float) j.optDouble("opacity", 1), 0.1f, 1);
                 it.toggle = k.canToggle && j.optBoolean("toggle", k.toggleByDefault);
+                it.look = !it.canLook() || j.optBoolean("look", true);
                 it.key = j.optString("key", "");
                 it.label = j.optString("label", "");
                 if (it.label.length() > LABEL) it.label = it.label.substring(0, LABEL);
@@ -321,6 +328,7 @@ final class TouchLayout {
                     .put("x", round(it.x)).put("y", round(it.y)).put("size", round(it.size)).put("opacity", round(it.opacity))
                     .put("toggle", it.toggle);
             if ("key".equals(it.kind)) j.put("key", it.key).put("label", it.label);
+            if (it.canLook()) j.put("look", it.look);
             if ("slot".equals(it.kind)) j.put("slot", it.slot - 1);
             a.put(j);
         }

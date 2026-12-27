@@ -70,10 +70,12 @@ public class GameActivity extends NativeActivity {
     }
 
     // A controller's buttons, sticks and d-pad come here (the game's window passes them on, prepare.py) and go to
-    // Gamepad, not to Android's own handling: B isn't Back, the d-pad doesn't move a focus.
+    // Gamepad, not to Android's own handling: B isn't Back, the d-pad doesn't move a focus. A keyboard's keys go to
+    // MouseKeys the same way.
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
-        return Gamepad.key(event) || super.dispatchKeyEvent(event);
+        return Gamepad.key(event) || MouseKeys.key(event) || controls != null && controls.typeKey(event)
+                || super.dispatchKeyEvent(event);
     }
 
     @Override
@@ -84,6 +86,7 @@ public class GameActivity extends NativeActivity {
     @Override
     protected void onPause() {
         Gamepad.rest(); // nothing stays held while the game is away
+        MouseKeys.rest();
         super.onPause();
     }
 

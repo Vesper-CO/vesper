@@ -6,6 +6,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Process;
 import android.system.Os;
+import android.view.KeyEvent;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
 import android.view.View;
@@ -243,6 +244,18 @@ public class JavaGameActivity extends Activity implements SurfaceHolder.Callback
         note("surface destroyed");
         SDLSurface s = sdl ? SDLActivity.getSDLSurface() : null;
         if (s != null) s.surfaceDestroyed(h);
+    }
+
+    /** A real keyboard's keys (MouseKeys); a mouse is the controls' (Controls). */
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        return MouseKeys.key(event) || controls != null && controls.typeKey(event) || super.dispatchKeyEvent(event);
+    }
+
+    @Override
+    protected void onPause() {
+        MouseKeys.rest(); // nothing stays held while the game is away
+        super.onPause();
     }
 
     @Override

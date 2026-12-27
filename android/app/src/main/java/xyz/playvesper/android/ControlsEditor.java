@@ -436,6 +436,23 @@ public final class ControlsEditor extends Activity {
         scroll.setLayoutParams(lp);
     }
 
+    private interface Changed {
+        void to(boolean on);
+    }
+
+    /** A switch in the selected control's panel. */
+    private void option(String text, boolean on, Changed change) {
+        Switch sw = new Switch(this);
+        sw.setText(text);
+        sw.setTextColor(Color.WHITE);
+        sw.setChecked(on);
+        sw.setThumbTintList(new ColorStateList(new int[][]{{android.R.attr.state_checked}, {}}, new int[]{ACCENT, 0xFFCFCBE6}));
+        sw.setTrackTintList(new ColorStateList(new int[][]{{android.R.attr.state_checked}, {}}, new int[]{0x998B7CFF, 0x55FFFFFF}));
+        sw.setPadding(0, px(6), 0, px(6));
+        sw.setOnCheckedChangeListener((b, now) -> change.to(now));
+        panel.addView(sw);
+    }
+
     private void buildPanel(TouchLayout.Item it) {
         panel.removeAllViews();
         TouchLayout.Kind k = TouchLayout.kind(it.kind);
@@ -449,16 +466,9 @@ public final class ControlsEditor extends Activity {
             slider("Opacity", 10, 100, Math.round(it.opacity * 100), v -> { it.opacity = v / 100f; changed(); });
         }
         if (k.canToggle) {
-            Switch sw = new Switch(this);
-            sw.setText("Toggle: tap on, tap off");
-            sw.setTextColor(Color.WHITE);
-            sw.setChecked(it.toggle);
-            sw.setThumbTintList(new ColorStateList(new int[][]{{android.R.attr.state_checked}, {}}, new int[]{ACCENT, 0xFFCFCBE6}));
-            sw.setTrackTintList(new ColorStateList(new int[][]{{android.R.attr.state_checked}, {}}, new int[]{0x998B7CFF, 0x55FFFFFF}));
-            sw.setPadding(0, px(6), 0, px(6));
-            sw.setOnCheckedChangeListener((b, on) -> { it.toggle = on; changed(); });
-            panel.addView(sw);
+            option("Toggle: tap on, tap off", it.toggle, on -> { it.toggle = on; changed(); });
         }
+        if (it.canLook()) option("Sliding on it turns the camera", it.look, on -> { it.look = on; changed(); });
         if ("key".equals(it.kind)) {
             panel.addView(label("Key", 13, false, 0xFFBDB8D6));
             Spinner keys = new Spinner(this, Spinner.MODE_DIALOG);
