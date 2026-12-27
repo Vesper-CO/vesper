@@ -41,6 +41,11 @@ def rep(s, a, b):
     return s.replace(a, b, 1)
 
 
+# Shader pack fixes shared with the iPhone build.
+sys.path.insert(0, os.path.join(HERE, '..', '..', 'ios', 'horizon'))
+import phone_shaders  # noqa: E402
+phone_shaders.apply(edit, rep)
+
 # ---------- 1. Horizon's desktop-only code ----------
 
 # horizon-dualsense: hidapi's build script takes aarch64-linux-android for Linux and wants libudev.

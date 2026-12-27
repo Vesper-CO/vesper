@@ -216,6 +216,55 @@ edit('crates/horizon-client-render/src/gfx/mesh_shader.rs', lambda s: rep(s, """
         crate::graphics::MeshPipelineOffer::Unsupported
     } else if"""))
 
+sys.path.insert(0, HERE)
+import phone_shaders  # noqa: E402
+phone_shaders.apply(edit, rep)
+
+# The game waited for its next screen image with no time limit, so when the images didn't come back
+# (seen right after a shader pack was turned off) the picture froze for good. Now the wait ends after a
+# second, and after three in a row the screen's surface is made again.
+edit('third_party/wgpu-hal/src/metal/surface.rs', lambda s: rep(s,
+    """            render_layer.setAllowsNextDrawableTimeout(false);
+        }
+        if OsFeatures::display_sync() {""",
+    """            // Vesper: iOS ends the wait after a second.
+            render_layer.setAllowsNextDrawableTimeout(cfg!(target_os = "ios"));
+        }
+        if OsFeatures::display_sync() {"""))
+edit('crates/horizon-client-render/src/gfx.rs', lambda s: rep(rep(rep(rep(s,
+    """            Some(wgpu::CurrentSurfaceTexture::Timeout) => {
+                return self.refuse(NotDrawn::AcquireTimeout);
+""", """            Some(wgpu::CurrentSurfaceTexture::Timeout) => {
+                // Vesper
+                self.acquire_timeouts += 1;
+                log::warn!("Vesper: no screen image after a second ({})", self.acquire_timeouts);
+                if self.acquire_timeouts % 3 == 0 {
+                    self.recreate_surface()?;
+                }
+                return self.refuse(NotDrawn::AcquireTimeout);
+"""), """            self.acquire_validation_failures = 0;
+            self.frame_gen.paused = false;
+""", """            self.acquire_validation_failures = 0;
+            self.acquire_timeouts = 0;
+            self.frame_gen.paused = false;
+"""), """    acquire_validation_failures: u32,
+""", """    acquire_validation_failures: u32,
+    acquire_timeouts: u32,
+"""), """            acquire_validation_failures: 0,
+""", """            acquire_validation_failures: 0,
+            acquire_timeouts: 0,
+"""))
+# Metal says why a frame's commands failed only here, and nothing wrote it down.
+edit('third_party/wgpu-hal/src/metal/mod.rs', lambda s: rep(rep(s,
+    """                let block = block2::RcBlock::new(move |_cmd_buf| {
+""", """                let block = block2::RcBlock::new(move |cmd_buf: core::ptr::NonNull<ProtocolObject<dyn MTLCommandBuffer>>| {
+                    // Vesper: SAFETY: Metal passes the buffer that finished.
+                    let done = unsafe { cmd_buf.as_ref() };
+                    if done.status() == MTLCommandBufferStatus::Error {
+                        log::error!("Vesper: the GPU gave up a frame: {:?}", done.error());
+                    }
+"""), "MTLBuffer, MTLCommandBuffer, MTLCommandQueue,", "MTLBuffer, MTLCommandBuffer, MTLCommandBufferStatus, MTLCommandQueue,"))
+
 # horizon-dualsense: the Xbox/DualShock HID helpers use hidapi, which iOS lacks
 # (newer Horizon already keeps them off iOS).
 def xbox(s):
