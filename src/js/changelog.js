@@ -2,6 +2,21 @@
 // release was published on GitHub. Add an entry with every release (one newer than the running app shows as "Coming next").
 export const CHANGELOG = [
   {
+    version: '1.2.0', date: '2026-12-27',
+    title: 'Bedrock on PC, voice chat on phones',
+    items: [
+      'Windows: New instance has a Java / Bedrock switch. A Bedrock instance starts the Minecraft: Bedrock Edition you have installed, and its Mod Library puts add-ons, texture packs, Vibrant Visuals, maps, skins and scripts from CurseForge right into your game.',
+      'Windows: a Bedrock instance also lists everything already in your game, backs up your worlds, adds files you downloaded yourself, and moves what you remove to the Recycle Bin.',
+      'iPhone, iPad and Android: voice chat in Vesper Rust, on servers that have Simple Voice Chat. It is off until you turn it on: on iPhone in the Mods list, on Android with the Voice chat switch on the Java Edition card. In the game, tap Talk to speak and tap it again to stop. Headphones are best.',
+      'iPhone, iPad and Android: play Vesper Rust with a real mouse and keyboard. On an iPhone the mouse needs AssistiveTouch turned on.',
+      'iPhone, iPad and Android: Attack and Use can leave the camera alone while you slide on them. Open Edit touch controls, tap the button and turn its camera option off.',
+      'iPhone, iPad and Android: Vesper tells you when a new version is out. Android installs it right in the app, and iPhone hands it to the signing app you use. Signing apps can also add Vesper\'s repo from the Guide tab.',
+      'Setting up Java Edition on a phone shows real progress instead of sitting at 0%, and says what went wrong if it stops.',
+      'iPhone, iPad and Android: shader packs no longer turn themselves off, and turning one off no longer freezes the game.',
+      'iPhone, iPad and Android: you can type in a server\'s own windows, such as a login window.',
+    ],
+  },
+  {
     version: '1.1.7', date: '2026-12-26',
     title: 'Hold the screen to eat',
     items: [
