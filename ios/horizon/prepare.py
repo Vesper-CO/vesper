@@ -219,6 +219,8 @@ edit('crates/horizon-client-render/src/gfx/mesh_shader.rs', lambda s: rep(s, """
 sys.path.insert(0, HERE)
 import phone_shaders  # noqa: E402
 phone_shaders.apply(edit, rep)
+import phone_typing  # noqa: E402
+phone_typing.apply(edit, rep)
 
 # The game waited for its next screen image with no time limit, so when the images didn't come back
 # (seen right after a shader pack was turned off) the picture froze for good. Now the wait ends after a

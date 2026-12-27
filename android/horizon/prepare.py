@@ -41,10 +41,12 @@ def rep(s, a, b):
     return s.replace(a, b, 1)
 
 
-# Shader pack fixes shared with the iPhone build.
+# Shader pack and typing fixes shared with the iPhone build.
 sys.path.insert(0, os.path.join(HERE, '..', '..', 'ios', 'horizon'))
 import phone_shaders  # noqa: E402
 phone_shaders.apply(edit, rep)
+import phone_typing  # noqa: E402
+phone_typing.apply(edit, rep)
 
 # ---------- 1. Horizon's desktop-only code ----------
 
