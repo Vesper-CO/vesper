@@ -97,6 +97,13 @@ public class MainActivity extends Activity {
         });
     }
 
+    void keepAwake(boolean on) {
+        runOnUiThread(() -> {
+            if (on) getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            else getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        });
+    }
+
     @Override
     protected void onResume() {
         super.onResume();

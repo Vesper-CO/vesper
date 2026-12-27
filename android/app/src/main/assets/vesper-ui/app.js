@@ -1590,25 +1590,61 @@ setEd(state.ed, true);
 refreshCount();
 invoke('app_info').then((i) => ($('#about').textContent = `Vesper ${i.version} · not affiliated with Mojang or Microsoft`)).catch(() => {});
 
-// Vesper for iOS can't update itself (it is sideloaded), so a newer Vesper-x.y.z.ipa on GitHub shows a
-// bar at the top with the download. Hiding it hides that version only; Settings keeps saying it.
+// A newer Vesper on GitHub shows a bar at the top. Update downloads and installs it right here (Updater.java); it
+// closes the app, and Android may ask first. Hiding the bar hides that version only; Settings keeps saying it.
 async function checkUpdate() {
   let u;
   try { u = await invoke('app_update'); } catch { return; }
-  if (!u || !u.newer) return;
+  if (!u || !u.newer) return store.set('updateGoing', '');
   const about = $('#about');
   if (about) about.textContent = `Vesper ${u.current} · Vesper ${u.latest} is out · not affiliated with Mojang or Microsoft`;
   const bar = $('#update');
-  if (!bar || store.get('updateHidden') === u.latest) return;
-  bar.innerHTML = `<div><b>Vesper ${esc(u.latest)} is out</b><small>You have ${esc(u.current)}. Download the new .apk and install it over this one. Your packs, worlds and settings stay.</small></div>
-    <div class="row"><button class="btn primary sm" data-u="get">Download</button><button class="btn sm" data-u="new">What’s new</button><button class="btn sm" data-u="hide" aria-label="Hide until the next version">Later</button></div>`;
-  bar.hidden = false;
+  const going = store.get('updateGoing') === u.latest; // Android restarts Vesper when installs get allowed: carry on
+  if (!bar || (store.get('updateHidden') === u.latest && !going)) return;
+  const mb = u.size ? size(u.size) : '';
+  const show = (title, text, buttons, frac) => {
+    bar.innerHTML = `<div class="update-text"><b>${title}</b><small>${text}</small>${frac === undefined ? '' : `<div class="update-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(frac * 100)}"><i style="width:${(frac * 100).toFixed(1)}%"></i></div>`}</div>
+      <div class="row">${buttons.map(([act, name, main]) => `<button class="btn ${main ? 'primary ' : ''}sm" data-u="${act}">${name}</button>`).join('')}</div>`;
+    bar.hidden = false;
+  };
+  const offer = () => show(`Vesper ${esc(u.latest)} is out`, `You have ${esc(u.current)}. ${mb ? mb + ', installed' : 'Installed'} right here. Your worlds, packs and settings stay.`, [['go', 'Update', 1], ['new', 'What’s new'], ['hide', 'Later']]);
+  const failed = (why) => show("Vesper didn't update", esc(why), [['go', 'Try again', 1], ['site', 'Download it instead'], ['hide', 'Later']]);
+  const start = async () => {
+    store.set('updateGoing', u.latest);
+    show(`Updating to ${esc(u.latest)}`, 'Starting the download.', [['stop', 'Cancel']], 0);
+    try {
+      const r = await invoke('update_start', { url: u.apk, size: u.size, sha256: u.sha256 });
+      if (r.state === 'permission') show('One switch to turn on', 'Turn on "Allow from this source" for Vesper, then come back. The update starts by itself.', [['go', 'Open settings', 1], ['hide', 'Later']]);
+    } catch (e) { store.set('updateGoing', ''); failed(String(e)); }
+  };
+  listen('update-progress', ({ payload: p }) => {
+    if (p.stage === 'downloading') {
+      const w = $('.update-bar i', bar);
+      if (!w) show(`Updating to ${esc(u.latest)}`, '', [['stop', 'Cancel']], 0);
+      const f = p.total ? p.got / p.total : 0;
+      $('.update-bar i', bar).style.width = `${(f * 100).toFixed(1)}%`;
+      $('.update-bar', bar).setAttribute('aria-valuenow', Math.round(f * 100));
+      $('small', bar).textContent = `${size(p.got)} of ${size(p.total)}. Keep Vesper open.`;
+    } else if (p.stage === 'checking') show(`Updating to ${esc(u.latest)}`, 'Checking the download.', [], 1);
+    else if (p.stage === 'installing') show(`Installing ${esc(u.latest)}`, 'Vesper closes when it’s done. Open it again after that.', [], 1);
+    else if (p.stage === 'confirm') show(`Installing ${esc(u.latest)}`, 'Tap Update in Android’s question. Vesper closes when it’s done.', [['go', 'Ask again']]);
+    else {
+      store.set('updateGoing', '');
+      if (p.stage === 'cancelled') offer(); else failed(p.error || 'Something went wrong.');
+    }
+  });
   bar.onclick = (e) => {
     const act = e.target.closest('[data-u]')?.dataset.u;
-    if (act === 'get') openUrl(u.apk || u.page);
+    if (act === 'go' && u.metered && !bar.dataset.data) {
+      bar.dataset.data = 1;
+      show('You’re on mobile data', `The update is ${mb}. Go ahead, or wait for Wi-Fi.`, [['go', 'Update now', 1], ['hide', 'Later']]);
+    } else if (act === 'go') start();
+    else if (act === 'stop') invoke('update_cancel').catch(() => {});
+    else if (act === 'site') openUrl(u.apk || u.page);
     else if (act === 'new') openUrl(u.page);
-    else if (act === 'hide') { store.set('updateHidden', u.latest); bar.hidden = true; }
+    else if (act === 'hide') { store.set('updateHidden', u.latest); store.set('updateGoing', ''); invoke('update_cancel').catch(() => {}); bar.hidden = true; }
   };
+  if (going) start(); else offer();
 }
 checkUpdate();
 
@@ -1663,6 +1699,6 @@ async function mockInvoke(cmd, args) {
   if (cmd === 'download' || cmd === 'import_file') return (await mockInvoke('library'))[0];
   if (cmd === 'native_bar') return { native: false };
   if (cmd === 'app_info') return { version: '0.1.0 (browser preview)' };
-  if (cmd === 'app_update') return { current: '1.0.0', latest: '1.0.1', newer: true, ipa: 'https://github.com/Vesper-CO/vesper/releases/download/v1.0.6/Vesper-1.0.1.ipa', page: 'https://github.com/Vesper-CO/vesper/releases' };
+  if (cmd === 'app_update') return { current: '1.0.0', latest: '1.0.1', newer: true, apk: 'https://github.com/Vesper-CO/vesper/releases/download/v1.0.6/Vesper-1.0.1.apk', size: 269728525, sha256: '', metered: false, page: 'https://github.com/Vesper-CO/vesper/releases' };
   return {};
 }

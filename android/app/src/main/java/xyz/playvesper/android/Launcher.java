@@ -47,6 +47,16 @@ final class Launcher {
         this.app = activity.getApplicationContext();
         this.share = new ShareClient(app);
         Prepare.listener = prepareListener;
+        Updater.listener = updateListener;
+    }
+
+    private final Updater.Listener updateListener = this::updateChanged;
+
+    /** The update's progress, and the screen stays on while it runs: a sleeping phone can cut the download. */
+    private void updateChanged(JSONObject s) {
+        String stage = s.optString("stage");
+        activity.keepAwake(stage.equals("downloading") || stage.equals("checking") || stage.equals("installing"));
+        emit("update-progress", s);
     }
 
     private final Prepare.Listener prepareListener = this::prepareChanged;
@@ -67,6 +77,7 @@ final class Launcher {
 
     void close() {
         if (Prepare.listener == prepareListener) Prepare.listener = null;
+        if (Updater.listener == updateListener) Updater.listener = null;
         share.stopBrowse();
         pool.shutdownNow();
     }
@@ -114,6 +125,7 @@ final class Launcher {
     }
 
     void resumed() {
+        Updater.resumed(activity);
         if (!Game.launched) {
             emit("horizon-paused", new JSONObject());
             return;
@@ -201,6 +213,11 @@ final class Launcher {
                 return new JSONObject().put("version", BuildConfig.VERSION_NAME).put("platform", "android");
             case "app_update":
                 return update();
+            case "update_start":
+                return Updater.start(activity, a);
+            case "update_cancel":
+                Updater.cancel();
+                return null;
             case "app_exit":
                 activity.runOnUiThread(activity::finishAndRemoveTask);
                 return null;
@@ -467,14 +484,19 @@ final class Launcher {
         if (c.getResponseCode() != 200) return new JSONObject().put("newer", false);
         JSONObject rel = new JSONObject(readBody(c));
         String latest = rel.optString("tag_name").replaceFirst("^v", ""), current = BuildConfig.VERSION_NAME;
-        String apk = null;
+        String apk = null, sha = "";
+        long size = 0;
         JSONArray assets = rel.optJSONArray("assets");
         for (int i = 0; assets != null && i < assets.length(); i++) {
             JSONObject asset = assets.getJSONObject(i);
-            if (asset.optString("name").endsWith(".apk")) apk = asset.optString("browser_download_url");
+            if (!asset.optString("name").endsWith(".apk")) continue;
+            apk = asset.optString("browser_download_url");
+            size = asset.optLong("size");
+            sha = asset.optString("digest").replaceFirst("^sha256:", "");
         }
         return new JSONObject().put("newer", apk != null && newer(latest, current)).put("latest", latest)
-                .put("current", current).put("page", rel.optString("html_url")).put("apk", apk == null ? JSONObject.NULL : apk);
+                .put("current", current).put("page", rel.optString("html_url")).put("apk", apk == null ? JSONObject.NULL : apk)
+                .put("size", size).put("sha256", sha).put("metered", Updater.metered(app));
     }
 
     private static boolean newer(String a, String b) {

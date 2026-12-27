@@ -256,6 +256,12 @@ jobs:
     if: always() && needs.ios.result == 'success' && needs.publish.result == 'success'
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
       - uses: actions/download-artifact@v4
         with:
           name: vesper-ios-ipa
@@ -266,6 +272,13 @@ jobs:
         run: |
           ls -l ios-dist
           gh release upload "$TAG" ios-dist/*.ipa --clobber --repo "${{ github.repository }}"
+      # The repo iPhone signing apps read, now with this release's .ipa in it.
+      - name: Update the Vesper repo (apps.json)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          node scripts/make-ios-source.mjs apps.json
+          gh release upload "$TAG" apps.json --clobber --repo "${{ github.repository }}"
 
   android:
     # Vesper for Android, built from the same tag by android-apk.yml; android-upload adds it to the release when
@@ -313,6 +326,14 @@ jobs:
 
       - name: Write latest.json
         run: node scripts/make-latest-json.mjs "$TAG" "${{ github.repository }}" dist "Vesper $TAG"
+
+      # People's signing apps read releases/latest/download/apps.json, so every release carries it from the start;
+      # ios-upload adds this version once its .ipa is there.
+      - name: Write the Vesper repo for iPhone signing apps (apps.json)
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node scripts/make-ios-source.mjs dist/apps.json
 
       - name: Publish the release
         env:

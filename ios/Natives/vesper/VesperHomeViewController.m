@@ -1,4 +1,5 @@
 #import <WebKit/WebKit.h>
+#import <CommonCrypto/CommonDigest.h>
 #import <SafariServices/SafariServices.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import "VesperBridge.h"
@@ -25,6 +26,10 @@ static NSString *VesperUserAgent(void) {
     NSString *v = NSBundle.mainBundle.infoDictionary[@"CFBundleShortVersionString"] ?: @"1.0";
     return [NSString stringWithFormat:@"VesperMobile/%@ (github.com/Vesper-CO/vesper)", v];
 }
+
+// The Vesper repo, which signing apps take as a source (scripts/make-ios-source.mjs).
+static NSString *const VesperRepo = @"https://github.com/Vesper-CO/vesper/releases/latest/download/apps.json";
+static NSString *const VesperReleases = @"https://github.com/Vesper-CO/vesper/releases/download/";
 
 static NSError *VError(NSString *msg) {
     return [NSError errorWithDomain:@"Vesper" code:1 userInfo:@{NSLocalizedDescriptionKey: msg}];
@@ -219,7 +224,8 @@ static NSError *VError(NSString *msg) {
     [req setValue:@"Vesper-iOS" forHTTPHeaderField:@"User-Agent"];
     req.timeoutInterval = 15;
     [[NSURLSession.sharedSession dataTaskWithRequest:req completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
-        NSString *latest = nil, *ipa = nil, *page = nil;
+        NSString *latest = nil, *ipa = nil, *page = nil, *sha = @"";
+        NSNumber *size = @0;
         id json = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
         NSRegularExpression *re = [NSRegularExpression regularExpressionWithPattern:@"^Vesper-([0-9]+(\\.[0-9]+)*)\\.ipa$" options:0 error:nil];
         for (id r in ([json isKindOfClass:NSArray.class] ? json : @[])) {
@@ -234,6 +240,9 @@ static NSError *VError(NSString *msg) {
                 if (!latest || [v compare:latest options:NSNumericSearch] == NSOrderedDescending) {
                     latest = v;
                     ipa = url;
+                    NSString *digest = [as[@"digest"] isKindOfClass:NSString.class] ? as[@"digest"] : @"";
+                    sha = [digest hasPrefix:@"sha256:"] ? [digest substringFromIndex:7] : @"";
+                    size = [as[@"size"] isKindOfClass:NSNumber.class] ? as[@"size"] : @0;
                     page = [rel[@"html_url"] isKindOfClass:NSString.class] ? rel[@"html_url"] : @"https://github.com/Vesper-CO/vesper/releases";
                 }
             }
@@ -241,9 +250,75 @@ static NSError *VError(NSString *msg) {
         dispatch_async(dispatch_get_main_queue(), ^{
             if (!latest) return reply(nil, @"Couldn't check for a newer Vesper.");
             BOOL newer = [latest compare:current options:NSNumericSearch] == NSOrderedDescending;
-            reply(@{@"current": current, @"latest": latest, @"newer": @(newer), @"ipa": ipa, @"page": page}, nil);
+            reply(@{@"current": current, @"latest": latest, @"newer": @(newer), @"ipa": ipa, @"page": page, @"size": size, @"sha256": sha,
+                @"tools": [self signingTools], @"repo": VesperRepo}, nil);
         });
     }] resume];
+}
+
+/// The signing apps on this iPhone that take a link to install or to add a repo.
+- (NSArray *)signingTools {
+    NSMutableArray *out = [NSMutableArray new];
+    for (NSString *scheme in @[@"sidestore", @"altstore", @"feather", @"ksign"]) {
+        if ([UIApplication.sharedApplication canOpenURL:[NSURL URLWithString:[scheme stringByAppendingString:@"://"]]]) [out addObject:scheme];
+    }
+    return out;
+}
+
+/// Hands the new .ipa (action "install") or the Vesper repo ("source") to a signing app.
+- (void)updateWith:(NSString *)tool action:(NSString *)action ipa:(NSString *)ipa reply:(VesperReply)reply {
+    BOOL install = [action isEqualToString:@"install"];
+    if (![@[@"sidestore", @"altstore", @"feather", @"ksign"] containsObject:tool ?: @""]) return reply(nil, @"Unknown app");
+    if (install && !([ipa hasPrefix:VesperReleases] && [ipa hasSuffix:@".ipa"])) return reply(nil, @"Blocked link");
+    NSString *target = install ? ipa : VesperRepo, *link;
+    if ([tool hasSuffix:@"store"]) { // altstore://install?url=<encoded>
+        NSCharacterSet *plain = [NSCharacterSet characterSetWithCharactersInString:@"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~"];
+        link = [NSString stringWithFormat:@"%@://%@?url=%@", tool, install ? @"install" : @"source", [target stringByAddingPercentEncodingWithAllowedCharacters:plain]];
+    } else { // feather://install/<url>
+        link = [NSString stringWithFormat:@"%@://%@/%@", tool, install ? @"install" : @"source", target];
+    }
+    [UIApplication.sharedApplication openURL:[NSURL URLWithString:link] options:@{} completionHandler:^(BOOL ok) {
+        reply(ok ? @{} : nil, ok ? nil : @"That app didn't open.");
+    }];
+}
+
+/// Downloads the new .ipa, checks it against the release's SHA-256, and opens the share sheet with it.
+- (void)updateFile:(NSString *)ipa sha256:(NSString *)sha reply:(VesperReply)reply {
+    if (!([ipa hasPrefix:VesperReleases] && [ipa hasSuffix:@".ipa"]) || sha.length != 64) return reply(nil, @"This update can't be checked. Get it from the release page instead.");
+    __block int64_t last = 0;
+    [VesperDownload get:[NSURL URLWithString:ipa] progress:^(int64_t got, int64_t total) {
+        if (got - last > 1024 * 1024 || got == total) {
+            last = got;
+            [self emit:@"update-progress" payload:@{@"got": @(got), @"total": @(total)}];
+        }
+    } done:^(NSURL *tmp, NSURLResponse *resp, NSError *error) {
+        if (error || !tmp) return reply(nil, error.localizedDescription ?: @"Download failed");
+        NSFileManager *fm = NSFileManager.defaultManager;
+        NSInputStream *in = [NSInputStream inputStreamWithURL:tmp];
+        [in open];
+        CC_SHA256_CTX ctx;
+        CC_SHA256_Init(&ctx);
+        NSMutableData *buf = [NSMutableData dataWithLength:1 << 20];
+        NSInteger n;
+        while ((n = [in read:buf.mutableBytes maxLength:buf.length]) > 0) CC_SHA256_Update(&ctx, buf.bytes, (CC_LONG)n);
+        [in close];
+        unsigned char md[CC_SHA256_DIGEST_LENGTH];
+        CC_SHA256_Final(md, &ctx);
+        NSMutableString *hex = [NSMutableString new];
+        for (int i = 0; i < CC_SHA256_DIGEST_LENGTH; i++) [hex appendFormat:@"%02x", md[i]];
+        if (n < 0 || ![hex isEqualToString:sha.lowercaseString]) {
+            [fm removeItemAtURL:tmp error:nil];
+            return reply(nil, @"The download doesn't match the release. Try again.");
+        }
+        NSString *path = [NSTemporaryDirectory() stringByAppendingPathComponent:ipa.lastPathComponent];
+        [fm removeItemAtPath:path error:nil];
+        NSError *moveError;
+        if (![fm moveItemAtPath:tmp.path toPath:path error:&moveError]) return reply(nil, moveError.localizedDescription);
+        [self share:path reply:^(id result, NSString *shareError) {
+            [fm removeItemAtPath:path error:nil];
+            reply(result, shareError);
+        }];
+    }];
 }
 
 - (void)handle:(NSString *)cmd args:(NSDictionary *)a reply:(VesperReply)reply {
@@ -453,6 +528,10 @@ static NSError *VError(NSString *msg) {
         [self reveal:VesperHorizonStatus()[@"folder"] reply:reply];
     } else if ([cmd isEqualToString:@"app_update"]) {
         [self checkUpdate:reply];
+    } else if ([cmd isEqualToString:@"update_with"]) {
+        [self updateWith:str(@"tool") action:str(@"action") ipa:str(@"ipa") reply:reply];
+    } else if ([cmd isEqualToString:@"update_file"]) {
+        [self updateFile:str(@"ipa") sha256:str(@"sha256") reply:reply];
     } else if ([cmd isEqualToString:@"open_url"]) {
         NSString *url = str(@"url") ?: @"";
         if (!([url hasPrefix:@"https://"] || [url hasPrefix:@"minecraft:"])) return reply(nil, @"Blocked link");

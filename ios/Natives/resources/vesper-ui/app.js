@@ -816,7 +816,7 @@ async function versionsSheet() {
 }
 
 // ---------- Horizon's mod library (Java mode) ----------
-const HZ_GROUPS = [['vesper', 'Vesper'], ['mods', 'Mods'], ['shaders', 'Shaders'], ['packs', 'Packs'], ['native', 'Native']];
+const HZ_GROUPS = [['vesper', 'Vesper'], ['mods', 'Mods'], ['shaders', 'Shaders'], ['native', 'Native']];
 const HZ_SORTS = [['relevance', 'Popular'], ['downloads', 'Most downloaded'], ['stars', 'Most stars'], ['updated', 'Recently updated'], ['name', 'Name']];
 const HZ_KIND = { mod: 'Mod', 'native-mod': 'Native mod', resourcepack: 'Resource pack', shader: 'Shader', shaderpack: 'Shader pack', datapack: 'Data pack' };
 const HZ_INTRO = {
@@ -885,7 +885,7 @@ async function hzSearch(reset) {
     hz.total = r.total || 0;
     hz.offset += r.hits.length;
     const list = $('#hz-results');
-    FX.digits($('#hz-count'), hz.total ? `${num(hz.total)} ${['packs', 'shaders'].includes(hz.group) ? 'packs' : hz.group === 'vesper' ? "of Vesper's mods" : 'mods'}` : '');
+    FX.digits($('#hz-count'), hz.total ? `${num(hz.total)} ${hz.group === 'shaders' ? 'packs' : hz.group === 'vesper' ? "of Vesper's mods" : 'mods'}` : '');
     const intro = hz.query ? '' : HZ_INTRO[hz.group] || '';
     if (!hz.hits.length) {
       list.innerHTML = `<div class="empty">${ICON.empty}<b>Nothing found</b><span class="small">Try other words, or another group.</span></div>`;
@@ -1239,22 +1239,76 @@ setEd(state.ed, true);
 refreshCount();
 invoke('app_info').then((i) => ($('#about').textContent = `Vesper ${i.version} · not affiliated with Mojang or Microsoft`)).catch(() => {});
 
-// Vesper for iOS can't update itself (it is sideloaded), so a newer Vesper-x.y.z.ipa on GitHub shows a
-// bar at the top with the download. Hiding it hides that version only; Settings keeps saying it.
+// iOS lets no app replace itself, so a newer Vesper-x.y.z.ipa on GitHub shows a bar at the top, and Update hands it
+// to the signing app that installs it (VesperHomeViewController.m). Hiding the bar hides that version only.
+const SIGNERS = { sidestore: 'SideStore', altstore: 'AltStore', feather: 'Feather', ksign: 'KSign' };
+const REPO = 'https://github.com/Vesper-CO/vesper/releases/latest/download/apps.json';
+let update = { tools: [] };
+
+function updateSheet() {
+  const u = update, used = store.get('signer');
+  const tools = [...u.tools].sort((x, y) => (y === used) - (x === used));
+  openSheet(`<h2>Update to ${esc(u.latest)}</h2>
+    <p class="muted small">Use the app you installed Vesper with, and the same Apple ID or certificate. Then it goes over this one and your worlds stay. A different one makes a second, empty Vesper.</p>
+    <div class="actions">
+      ${tools.map((t, i) => `<button class="btn ${i ? '' : 'primary '}wide" data-up="tool" data-t="${t}">Update with ${SIGNERS[t]}</button>`).join('')}
+      <button class="btn ${tools.length ? '' : 'primary '}wide" data-up="file">Another signing app${u.size ? ' · ' + size(u.size) : ''}</button>
+      <p class="muted small" id="up-note">Another signing app: Vesper downloads the file, checks it, and you pick ESign, KSign or any other app in the share sheet.</p>
+      <button class="btn sm" data-up="web">I use a computer (Sideloadly)</button>
+    </div>
+    <p class="muted small">Tip: add Vesper's repo to your signing app once, and new versions show up there with an update button. It's on the Guide tab.</p>`);
+  $('#sheet-body').onclick = async (e) => {
+    const b = e.target.closest('[data-up]');
+    if (!b) return;
+    const act = b.dataset.up;
+    if (act === 'web') return openUrl(u.page);
+    if (act === 'tool') {
+      store.set('signer', b.dataset.t);
+      return invoke('update_with', { tool: b.dataset.t, action: 'install', ipa: u.ipa }).then(closeSheet, fail);
+    }
+    b.disabled = true;
+    const note = $('#up-note');
+    const un = await listen('update-progress', ({ payload: p }) => { note.textContent = `${size(p.got)} of ${size(p.total || u.size)}. Keep Vesper open.`; });
+    try {
+      note.textContent = 'Starting the download.';
+      const r = await invoke('update_file', { ipa: u.ipa, sha256: u.sha256 });
+      note.textContent = r.completed ? 'Now sign and install it in that app, over this Vesper.' : 'Pick your signing app in the share sheet to go on.';
+    } catch (err) { note.textContent = String(err?.message || err); }
+    un();
+    b.disabled = false;
+  };
+}
+
+// Guide tab: Vesper's repo, for any signing app that takes one.
+function renderRepo() {
+  const el = $('#repo-tools');
+  if (!el) return;
+  el.innerHTML = update.tools.map((t) => `<button class="btn sm" data-repo="${t}">Add to ${SIGNERS[t]}</button>`).join('') + '<button class="btn sm" data-repo="copy">Copy the link</button>';
+  el.onclick = async (e) => {
+    const t = e.target.closest('[data-repo]')?.dataset.repo;
+    if (t === 'copy') { try { await navigator.clipboard.writeText(REPO); toast('Copied.', false, 'ok'); } catch { toast('Copy failed. The link is on the line above.', true); } }
+    else if (t) invoke('update_with', { tool: t, action: 'source' }).catch(fail);
+  };
+}
+
 async function checkUpdate() {
+  renderRepo();
   let u;
   try { u = await invoke('app_update'); } catch { return; }
-  if (!u || !u.newer) return;
+  if (!u) return;
+  update = { ...u, tools: (u.tools || []).filter((t) => SIGNERS[t]) };
+  renderRepo();
+  if (!u.newer) return;
   const about = $('#about');
   if (about) about.textContent = `Vesper ${u.current} · Vesper ${u.latest} is out · not affiliated with Mojang or Microsoft`;
   const bar = $('#update');
   if (!bar || store.get('updateHidden') === u.latest) return;
-  bar.innerHTML = `<div><b>Vesper ${esc(u.latest)} is out</b><small>You have ${esc(u.current)}. Download the new .ipa and install it over this one with the same tool and Apple ID (Sideloadly, AltStore…). Your packs, worlds and settings stay.</small></div>
-    <div class="row"><button class="btn primary sm" data-u="get">Download</button><button class="btn sm" data-u="new">What’s new</button><button class="btn sm" data-u="hide" aria-label="Hide until the next version">Later</button></div>`;
+  bar.innerHTML = `<div class="update-text"><b>Vesper ${esc(u.latest)} is out</b><small>You have ${esc(u.current)}. Your packs, worlds and settings stay.</small></div>
+    <div class="row"><button class="btn primary sm" data-u="get">Update</button><button class="btn sm" data-u="new">What’s new</button><button class="btn sm" data-u="hide" aria-label="Hide until the next version">Later</button></div>`;
   bar.hidden = false;
   bar.onclick = (e) => {
     const act = e.target.closest('[data-u]')?.dataset.u;
-    if (act === 'get') openUrl(u.ipa || u.page);
+    if (act === 'get') updateSheet();
     else if (act === 'new') openUrl(u.page);
     else if (act === 'hide') { store.set('updateHidden', u.latest); bar.hidden = true; }
   };
@@ -1282,7 +1336,7 @@ async function mockInvoke(cmd, args) {
     return { hits, total: hits.length, categories: [] };
   }
   if (cmd === 'hzmods_search') {
-    const kinds = args.group === 'shaders' ? ['shaderpack'] : args.group === 'packs' ? ['shader', 'resourcepack'] : args.group === 'native' ? ['native-mod'] : ['mod'];
+    const kinds = args.group === 'shaders' ? ['shaderpack'] : args.group === 'native' ? ['native-mod'] : ['mod'];
     const hits = Array.from({ length: 6 }, (_, i) => ({
       id: 'sample' + i, kind: kinds[i % kinds.length], name: ['Copper Golems+', 'Better Lanterns', 'Alvorada', 'Cozy Biomes', 'Quick Stack', 'Night Skies'][i],
       summary: 'A sample project shown only when Vesper runs in a plain browser.', authors: ['someone'], icon: '', downloads: 1200 * (i + 1),
@@ -1319,6 +1373,8 @@ async function mockInvoke(cmd, args) {
   if (cmd === 'download' || cmd === 'import_file') return (await mockInvoke('library'))[0];
   if (cmd === 'native_bar') return { native: false };
   if (cmd === 'app_info') return { version: '0.1.0 (browser preview)' };
-  if (cmd === 'app_update') return { current: '1.0.0', latest: '1.0.1', newer: true, ipa: 'https://github.com/Vesper-CO/vesper/releases/download/v1.0.6/Vesper-1.0.1.ipa', page: 'https://github.com/Vesper-CO/vesper/releases' };
+  if (cmd === 'app_update') return { current: '1.1.7', latest: '1.1.8', newer: true, tools: ['altstore', 'feather'], size: 137118139, sha256: 'x', ipa: 'https://github.com/Vesper-CO/vesper/releases/download/v1.1.8/Vesper-1.1.8.ipa', page: 'https://github.com/Vesper-CO/vesper/releases' };
+  if (cmd === 'update_with') return {};
+  if (cmd === 'update_file') return { completed: true };
   return {};
 }
