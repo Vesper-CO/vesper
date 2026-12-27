@@ -592,6 +592,7 @@ static void ShowBackgroundTest(UIView *host) {
 // A stand-in for the game behind the controls: sky, ground, the hotbar.
 static UIView *FakeGame(CGRect frame) {
     UIView *game = [[UIView alloc] initWithFrame:frame];
+    game.contentScaleFactor = UIScreen.mainScreen.scale; // as the game sets its own view
     game.backgroundColor = [UIColor colorWithRed:0.47 green:0.65 blue:0.95 alpha:1];
     UIView *ground = [[UIView alloc] initWithFrame:CGRectMake(0, frame.size.height * 0.62, frame.size.width, frame.size.height * 0.38)];
     ground.backgroundColor = [UIColor colorWithRed:0.38 green:0.55 blue:0.25 alpha:1];
