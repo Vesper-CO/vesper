@@ -122,6 +122,7 @@ pub fn detail(mc_version: &str, loader: &str) -> String {
         "forge" => "Forge",
         "neoforge" => "NeoForge",
         "rust" => "Rust",
+        "bedrock" => "Bedrock",
         other => other,
     };
     format!("Minecraft {mc_version} · {loader}")

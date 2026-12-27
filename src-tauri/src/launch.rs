@@ -140,6 +140,14 @@ pub async fn play(app: AppHandle, state: State<'_, Running>, id: String) -> CmdR
     }
     let mut inst = instances::load(&id)?;
 
+    // Bedrock starts by itself, with the account signed in inside the game; there is no process to watch.
+    if inst.loader == "bedrock" {
+        crate::bedrock::start(&app)?;
+        inst.last_played = instances::now();
+        instances::save(&inst)?;
+        return Ok(());
+    }
+
     stage(&app, &id, "Checking your account");
     let sess = auth::session().await?;
 

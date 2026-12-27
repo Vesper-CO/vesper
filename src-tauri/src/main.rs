@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod auth;
+mod bedrock;
 mod curseforge;
 mod download;
 mod error;
@@ -151,6 +152,17 @@ fn main() {
             curseforge::curseforge_install,
             curseforge::curseforge_install_modpack,
             curseforge::curseforge_update_all,
+            bedrock::bedrock_info,
+            bedrock::bedrock_store,
+            bedrock::bedrock_categories,
+            bedrock::bedrock_search,
+            bedrock::bedrock_install,
+            bedrock::bedrock_import,
+            bedrock::bedrock_update_all,
+            bedrock::bedrock_installed,
+            bedrock::bedrock_remove,
+            bedrock::bedrock_backup,
+            bedrock::bedrock_open_folder,
             optimize::perf_info,
             optimize::optimize_instance,
             hud::get_hud,

@@ -43,7 +43,7 @@ async fn send(req: reqwest::RequestBuilder) -> Result<Value> {
     Ok(r.error_for_status()?.json().await?)
 }
 
-async fn get(path: &str, q: &[(&str, String)]) -> Result<Value> {
+pub(crate) async fn get(path: &str, q: &[(&str, String)]) -> Result<Value> {
     send(client().get(format!("{API}{path}")).query(q)).await
 }
 
@@ -89,7 +89,7 @@ fn names(v: &Value) -> Vec<&str> {
 }
 
 /// A search hit in the same shape as a Modrinth one.
-fn hit(m: &Value) -> Value {
+pub(crate) fn hit(m: &Value) -> Value {
     json!({
         "project_id": m["id"].as_u64().unwrap_or(0).to_string(),
         "title": m["name"],
@@ -125,12 +125,12 @@ fn release_name(f: &Value) -> &'static str {
     }
 }
 
-fn sha1_of(f: &Value) -> Option<String> {
+pub(crate) fn sha1_of(f: &Value) -> Option<String> {
     f["hashes"].as_array()?.iter().find(|h| h["algo"] == 1).and_then(|h| h["value"].as_str()).map(String::from)
 }
 
 /// The download link. Some authors switch off downloads by other apps: then there is no link, and we say so.
-fn file_url(m: &Value, f: &Value) -> Result<String> {
+pub(crate) fn file_url(m: &Value, f: &Value) -> Result<String> {
     if let Some(u) = f["downloadUrl"].as_str().filter(|u| !u.is_empty()) {
         return Ok(u.to_string());
     }
@@ -144,7 +144,7 @@ fn file_url(m: &Value, f: &Value) -> Result<String> {
     Ok(format!("https://edge.forgecdn.net/files/{}/{}/{}", id / 1000, id % 1000, name.replace(' ', "%20").replace('+', "%2B")))
 }
 
-fn newest(mut files: Vec<Value>) -> Option<Value> {
+pub(crate) fn newest(mut files: Vec<Value>) -> Option<Value> {
     files.retain(|f| f["isAvailable"] != false);
     files.sort_by(|a, b| b["fileDate"].as_str().cmp(&a["fileDate"].as_str()));
     files.iter().find(|f| f["releaseType"] == 1).or(files.first()).cloned()

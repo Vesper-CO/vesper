@@ -32,7 +32,7 @@ so `SLINT_DEBUG_PERFORMANCE=refresh_lazy,console` can print the frame rate.
 
 ## Pages
 
-Every screen is in: Home (`ui/pages/home.slint`), Instances, Mod Library, In-game HUD, Accounts, Settings, and the
+Every screen is in: Home (`ui/pages/home.slint`), Instances, Mod Library (with Bedrock's own content in `bedrock.slint`), In-game HUD, Accounts, Settings, and the
 What's new window (in `ui/app.slint`). Shared pieces are in `ui/widgets.slint`, colours in `ui/theme.slint`.
 
 `src/data.rs` fills them: instances, accounts (names and skins only), settings and hud.json from %APPDATA%\Vesper

@@ -11,6 +11,9 @@ mod updater;
 #[path = "../../src-tauri/src/auth.rs"]
 mod auth;
 #[allow(dead_code, unused_imports)]
+#[path = "../../src-tauri/src/bedrock.rs"]
+mod bedrock;
+#[allow(dead_code, unused_imports)]
 #[path = "../../src-tauri/src/curseforge.rs"]
 mod curseforge;
 #[allow(dead_code, unused_imports)]
@@ -147,6 +150,10 @@ fn main() -> Result<(), slint::PlatformError> {
                 "collapse" => { u.set_side_collapsed(true); }
                 "rust" => app::test_rust_library(&u),
                 "cf" => { u.set_page(2); u.set_mod_source(1); u.invoke_mod_search(); }
+                "bedrock" => app::test_bedrock(&u, 0),
+                "bedrockinstalled" => app::test_bedrock(&u, 6),
+                "bedrockcard" => { app::test_bedrock(&u, 0); u.set_page(1); }
+                "bedrockform" => { u.invoke_goo(0); u.set_form_edition(1); u.invoke_form_changed("edition".into()); }
                 "toast" => app::test_toast(&u),
                 "switch" => { u.set_page(1); }
                 "light" => app::test_theme(&u, true, false), // shows Light without saving it

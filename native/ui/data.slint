@@ -37,6 +37,9 @@ export struct ModHit {
 // Something installed in an instance (Mod Library > Installed)
 export struct InstalledItem { title: string, sub: string, icon: image, on: bool, can-toggle: bool, removable: bool }
 
+// Something in Bedrock's folders (Bedrock > Installed)
+export struct BedrockItem { title: string, sub: string, icon: image, world: bool, busy: bool }
+
 export struct AccountRow { name: string, active: bool, face: image, hat: image }
 
 export struct StorageRow { title: string, sub: string, deletable: bool, header: bool } // header: a heading row ("Rust edition")

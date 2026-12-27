@@ -8,6 +8,7 @@ component InstanceCard inherits Card {
     in property <InstanceData> data;
     callback play();
     callback act(string);
+    property <bool> bedrock: data.loader == "bedrock"; // no Java, so no Boost FPS and no HUD
     VerticalLayout {
         spacing: 10px;
         alignment: start;
@@ -24,7 +25,7 @@ component InstanceCard inherits Card {
             alignment: start;
             Chip { label: data.loader-name; accent: true; }
             Chip { label: data.mc; }
-            Chip { label: data.extra; }
+            if data.extra != "": Chip { label: data.extra; }
         }
         Text { text: data.stage == "" ? data.played : data.stage == "Running" ? "Running" : data.stage; font-size: 12px; color: data.stage == "" ? Theme.muted : Theme.accent; overflow: elide; }
         acts := VerticalLayout {
@@ -33,18 +34,18 @@ component InstanceCard inherits Card {
             // the buttons wrap like .actions: Boost FPS and HUD move up to the first row when the card is wide enough
             property <length> avail: root.width - 2 * root.pad;
             property <length> base: pb.preferred-width + mb.preferred-width + 6px;
-            property <bool> boost-up: !data.rust && base + 6px + 84px <= avail;
+            property <bool> boost-up: !data.rust && !root.bedrock && base + 6px + 84px <= avail;
             property <bool> hud-up: (data.rust || boost-up) && base + 6px + (boost-up ? 90px : 0px) + 76px <= avail;
             HorizontalLayout {
                 spacing: 6px;
                 alignment: start;
                 // a running game's Play opens its log; it can't be pressed while the game starts
                 pb := Button { label: "Play"; primary: true; enabled: data.stage == "" || data.stage == "Running"; clicked => { root.play(); } }
-                mb := Button { label: "Mods and packs"; clicked => { root.act("content"); } }
+                mb := Button { label: root.bedrock ? "Add-ons and worlds" : "Mods and packs"; clicked => { root.act("content"); } }
                 if acts.boost-up: Button { label: "Boost FPS"; clicked => { root.act("boost"); } }
-                if acts.hud-up: Button { label: data.hud ? "HUD: on" : "HUD: off"; clicked => { root.act("hud"); } }
+                if acts.hud-up && !root.bedrock: Button { label: data.hud ? "HUD: on" : "HUD: off"; clicked => { root.act("hud"); } }
             }
-            if !hud-up: HorizontalLayout {
+            if !hud-up && !root.bedrock: HorizontalLayout {
                 spacing: 6px;
                 alignment: start;
                 if !data.rust && !acts.boost-up: Button { label: "Boost FPS"; clicked => { root.act("boost"); } }

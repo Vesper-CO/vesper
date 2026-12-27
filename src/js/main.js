@@ -63,6 +63,7 @@ listen('game-exit', ({ id, code }) => {
 
 async function boot() {
   try { await loadAll(); } catch (e) { toast(errMsg(e), 'error'); }
+  try { S.bedrock = await invoke('bedrock_info'); } catch { /* Bedrock is just not offered */ }
   buildNav();
   go('home');
   // Refresh tokens and fetch the real skin, then redraw the account chip.

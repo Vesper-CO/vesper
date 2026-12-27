@@ -1,0 +1,123 @@
+// The Mod Library while a Bedrock instance is chosen (src/js/views/bedrock.js): CurseForge's Bedrock section, and
+// what is in the game's folders.
+import { Theme } from "../theme.slint";
+import { Card, Button, Select, Tabs, TextField, Field, PageHead } from "../widgets.slint";
+import { Page } from "../page.slint";
+import { ModRow } from "mods.slint";
+import { ModHit, BedrockItem } from "../data.slint";
+
+export component BedrockPage inherits Page {
+    in property <[string]> targets;
+    in-out property <int> target: 0;
+    in property <bool> have;
+    in property <[ModHit]> hits;
+    in property <string> count;
+    in property <[string]> categories: ["All categories"];
+    in property <bool> more;
+    in property <bool> loading;
+    in property <string> empty-text;
+    in property <[BedrockItem]> installed;
+    in-out property <int> tab: 0;
+    in-out property <string> query;
+    in-out property <int> sort: 0;
+    in-out property <int> category: 0;
+    callback retarget(); // another instance was picked under "Install into"
+    callback act(string); // store, again, search, more, add, update, folder
+    callback install(int);
+    callback open(int);
+    callback backup(int);
+    callback remove(int);
+
+    column-height: col.preferred-height;
+    col := VerticalLayout {
+        Rectangle { height: 14px; }
+        PageHead {
+            title: "Mod Library";
+            sub: "Bedrock add-ons, texture packs, maps and skins from CurseForge";
+            Field {
+                label: "Install into";
+                width: 280px;
+                Select { options: root.targets; current <=> root.target; chosen => { root.retarget(); } }
+            }
+        }
+        Rectangle { height: 18px; }
+        if !root.have: Card {
+            height: none.preferred-height + 72px;
+            lift: false;
+            pad: 36px;
+            none := VerticalLayout {
+                spacing: 12px;
+                Text { text: "Bedrock isn't installed on this PC"; font-weight: 650; color: Theme.text; horizontal-alignment: center; }
+                Text { text: "Vesper starts the Minecraft: Bedrock Edition you own. Install it from the Microsoft Store or the Xbox app, open it once, then come back."; color: Theme.muted; wrap: word-wrap; horizontal-alignment: center; }
+                HorizontalLayout {
+                    alignment: center;
+                    spacing: 10px;
+                    Button { label: "Open the Microsoft Store"; small: false; primary: true; clicked => { root.act("store"); } }
+                    Button { label: "Check again"; small: false; clicked => { root.act("again"); } }
+                }
+            }
+        }
+        if root.have: HorizontalLayout {
+            alignment: start;
+            Tabs { tabs: ["Add-ons", "Texture packs", "Vibrant Visuals", "Maps", "Skins", "Scripts", "Installed"]; current <=> root.tab; chosen => { root.category = 0; root.act("search"); } }
+        }
+        if root.have && root.tab != 6: VerticalLayout {
+            Rectangle { height: 16px; }
+            HorizontalLayout {
+                spacing: 10px;
+                TextField { min-width: 160px; horizontal-stretch: 1; placeholder: "Search CurseForge"; text <=> root.query; edited => { root.act("search"); } }
+                Select { width: 170px; horizontal-stretch: 0; options: root.categories; current <=> root.category; chosen => { root.act("search"); } }
+                Select { width: 170px; horizontal-stretch: 0; options: ["Popular", "Most downloaded", "Recently updated", "Newest", "Name"]; current <=> root.sort; chosen => { root.act("search"); } }
+            }
+            Rectangle { height: 14px; }
+            Text { text: root.count; color: Theme.muted; }
+            Rectangle { height: 14px; }
+            VerticalLayout {
+                spacing: 10px;
+                for h[i] in root.hits: ModRow { height: 110px; hit: h; order: i; install => { root.install(i); } open => { root.open(i); } }
+            }
+            if root.loading && root.hits.length == 0: Text { text: "Searching..."; color: Theme.muted; }
+            if !root.loading && root.hits.length == 0: Text { text: root.empty-text; color: Theme.muted; wrap: word-wrap; }
+            Rectangle { height: 16px; }
+            if root.more: HorizontalLayout { alignment: center; Button { label: root.loading ? "Loading..." : "Load more"; small: false; enabled: !root.loading; clicked => { root.act("more"); } } }
+            Rectangle { height: 24px; }
+        }
+        if root.have && root.tab == 6: VerticalLayout {
+            Rectangle { height: 16px; }
+            HorizontalLayout {
+                spacing: 10px;
+                Text { text: "Everything in your game, from Vesper or not. Turn packs on in the game: texture packs in Settings under Global Resources, add-ons in a world's settings."; color: Theme.muted; wrap: word-wrap; horizontal-stretch: 1; vertical-alignment: center; }
+                VerticalLayout { alignment: center; Button { label: "Add a file"; small: false; clicked => { root.act("add"); } } }
+                VerticalLayout { alignment: center; Button { label: "Update all"; small: false; clicked => { root.act("update"); } } }
+                VerticalLayout { alignment: center; Button { label: "Open folder"; small: false; clicked => { root.act("folder"); } } }
+            }
+            Rectangle { height: 14px; }
+            VerticalLayout {
+                spacing: 8px;
+                for it[i] in root.installed: Card {
+                    height: 70px;
+                    pad: 13px;
+                    order: i;
+                    lift: false;
+                    HorizontalLayout {
+                        spacing: 12px;
+                        Rectangle {
+                            width: 44px; height: 44px; border-radius: 10px; clip: true; background: Theme.glass2;
+                            Image { source: it.icon; width: 44px; height: 44px; image-fit: cover; }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            horizontal-stretch: 1;
+                            Text { text: it.title; font-weight: 650; color: Theme.text; overflow: elide; }
+                            Text { text: it.sub; font-size: 12px; color: Theme.muted; overflow: elide; }
+                        }
+                        if it.world: VerticalLayout { alignment: center; Button { label: it.busy ? "Backing up" : "Back up"; busy: it.busy; enabled: !it.busy; clicked => { root.backup(i); } } }
+                        VerticalLayout { alignment: center; Button { label: "Remove"; danger: true; clicked => { root.remove(i); } } }
+                    }
+                }
+            }
+            if root.installed.length == 0: Text { text: root.loading ? "Loading..." : root.empty-text; color: Theme.muted; wrap: word-wrap; }
+            Rectangle { height: 24px; }
+        }
+    }
+}

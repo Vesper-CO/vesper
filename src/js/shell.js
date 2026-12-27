@@ -143,6 +143,7 @@ export function syncPlayUI() {
 }
 
 export async function play(id) {
+  if (S.instances.find((i) => i.id === id)?.loader === 'bedrock') return playBedrock(id);
   if (!S.accounts.length) { toast('Sign in with a Microsoft account first.', 'error'); $$(`[data-play="${id}"]`).forEach(shake); return setTimeout(() => go('accounts'), 520); }
   if (S.running[id]) return openConsole(id);
   S.logs[id] = [];
@@ -158,6 +159,15 @@ export async function play(id) {
     toast(errMsg(e), 'error');
   }
   syncPlayUI();
+}
+
+// Bedrock opens on its own, with the account signed in inside the game: no log to show, and nothing to wait for.
+async function playBedrock(id) {
+  if (S.running[id]) return;
+  S.running[id] = 'Starting';
+  syncPlayUI();
+  const done = () => { delete S.running[id]; syncPlayUI(); };
+  try { await invoke('play', { id }); setTimeout(done, 5000); } catch (e) { done(); toast(errMsg(e), 'error'); $$(`[data-play="${id}"]`).forEach(shake); }
 }
 
 // ----- update prompt -----

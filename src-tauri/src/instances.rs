@@ -6,7 +6,8 @@ use serde::{Deserialize, Serialize};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, State};
 
-const LOADERS: [&str; 6] = ["vanilla", "fabric", "quilt", "forge", "neoforge", "rust"];
+/// "bedrock" is not a loader: such an instance starts the installed Minecraft: Bedrock Edition (bedrock.rs).
+const LOADERS: [&str; 7] = ["vanilla", "fabric", "quilt", "forge", "neoforge", "rust", "bedrock"];
 fn d_ram() -> u32 { 4096 }
 fn d_perf() -> String { "auto".into() }
 
@@ -48,6 +49,10 @@ pub fn load(id: &str) -> Result<Instance> {
     if i.loader == "rust" && older(&i.mc_version, crate::rust::MC_VERSION) {
         i.mc_version = crate::rust::MC_VERSION.into();
     }
+    if i.loader == "bedrock" {
+        // the Store keeps the game up to date: show the version that is installed now
+        if let Some(v) = crate::bedrock::version() { i.mc_version = v; }
+    }
     Ok(i)
 }
 
@@ -81,6 +86,14 @@ pub fn list() -> Result<Vec<Instance>> {
 pub fn create(name: &str, mc: &str, loader: &str, lv: Option<String>, ram: u32) -> Result<Instance> {
     // Rust runs the one Minecraft version Horizon is built for, with no loader.
     let (mc, lv) = if loader == "rust" { (crate::rust::MC_VERSION, None) } else { (mc, lv) };
+    let bedrock = if loader == "bedrock" {
+        // there is one Bedrock game on a PC, with one set of worlds and packs
+        if list()?.iter().any(|i| i.loader == "bedrock") {
+            bail!("You already have a Bedrock instance");
+        }
+        Some(crate::bedrock::version().context("Minecraft: Bedrock Edition isn't installed on this PC")?)
+    } else { None };
+    let (mc, lv) = match &bedrock { Some(v) => (v.as_str(), None), None => (mc, lv) };
     if name.trim().is_empty() {
         bail!("Give the instance a name");
     }
@@ -124,6 +137,12 @@ pub fn update_instance(inst: Instance) -> CmdResult<Instance> {
     new.ram_mb = new.ram_mb.clamp(1024, 65536);
     if !crate::perf::PROFILES.contains(&new.perf.as_str()) {
         new.perf = d_perf();
+    }
+    // Bedrock is another game: an instance never turns into it, or from it to Java
+    if old.loader == "bedrock" {
+        new = Instance { name: new.name, ..old.clone() };
+    } else if new.loader == "bedrock" {
+        return Err(anyhow!("Make a new instance for Bedrock").into());
     }
     new.hud = old.hud; // changed only through hud_set / hud_install
     if new.loader == "rust" {

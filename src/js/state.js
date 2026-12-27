@@ -10,6 +10,7 @@ export const S = {
   logs: {},    // instance id -> [{line, stream}]
   target: null, // instance chosen in the Mod Library
   homeInstance: null,
+  bedrock: null, // {supported, installed, version}: Bedrock Edition, Windows only
 };
 
 export async function loadAll() {

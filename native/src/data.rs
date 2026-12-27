@@ -7,7 +7,7 @@ use slint::{Rgba8Pixel, SharedPixelBuffer};
 pub type Pixels = SharedPixelBuffer<Rgba8Pixel>;
 
 pub fn loader_name(l: &str) -> &'static str {
-    match l { "vanilla" => "Vanilla", "fabric" => "Fabric", "quilt" => "Quilt", "forge" => "Forge", "neoforge" => "NeoForge", "rust" => "Rust", _ => "Vanilla" }
+    match l { "vanilla" => "Vanilla", "fabric" => "Fabric", "quilt" => "Quilt", "forge" => "Forge", "neoforge" => "NeoForge", "rust" => "Rust", "bedrock" => "Bedrock", _ => "Vanilla" }
 }
 
 /// '5120' MB as "5 GB", '5632' as "5.5 GB" (ramLabel in util.js)
@@ -31,9 +31,13 @@ fn get(url: &str, limit: u64) -> Option<Vec<u8>> {
     Some(bytes)
 }
 
-/// A picture from the web as pixels, shrunk to at most `max` pixels wide.
+/// A picture from the web (or one inside a data: address) as pixels, shrunk to at most `max` pixels wide.
 pub fn picture(url: &str, max: u32) -> Option<Pixels> {
-    let img = image::load_from_memory(&get(url, 8 << 20)?).ok()?;
+    let bytes = match url.strip_prefix("data:") {
+        Some(d) => { use base64::Engine; base64::engine::general_purpose::STANDARD.decode(d.split_once(',')?.1).ok()? }
+        None => get(url, 8 << 20)?,
+    };
+    let img = image::load_from_memory(&bytes).ok()?;
     let img = if img.width() > max { img.resize(max, max * 4, image::imageops::FilterType::Triangle) } else { img };
     let rgba = img.to_rgba8();
     Some(SharedPixelBuffer::clone_from_slice(rgba.as_raw(), rgba.width(), rgba.height()))

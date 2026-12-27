@@ -70,6 +70,15 @@ struct St {
     proj_versions: Vec<String>,
     proj_token: u64,
     proj_page: String,
+    // Bedrock: the list, its search, and the project whose window is open (id and list row; None: a Mod Library one)
+    bed_hits: Vec<Value>,
+    bed_total: usize,
+    bed_request: u64,
+    bed_kind: Option<usize>,
+    bed_cats: HashMap<usize, Vec<(String, String)>>,
+    bed_items: Vec<Value>,
+    bed_timer: Timer,
+    bed_proj: Option<(String, usize)>,
     // the New / Edit window
     form_inst: Option<instances::Instance>,
     versions: Vec<(String, String)>,
@@ -148,8 +157,13 @@ fn reload_instances(u: &AppWindow) {
     let favs = st(|s| s.favs.clone());
     list.sort_by(|a, b| b.last_played.cmp(&a.last_played));
     list.sort_by_key(|i| !favs.contains(&i.id)); // favourites first (byFav in state.js)
+    // the Mod Library keeps its instance when the order changes; when that one is gone it goes to the first
+    let was = mod_inst(u).map(|i| i.id);
+    let now = was.as_ref().and_then(|id| list.iter().position(|i| i.id == *id));
     st(|s| s.insts = list);
     show_instances(u);
+    u.set_mod_target(now.unwrap_or(0) as i32);
+    if now.is_none() && (was.is_some() || !u.get_mod_empty().is_empty()) { search_soon(u); }
 }
 
 /// Update the instance rows in place when the list keeps its length, so cards don't replay their entrance.
@@ -161,7 +175,7 @@ fn show_instances(u: &AppWindow) {
         loader: i.loader.as_str().into(),
         loader_name: data::loader_name(&i.loader).into(),
         mc: i.mc_version.as_str().into(),
-        extra: if i.loader == "rust" { "No Java".into() } else { data::ram_label(i.ram_mb as u64).into() },
+        extra: if i.loader == "bedrock" { "".into() } else if i.loader == "rust" { "No Java".into() } else { data::ram_label(i.ram_mb as u64).into() },
         played: data::ago(i.last_played).into(),
         fav: favs.contains(&i.id),
         hud: i.hud,
@@ -190,6 +204,7 @@ fn set_stage(u: &AppWindow, id: &str, stage: Option<&str>) {
 /// Play (play() in shell.js): a running game opens its log instead.
 fn play(u: &AppWindow, n: usize) {
     let Some(inst) = st(|s| s.insts.get(n).cloned()) else { return };
+    if inst.loader == "bedrock" { return play_bedrock(u, inst.id); }
     if st(|s| s.accounts.is_empty()) {
         toast(u, "Sign in with a Microsoft account first.", 2);
         let w = u.as_weak();
@@ -204,6 +219,17 @@ fn play(u: &AppWindow, n: usize) {
     spawn(u, launch::play(app().clone(), games(), id.clone()), move |u, r| match r {
         Ok(()) => { if st(|s| s.running.contains_key(&id)) { set_stage(u, &id, Some("Running")); } reload_instances(u); } // "Played", and the version of an updated Rust game
         Err(e) => { set_stage(u, &id, None); append_log(u, &id, &format!("Launch failed: {}", e.0), true); toast(u, &e.0, 2); }
+    });
+}
+
+/// Bedrock opens on its own, with the account signed in inside the game: no log to show, and nothing to wait for.
+fn play_bedrock(u: &AppWindow, id: String) {
+    if st(|s| s.running.contains_key(&id)) { return; }
+    set_stage(u, &id, Some("Starting"));
+    spawn(u, launch::play(app().clone(), games(), id.clone()), move |u, r| {
+        if let Err(e) = r { set_stage(u, &id, None); return toast(u, &e.0, 2); }
+        let w = u.as_weak();
+        Timer::single_shot(Duration::from_secs(5), move || { if let Some(u) = w.upgrade() { set_stage(&u, &id, None); reload_instances(&u); } });
     });
 }
 
@@ -265,6 +291,7 @@ fn instance_act(u: &AppWindow, n: usize, act: &str) {
             let _ = std::fs::write(favs_file(), serde_json::to_vec(&list).unwrap_or_default());
             show_instances(u); // keeps the order until the next visit, like the web version
         }
+        "folder" if inst.loader == "bedrock" => bed_folder(u, ""),
         "folder" => { if let Err(e) = instances::open_instance_folder(app().clone(), id) { toast(u, &e.0, 2); } }
         "edit" => open_form(u, Some(inst)),
         "content" => {
@@ -306,6 +333,10 @@ fn instance_act(u: &AppWindow, n: usize, act: &str) {
             }
             reload_instances(u);
         }
+        "delete" if inst.loader == "bedrock" => ask(u, &format!("Take \"{}\" out of Vesper? The game, your worlds and your packs stay on this PC.", inst.name), "Remove", move |u| {
+            match instances::delete_instance(id, games()) { Ok(()) => toast(u, "Removed from Vesper", 1), Err(e) => toast(u, &e.0, 2) }
+            reload_instances(u);
+        }),
         "delete" => ask(u, &format!("Delete \"{}\" with all its worlds and mods? This cannot be undone.", inst.name), "Delete", move |u| {
             match instances::delete_instance(id, games()) { Ok(()) => toast(u, "Instance deleted", 1), Err(e) => toast(u, &e.0, 2) }
             reload_instances(u);
@@ -320,6 +351,10 @@ const LOADERS: [&str; 6] = ["vanilla", "fabric", "quilt", "forge", "neoforge", "
 const PERFS: [&str; 4] = ["auto", "fps", "lowram", "off"];
 const RUST_NOTE: &str = "Rust runs Minecraft 26.4.1 natively, rewritten in Rust with no Java, so memory and Java settings do not apply. Mods come from the Horizon library; resource packs and shaders from Modrinth. You need a graphics card with Vulkan or DirectX 12. The first launch downloads the Rust build and prepares the game from your own Minecraft account, which takes a few minutes.";
 
+const BED_NOTE: &str = "Vesper starts the Bedrock Edition installed on this PC, and puts add-ons, texture packs, maps and skins from CurseForge into it. Sign in and pick your settings inside the game.";
+const BED_MISSING: &str = "Bedrock isn't installed on this PC. Vesper starts the copy you own: install it from the Microsoft Store or the Xbox app, open it once, then come back.";
+const BED_ONE: &str = "You already have a Bedrock instance. There is one Bedrock game on a PC, so one is enough.";
+
 fn type_of(t: &str) -> i32 { match t { "release" => 0, "snapshot" => 1, _ => 2 } }
 
 fn open_form(u: &AppWindow, inst: Option<instances::Instance>) {
@@ -329,6 +364,8 @@ fn open_form(u: &AppWindow, inst: Option<instances::Instance>) {
     u.set_form_ram(inst.as_ref().map(|i| i.ram_mb).unwrap_or_else(|| settings::load().default_ram_mb) as f32);
     u.set_form_perf(inst.as_ref().and_then(|i| PERFS.iter().position(|p| *p == i.perf)).unwrap_or(0) as i32);
     u.set_form_jvm(inst.as_ref().map(|i| i.jvm_args.clone()).unwrap_or_default().into());
+    u.set_form_can_bedrock(cfg!(windows));
+    u.set_form_edition(inst.as_ref().is_some_and(|i| i.loader == "bedrock") as i32);
     u.set_form_note("".into());
     st(|s| s.form_inst = inst);
     u.set_form_open(true);
@@ -342,7 +379,7 @@ fn open_form(u: &AppWindow, inst: Option<instances::Instance>) {
                 fill_versions(u);
                 fill_loader(u);
             }
-            Err(e) => { u.set_form_note(format!("Could not load the Minecraft versions: {}", e.0).into()); }
+            Err(e) => if u.get_form_edition() == 0 { u.set_form_note(format!("Could not load the Minecraft versions: {}", e.0).into()); } else { fill_loader(u); }
         });
     } else {
         form_type_from_instance(u);
@@ -372,6 +409,15 @@ fn fill_loader(u: &AppWindow) {
     let mc = st(|s| s.shown_versions.get(u.get_form_version() as usize).cloned()).unwrap_or_default();
     let token = st(|s| { s.form_token += 1; s.loader_versions.clear(); s.form_token });
     u.set_form_note("".into());
+    u.set_form_store(false);
+    if u.get_form_edition() == 1 { // the Java / Bedrock toggle
+        let edit = st(|s| s.form_inst.is_some());
+        let one = !edit && st(|s| s.insts.iter().any(|i| i.loader == "bedrock"));
+        let have = bedrock::version().is_some();
+        u.set_form_note(if one { BED_ONE } else if have { BED_NOTE } else { BED_MISSING }.into());
+        u.set_form_store(!have && !one);
+        return u.set_form_ready(edit || (have && !one));
+    }
     match loader {
         "rust" => { u.set_form_note(RUST_NOTE.into()); u.set_form_ready(true); }
         "vanilla" => {
@@ -406,17 +452,20 @@ fn fill_loader(u: &AppWindow) {
 }
 
 fn form_save(u: &AppWindow) {
-    let loader = LOADERS[u.get_form_loader().clamp(0, 5) as usize].to_string();
+    let bed = u.get_form_edition() == 1;
+    let loader = if bed { "bedrock".to_string() } else { LOADERS[u.get_form_loader().clamp(0, 5) as usize].to_string() };
     let (mc, lv, old) = st(|s| (
         s.shown_versions.get(u.get_form_version() as usize).cloned().unwrap_or_default(),
         s.loader_versions.get(u.get_form_loader_version() as usize).cloned().unwrap_or_default(),
         s.form_inst.clone(),
     ));
-    let name = u.get_form_name().trim().to_string();
+    let mut name = u.get_form_name().trim().to_string();
+    if bed && name.is_empty() && old.is_none() { name = "Bedrock".into(); }
     let ram = u.get_form_ram().round() as u32;
     let perf = PERFS[u.get_form_perf().clamp(0, 3) as usize].to_string();
     let jvm = u.get_form_jvm().to_string();
     let r = match old {
+        None if bed => instances::create_instance(name, mc, loader, None, ram).map(|made| Some(made.name)),
         Some(i) => instances::update_instance(instances::Instance {
             name: if name.is_empty() { i.name.clone() } else { name },
             mc_version: mc, loader, loader_version: lv, ram_mb: ram, jvm_args: jvm, perf, ..i
@@ -505,6 +554,10 @@ fn mod_search(u: &AppWindow, reset: bool) {
         u.set_mod_empty("Make an instance first: mods are installed into one.".into());
         return;
     };
+    // Bedrock has its own content (BedrockPage)
+    let bed = inst.loader == "bedrock";
+    u.set_mod_bedrock(bed);
+    if bed { return bed_check(u); }
     // a Rust instance has other tabs: switching between the two kinds starts on Mods
     let rust = inst.loader == "rust";
     if u.get_mod_rust() != rust { u.set_mod_rust(rust); if u.get_mod_tab() != 4 { u.set_mod_tab(0); } }
@@ -747,17 +800,12 @@ fn loader_compat(loader: &str) -> &'static [&'static str] {
     match loader { "fabric" => &["fabric"], "quilt" => &["quilt", "fabric"], "forge" => &["forge"], "neoforge" => &["neoforge"], _ => &[] }
 }
 
-/// Opens the window for hit `n` of the Mod Library list and loads the project.
-fn open_project(u: &AppWindow, n: usize) {
-    let Some(inst) = mod_inst(u) else { return };
-    let (hit, horizon) = st(|s| (s.hits.get(n).cloned(), s.horizon));
-    let Some(hit) = hit else { return };
-    let cf = u.get_mod_source() == 1;
-    let pid = s(if horizon { &hit["id"] } else { &hit["project_id"] });
-    let token = st(|s| { s.proj_token += 1; s.proj = Some((inst.clone(), horizon, cf, false, pid.clone(), n)); s.proj_versions.clear(); s.proj_token });
+/// Opens the details window with nothing in it yet but the picture; what comes back for an older one is dropped.
+fn empty_project(u: &AppWindow, icon: Image) {
+    st(|s| { s.proj_token += 1; s.proj_versions.clear(); });
     u.set_proj_loading(true);
     u.set_proj_tab(0);
-    u.set_proj_icon(u.get_mod_hits().row_data(n).map(|r| r.icon).unwrap_or_default());
+    u.set_proj_icon(icon);
     u.set_proj_title("".into());
     u.set_proj_summary("".into());
     u.set_proj_note("".into());
@@ -768,6 +816,17 @@ fn open_project(u: &AppWindow, n: usize) {
     u.set_proj_versions(m(vec![]));
     u.set_proj_changelog(m(vec![]));
     u.set_proj_open(true);
+}
+
+/// Opens the window for hit `n` of the Mod Library list and loads the project.
+fn open_project(u: &AppWindow, n: usize) {
+    let Some(inst) = mod_inst(u) else { return };
+    let (hit, horizon) = st(|s| (s.hits.get(n).cloned(), s.horizon));
+    let Some(hit) = hit else { return };
+    let cf = u.get_mod_source() == 1;
+    let pid = s(if horizon { &hit["id"] } else { &hit["project_id"] });
+    let token = st(|s| { s.proj = Some((inst.clone(), horizon, cf, false, pid.clone(), n)); s.bed_proj = None; s.proj_token + 1 });
+    empty_project(u, u.get_mod_hits().row_data(n).map(|r| r.icon).unwrap_or_default());
     let fresh = move || st(|s| s.proj_token) == token;
     if horizon {
         spawn(u, horizon_mods::horizon_project(inst.id, pid), move |u, r| {
@@ -920,16 +979,20 @@ fn show_horizon_project(u: &AppWindow, p: &Value, token: u64) {
 
 /// The window's own Install button, or a version's (`ver`).
 fn project_install(u: &AppWindow, ver: Option<usize>) {
-    let Some((inst, horizon, cf, modpack, pid, n)) = st(|s| s.proj.clone()) else { return };
     let token = st(|s| s.proj_token);
     let version = ver.and_then(|i| st(|s| s.proj_versions.get(i).cloned()));
-    let req = st(|s| s.request);
     let set_row = move |u: &AppWindow, busy: bool, done: bool| {
         if let Some(i) = ver {
             let model = u.get_proj_versions();
             if let Some(mut r) = model.row_data(i) { r.busy = busy; r.done = done; model.set_row_data(i, r); }
         } else { u.set_proj_busy(busy); u.set_proj_done(done); }
     };
+    if let Some((pid, n)) = st(|s| s.bed_proj.clone()) {
+        set_row(u, true, false);
+        return bed_install_id(u, pid, version.and_then(|v| v.parse().ok()), n, move |u, ok| if st(|s| s.proj_token) == token { set_row(u, false, ok); });
+    }
+    let Some((inst, horizon, cf, modpack, pid, n)) = st(|s| s.proj.clone()) else { return };
+    let req = st(|s| s.request);
     set_row(u, true, false);
     install_project(u, inst, horizon, cf, modpack, pid, version, move |u, ok| {
         if st(|s| s.proj_token) == token { set_row(u, false, ok); }
@@ -1151,6 +1214,234 @@ fn update_all(u: &AppWindow) {
             Err(e) => toast(u, &e, 2),
         }
         load_installed(u);
+    });
+}
+
+// ---------- Bedrock (src/js/views/bedrock.js) ----------
+
+const BED_KINDS: [&str; 6] = ["addon", "texture", "vibrant", "map", "skin", "script"];
+const BED_SORTS: [&str; 5] = ["popularity", "downloads", "updated", "newest", "name"];
+const BED_NONE: &str = "Nothing here yet. Browse the tabs above, or add a .mcpack, .mcaddon or .mcworld file you have.";
+
+/// A Bedrock instance is chosen in the Mod Library, or the player says the game is there now.
+fn bed_check(u: &AppWindow) {
+    spawn(u, bedrock::bedrock_info(), |u, r| {
+        let v = r.unwrap_or_default();
+        let have = v["installed"] == true;
+        u.set_bed_have(have);
+        if have && (u.get_bed_tab() == 6 || st(|s| s.bed_hits.is_empty())) { bed_search(u, true); }
+    });
+}
+
+fn bed_act(u: &AppWindow, act: &str) {
+    match act {
+        "store" => spawn(u, bedrock::bedrock_store(app().clone()), |u, r| if let Err(e) = r { toast(u, &e.0, 2); }),
+        "again" => bed_check(u),
+        "search" => {
+            let w = u.as_weak();
+            st(|s| s.bed_timer.start(TimerMode::SingleShot, Duration::from_millis(300), move || { if let Some(u) = w.upgrade() { bed_search(&u, true); } }));
+        }
+        "more" => bed_search(u, false),
+        "folder" => bed_folder(u, ""),
+        "add" => {
+            let Some(path) = rfd::FileDialog::new().add_filter("Bedrock packs and worlds", &["mcpack", "mcaddon", "mcworld", "mctemplate", "zip"]).pick_file() else { return };
+            toast(u, "Adding...", 0);
+            spawn(u, bedrock::bedrock_import(path.to_string_lossy().into_owned()), |u, r| {
+                match r { Ok(p) => bed_tell(u, &js(p)), Err(e) => toast(u, &e.0, 2) }
+                bed_search(u, true);
+            });
+        }
+        "update" => {
+            toast(u, "Checking for updates...", 0);
+            spawn(u, bedrock::bedrock_update_all(app().clone()), |u, r| {
+                match r {
+                    Ok(0) => toast(u, "Everything is up to date", 1),
+                    Ok(n) => toast(u, &format!("Updated {n} item{}", if n > 1 { "s" } else { "" }), 1),
+                    Err(e) => toast(u, &e.0, 2),
+                }
+                bed_search(u, true);
+            });
+        }
+        _ => {}
+    }
+}
+
+fn bed_folder(u: &AppWindow, kind: &str) {
+    spawn(u, bedrock::bedrock_open_folder(app().clone(), kind.into()), |u, r| if let Err(e) = r { toast(u, &e.0, 2); });
+}
+
+fn bed_categories(u: &AppWindow, list: &[(String, String)]) {
+    u.set_bed_categories(m(std::iter::once("All categories".into()).chain(list.iter().map(|c| SharedString::from(c.1.as_str()))).collect()));
+}
+
+fn bed_search(u: &AppWindow, reset: bool) {
+    let tab = u.get_bed_tab().clamp(0, 6) as usize;
+    if tab == 6 { return bed_load_installed(u); }
+    let kind = BED_KINDS[tab];
+    if st(|s| s.bed_kind.replace(tab)) != Some(tab) {
+        u.set_bed_category(0);
+        bed_categories(u, &[]);
+        if let Some(list) = st(|s| s.bed_cats.get(&tab).cloned()) { bed_categories(u, &list); } else {
+            spawn(u, bedrock::bedrock_categories(kind.into()), move |u, r| {
+                let list: Vec<(String, String)> = r.unwrap_or_default().iter().map(|c| (s(&c["id"]), s(&c["name"]))).collect();
+                if list.is_empty() { return; }
+                if st(|s| s.bed_kind) == Some(tab) { bed_categories(u, &list); }
+                st(|s| s.bed_cats.insert(tab, list));
+            });
+        }
+    }
+    let (req, offset) = st(|s| {
+        s.bed_request += 1;
+        if reset { s.bed_hits.clear(); }
+        (s.bed_request, s.bed_hits.len())
+    });
+    if reset { u.set_bed_hits(m(vec![])); u.set_bed_count("".into()); u.set_bed_more(false); }
+    u.set_bed_loading(true);
+    let n = u.get_bed_category();
+    let cat = if n > 0 { st(|s| s.bed_cats.get(&tab).and_then(|c| c.get(n as usize - 1)).map(|c| c.0.clone())) } else { None };
+    let sort = BED_SORTS[u.get_bed_sort().clamp(0, 4) as usize];
+    spawn(u, bedrock::bedrock_search(u.get_bed_query().into(), kind.into(), cat, sort.into(), offset as u32), move |u, r| {
+        if st(|s| s.bed_request) != req { return; }
+        u.set_bed_loading(false);
+        let v = match r { Ok(v) => v, Err(e) => return u.set_bed_empty(format!("Could not reach CurseForge: {}", e.0).into()) };
+        let new: Vec<Value> = v["hits"].as_array().cloned().unwrap_or_default();
+        let total = v["total_hits"].as_u64().unwrap_or(0) as usize;
+        let mut rows: Vec<ModHit> = u.get_bed_hits().iter().collect();
+        rows.extend(new.iter().map(|h| hit_row(h, false)));
+        u.set_bed_hits(m(rows));
+        let urls: Vec<(usize, String)> = new.iter().enumerate().map(|(i, h)| (offset + i, s(&h["icon_url"]))).filter(|(_, u)| !u.is_empty()).collect();
+        let more = !new.is_empty() && offset + new.len() < total;
+        st(|s| { s.bed_hits.extend(new); s.bed_total = total; });
+        u.set_bed_count(if total == 0 { String::new() } else { format!("{} results", data::fmt_num(total as u64)) }.into());
+        u.set_bed_more(more);
+        u.set_bed_empty("Nothing found. Try another search or category.".into());
+        for chunk in urls.chunks(5).map(|c| c.to_vec()) {
+            thread(u, move || chunk.into_iter().filter_map(|(n, url)| data::picture(&url, 116).map(|p| (n, p))).collect::<Vec<_>>(), move |u, pics| {
+                if st(|s| s.bed_request) != req { return; }
+                let model = u.get_bed_hits();
+                for (n, px) in pics { if let Some(mut r) = model.row_data(n) { r.icon = Image::from_rgba8(px); model.set_row_data(n, r); } }
+            });
+        }
+    });
+}
+
+/// What was put where, and how to use it (tell() in bedrock.js).
+fn bed_tell(u: &AppWindow, placed: &Value) {
+    let all = placed.as_array().cloned().unwrap_or_default();
+    let has = |k: &str| all.iter().any(|p| p["kind"] == k);
+    let first = all.first().map(|p| s(&p["name"])).unwrap_or_default();
+    let names = if all.len() > 1 { format!("{first} and {} more", all.len() - 1) } else { first };
+    let how = if has("world") { "It is in your worlds." } else if has("template") { "Create a new world from it in the game." } else if has("skin") { "Pick it in the Dressing Room." }
+        else if has("behavior") { "Turn it on in a world's settings, under Behavior Packs." } else { "Turn it on in Settings, under Global Resources." };
+    toast(u, &format!("{} {names}. {how}", if all.iter().any(|p| p["replaced"] == true) { "Updated" } else { "Installed" }), 1);
+}
+
+fn bed_install_id(u: &AppWindow, pid: String, file: Option<u64>, n: usize, done: impl FnOnce(&AppWindow, bool) + Send + 'static) {
+    let req = st(|s| s.bed_request);
+    let row = move |u: &AppWindow, busy: bool, ok: bool| {
+        if st(|s| s.bed_request) != req { return; }
+        let model = u.get_bed_hits();
+        if let Some(mut r) = model.row_data(n) { r.busy = busy; r.installed |= ok; model.set_row_data(n, r); }
+    };
+    row(u, true, false);
+    spawn(u, bedrock::bedrock_install(app().clone(), pid, file), move |u, r| {
+        let ok = r.is_ok();
+        match r { Ok(p) => bed_tell(u, &js(p)), Err(e) => toast(u, &e.0, 2) }
+        row(u, false, ok);
+        done(u, ok);
+    });
+}
+
+fn bed_install(u: &AppWindow, n: usize) {
+    if let Some(h) = st(|s| s.bed_hits.get(n).cloned()) { bed_install_id(u, s(&h["project_id"]), None, n, |_, _| {}); }
+}
+
+fn bed_open(u: &AppWindow, n: usize) {
+    let Some(h) = st(|s| s.bed_hits.get(n).cloned()) else { return };
+    let pid = s(&h["project_id"]);
+    let row = u.get_bed_hits().row_data(n);
+    let installed = row.as_ref().is_some_and(|r| r.installed);
+    st(|s| s.bed_proj = Some((pid.clone(), n)));
+    empty_project(u, row.map(|r| r.icon).unwrap_or_default());
+    let token = st(|s| s.proj_token);
+    spawn(u, curseforge::curseforge_project(pid), move |u, r| {
+        if st(|s| s.proj_token) != token { return; }
+        let v = match r { Ok(v) => v, Err(e) => { u.set_proj_open(false); return toast(u, &e.0, 2); } };
+        let (p, vs) = (&v["project"], v["versions"].as_array().cloned().unwrap_or_default());
+        u.set_proj_title(s(&p["title"]).into());
+        u.set_proj_summary(s(&p["description"]).into());
+        u.set_proj_chips(m(vec![format!("{} downloads", data::fmt_num(p["downloads"].as_u64().unwrap_or(0))).into(), "CurseForge".into()]));
+        u.set_proj_install_label("Install".into());
+        u.set_proj_can_install(true);
+        u.set_proj_busy(false);
+        u.set_proj_done(installed);
+        u.set_proj_switch(false);
+        u.set_proj_has_page(false);
+        u.set_proj_tabs(m(["Description", "Gallery", "Versions"].into_iter().map(SharedString::from).collect()));
+        u.set_proj_desc(m(to_paras(&s(&p["body"]))));
+        u.set_proj_versions(m(vs.iter().map(|v| {
+            let games: Vec<String> = v["game_versions"].as_array().into_iter().flatten().map(s).collect();
+            let last3 = games[games.len().saturating_sub(3)..].join(", ");
+            let file = s(&v["version_number"]);
+            VerRow { name: s(&v["name"]).into(), kind: s(&v["version_type"]).into(), detail: if last3.is_empty() { file } else { format!("{file}, for {last3}") }.into(), line: "".into(), dim: false, can_install: true, busy: false, done: false }
+        }).collect()));
+        st(|s| s.proj_versions = vs.iter().map(s_id).collect());
+        let gallery: Vec<(String, String)> = p["gallery"].as_array().into_iter().flatten().map(|g| (s(&g["url"]), s(&g["title"]))).filter(|g| !g.0.is_empty()).take(24).collect();
+        u.set_proj_gallery(m(gallery.iter().map(|g| Pic { image: Image::default(), title: g.1.clone().into() }).collect()));
+        u.set_proj_loading(false);
+        load_gallery(u, gallery.into_iter().map(|g| g.0).collect(), token);
+    });
+}
+
+fn bed_load_installed(u: &AppWindow) {
+    let req = st(|s| { s.bed_request += 1; s.bed_kind = None; s.bed_hits.clear(); s.bed_request });
+    u.set_bed_hits(m(vec![]));
+    u.set_bed_loading(true);
+    spawn(u, bedrock::bedrock_installed(), move |u, r| {
+        if st(|s| s.bed_request) != req { return; }
+        u.set_bed_loading(false);
+        u.set_bed_empty(match &r { Ok(_) => BED_NONE.to_string(), Err(e) => e.0.clone() }.into());
+        let items = r.unwrap_or_default();
+        u.set_bed_installed(m(items.iter().map(|i| {
+            let kind = s(&i["kind"]);
+            let mut sub = match kind.as_str() { "behavior" => "Behavior pack", "resource" => "Resource pack", "skin" => "Skin pack", "template" => "World template", _ => "World" }.to_string();
+            let (version, project, title) = (s(&i["version"]), s(&i["project"]), s(&i["title"]));
+            if !version.is_empty() { sub += &format!(", {version}"); }
+            if !project.is_empty() && project != title { sub += &format!(", from {project}"); }
+            BedrockItem { title: title.into(), sub: sub.into(), icon: Image::default(), world: kind == "world", busy: false }
+        }).collect()));
+        let urls: Vec<(usize, String)> = items.iter().enumerate().map(|(n, i)| (n, s(&i["icon"]))).filter(|(_, u)| !u.is_empty()).collect();
+        st(|s| s.bed_items = items);
+        thread(u, move || urls.into_iter().filter_map(|(n, url)| data::picture(&url, 88).map(|p| (n, p))).collect::<Vec<_>>(), move |u, pics| {
+            if st(|s| s.bed_request) != req { return; }
+            let model = u.get_bed_installed();
+            for (n, px) in pics { if let Some(mut r) = model.row_data(n) { r.icon = Image::from_rgba8(px); model.set_row_data(n, r); } }
+        });
+    });
+}
+
+fn bed_backup(u: &AppWindow, n: usize) {
+    let Some(i) = st(|s| s.bed_items.get(n).cloned()) else { return };
+    let req = st(|s| s.bed_request);
+    let busy = move |u: &AppWindow, on: bool| {
+        let model = u.get_bed_installed();
+        if st(|s| s.bed_request) == req { if let Some(mut r) = model.row_data(n) { r.busy = on; model.set_row_data(n, r); } }
+    };
+    busy(u, true);
+    spawn(u, bedrock::bedrock_backup(s(&i["folder"])), move |u, r| {
+        busy(u, false);
+        match r { Ok(f) => { toast(u, &format!("Saved {f}"), 1); bed_folder(u, "backups"); } Err(e) => toast(u, &e.0, 2) }
+    });
+}
+
+fn bed_remove(u: &AppWindow, n: usize) {
+    let Some(i) = st(|s| s.bed_items.get(n).cloned()) else { return };
+    let title = s(&i["title"]);
+    ask(u, &format!("Remove \"{title}\" from Minecraft? It goes to the Recycle Bin, so you can still get it back."), "Remove", move |u| {
+        spawn(u, bedrock::bedrock_remove(s(&i["kind"]), s(&i["folder"])), move |u, r| {
+            match r { Ok(()) => toast(u, &format!("Removed {title}"), 1), Err(e) => toast(u, &e.0, 2) }
+            bed_load_installed(u);
+        });
     });
 }
 
@@ -1745,6 +2036,7 @@ pub fn init(ui: &AppWindow) {
         fill_loader(u);
     });
     on!(on_form_save, |u| form_save(u));
+    on!(on_form_open_store, |u| bed_act(u, "store"));
     on!(on_form_cancel, |u| u.set_form_open(false));
 
     on!(on_mod_search, |u| search_soon(u));
@@ -1765,6 +2057,12 @@ pub fn init(ui: &AppWindow) {
     on!(on_mod_native, |u, i| native_toggle(u, i as usize));
     on!(on_mod_update_game, |u| update_game(u));
     on!(on_mod_open_folder, |u| { if let Some(i) = mod_inst(u) { let _ = instances::open_instance_folder(app().clone(), i.id); } });
+
+    on!(on_bed_act, |u, a| bed_act(u, &a));
+    on!(on_bed_install, |u, i| bed_install(u, i as usize));
+    on!(on_bed_open, |u, i| bed_open(u, i as usize));
+    on!(on_bed_backup, |u, i| bed_backup(u, i as usize));
+    on!(on_bed_remove, |u, i| bed_remove(u, i as usize));
 
     on!(on_account_add, |u| sign_in(u));
     on!(on_account_use, |u, i| {
@@ -1894,6 +2192,17 @@ pub fn test_rust_library(u: &AppWindow) {
     let Some(n) = st(|s| s.insts.iter().position(|i| i.loader == "rust")) else { return };
     u.set_page(2);
     u.set_mod_target(n as i32);
+    mod_search(u, true);
+}
+
+/// VESPER_TEST=bedrock...: the Mod Library with a Bedrock instance chosen (one made up for the test, never saved).
+pub fn test_bedrock(u: &AppWindow, tab: i32) {
+    let v = serde_json::json!({ "id": "bedrock-test", "name": "Bedrock", "mc_version": bedrock::version().unwrap_or_default(), "loader": "bedrock" });
+    let n = st(|s| s.insts.iter().position(|i| i.loader == "bedrock").unwrap_or_else(|| { s.insts.push(serde_json::from_value(v).unwrap()); s.insts.len() - 1 }));
+    show_instances(u);
+    u.set_page(2);
+    u.set_mod_target(n as i32);
+    u.set_bed_tab(tab);
     mod_search(u, true);
 }
 

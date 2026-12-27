@@ -209,7 +209,7 @@ export component HomePage inherits Page {
                         alignment: start;
                         Chip { label: inst.loader-name; accent: true; }
                         Chip { label: inst.mc; }
-                        if !inst.rust: Chip { label: inst.extra; }
+                        if !inst.rust && inst.extra != "": Chip { label: inst.extra; }
                     }
                 }
                 TouchArea { mouse-cursor: pointer; clicked => { root.current = i; root.content-y = 0; } }

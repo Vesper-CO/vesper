@@ -8,6 +8,7 @@ Website: https://playvesper.xyz · Discord: https://discord.gg/FpHGhHCwgU
 
 - Vanilla, Fabric, Quilt, Forge and NeoForge instances, plus **Rust** (Minecraft rewritten in Rust, see below)
 - Mod Library with Modrinth and CurseForge built in, and switches to turn installed mods on and off
+- **Bedrock Edition** instances on Windows: start the Bedrock you own, and install add-ons, texture packs, maps and skins from CurseForge
 - In-game HUD (FPS, CPS, keystrokes and more) with a drag-and-drop editor, on every Java version and on Rust
 - Discord status that shows what you're playing
 - Dark, light and Christmas themes, favourite instances, and a collapsible menu (Ctrl+B)

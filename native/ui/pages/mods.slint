@@ -5,7 +5,7 @@ import { Card, Chip, Button, Select, Field, Tabs, TextField, Check, PageHead, Ic
 import { Page } from "../page.slint";
 import { ModHit, InstalledItem } from "../data.slint";
 
-component ModRow inherits Card {
+export component ModRow inherits Card {
     in property <ModHit> hit;
     in property <string> install-label: "Install";
     callback install();

@@ -3,19 +3,21 @@ import { S, refreshInstances } from '../state.js';
 import { $, esc, md, modal, toast, errMsg, fmtNum, skeleton, LOADER_NAMES } from '../util.js';
 import { clearable, checkbox, confetti, shake, swapText, popNumber, ARROW } from '../fx.js';
 import { go } from '../shell.js';
+import * as bedrock from './bedrock.js';
 
 const TYPES = [['mod', 'Mods'], ['resourcepack', 'Resource packs'], ['shader', 'Shaders'], ['modpack', 'Modpacks'], ['installed', 'Installed']];
 const SORTS = [['relevance', 'Most relevant'], ['downloads', 'Most downloaded'], ['follows', 'Most followed'], ['newest', 'Newest'], ['updated', 'Recently updated']];
 const M = { type: 'mod', source: 'modrinth', q: '', cat: '', sort: 'relevance', compat: true, offset: 0, hits: [], total: 0, cats: null, ccats: {}, busy: false };
 // CurseForge descriptions are HTML: keep paragraph and list breaks before md() strips the tags.
-const cfHtml = (h = '') => String(h).replace(/<\/(p|div|li|h[1-6]|tr|ul|ol)>/gi, '\n').replace(/<li[^>]*>/gi, '- ').replace(/&nbsp;/g, ' ');
+export const cfHtml = (h = '') => String(h).replace(/<\/(p|div|li|h[1-6]|tr|ul|ol)>/gi, '\n').replace(/<li[^>]*>/gi, '- ').replace(/&nbsp;/g, ' ');
 const LOADER_COMPAT = { fabric: ['fabric'], quilt: ['quilt', 'fabric'], forge: ['forge'], neoforge: ['neoforge'], vanilla: [] };
 const RUST_TYPES = [['mod', 'Mods'], ['packs', 'Horizon packs'], ['resourcepack', 'Resource packs'], ['shader', 'Shaders'], ['installed', 'Installed']];
 const HORIZON_TABS = ['mod', 'packs'];
 const H = { q: '', kind: '', sub: '', pending: 0, sort: 'relevance', cat: '', cats: [], offset: 0, hits: [], total: 0, busy: false };
 const H_SORTS = [['relevance', 'Most relevant'], ['downloads', 'Most downloaded'], ['stars', 'Most starred'], ['updated', 'Recently updated'], ['new', 'Newest'], ['name', 'Name']];
 const isRust = (i) => i.loader === 'rust';
-const typesFor = (i) => (isRust(i) ? RUST_TYPES : TYPES);
+const isBed = (i) => i.loader === 'bedrock';
+const typesFor = (i) => (isBed(i) ? bedrock.TYPES : isRust(i) ? RUST_TYPES : TYPES);
 const eligible = () => S.instances;
 const target = () => eligible().find((i) => i.id === S.target) || eligible()[0];
 
@@ -30,13 +32,15 @@ export async function render(el) {
   if (isRust(inst) && (M.type === 'modpack' || M.type === 'native')) M.type = 'mod';
   if (!isRust(inst) && M.type === 'native') M.type = 'mod';
   if (!isRust(inst) && HORIZON_TABS.includes(M.type) && M.type !== 'mod') M.type = 'mod';
+  const type = isBed(inst) ? bedrock.B.type : M.type;
   el.innerHTML = `<div class="page">
-    <div class="page-head"><div><h1>Mod Library</h1><p class="muted">${isRust(inst) ? 'The whole Horizon library, plus packs from Modrinth and CurseForge' : 'Powered by Modrinth and CurseForge'}</p></div>
+    <div class="page-head"><div><h1>Mod Library</h1><p class="muted">${isBed(inst) ? 'Bedrock add-ons, texture packs, maps and skins from CurseForge' : isRust(inst) ? 'The whole Horizon library, plus packs from Modrinth and CurseForge' : 'Powered by Modrinth and CurseForge'}</p></div>
       <label class="field" style="margin:0;min-width:260px"><span>Install into</span><select id="inst">${eligible().map((i) => `<option value="${i.id}" ${i.id === S.target ? 'selected' : ''}>${esc(i.name)} (${LOADER_NAMES[i.loader]} ${esc(i.mc_version)})</option>`).join('')}</select></label></div>
-    <div class="tabs" id="tabs">${typesFor(inst).map(([k, v]) => `<button class="tab ${M.type === k ? 'active' : ''}" data-t="${k}">${v}</button>`).join('')}</div>
+    <div class="tabs" id="tabs">${typesFor(inst).map(([k, v]) => `<button class="tab ${type === k ? 'active' : ''}" data-t="${k}">${v}</button>`).join('')}</div>
     <div id="body"></div></div>`;
   $('#inst').onchange = (e) => { S.target = e.target.value; render(el); };
-  $('#tabs').onclick = (e) => { const t = e.target.closest('[data-t]')?.dataset.t; if (t) { M.type = t; M.cat = ''; M.offset = 0; M.hits = []; render(el); } };
+  $('#tabs').onclick = (e) => { const t = e.target.closest('[data-t]')?.dataset.t; if (t && isBed(inst)) { if (t !== type) { bedrock.pick(t); render(el); } return; } if (t) { M.type = t; M.cat = ''; M.offset = 0; M.hits = []; render(el); } };
+  if (isBed(inst)) return bedrock.show();
   if (M.type === 'installed') return installed(inst);
   if (isRust(inst) && HORIZON_TABS.includes(M.type)) return browseHorizon(inst);
   await browse(inst);

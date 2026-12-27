@@ -69,6 +69,9 @@ pub fn agent_args(id: &str, mc_version: &str, java: &Path) -> Result<Vec<String>
 #[tauri::command]
 pub fn hud_set(id: String, enabled: bool) -> CmdResult<()> {
     let mut inst = instances::load(&id)?;
+    if inst.loader == "bedrock" {
+        return Err(anyhow!("The in-game HUD is for Java Edition.").into());
+    }
     if enabled {
         if inst.loader == "rust" {
             // Horizon draws its own HUD: write the layout into its settings file
