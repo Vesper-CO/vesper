@@ -1,0 +1,291 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy policy – Vesper</title>
+<meta name="description" content="What Vesper saves on your device, which services it connects to, and what it never collects.">
+<meta name="theme-color" content="#8f7cff">
+<link rel="canonical" href="https://playvesper.xyz/privacy/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Vesper">
+<meta property="og:url" content="https://playvesper.xyz/privacy/">
+<meta property="og:title" content="Privacy policy – Vesper">
+<meta property="og:description" content="What Vesper saves on your device, which services it connects to, and what it never collects.">
+<link rel="icon" type="image/png" href="https://raw.githubusercontent.com/Vesper-CO/vesper/main/src-tauri/icons/128x128.png">
+<style>
+	:root{
+	--bg:#0b0b17;--text:#ecebf7;--muted:#a09fba;--accent:#8f7cff;--accent-ink:#0d0b1f;--accent-soft:rgba(143,124,255,.18);
+	--ok:#66e0a8;--glass:rgba(18,16,40,.58);--glass2:rgba(34,30,72,.55);--glass-strong:rgba(16,14,36,.86);
+	--line:rgba(172,160,255,.16);--radius:16px;--ease:cubic-bezier(.2,.8,.2,1);--spring:cubic-bezier(.34,1.56,.64,1);
+	--font:"Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,sans-serif;--mono:"Cascadia Mono",Consolas,monospace;
+	color-scheme:dark;
+	}
+	@media (prefers-color-scheme:light){:root{
+	--bg:#eceefa;--text:#1c1b30;--muted:#5d5b7c;--accent:#6a56ea;--accent-ink:#fff;--accent-soft:rgba(106,86,234,.14);
+	--ok:#1e9e6a;--glass:rgba(255,255,255,.7);--glass2:rgba(238,236,255,.75);--glass-strong:rgba(255,255,255,.94);
+	--line:rgba(90,70,200,.18);color-scheme:light}
+	#bg{opacity:.32}
+	}
+	*{box-sizing:border-box;margin:0}
+	html{scroll-behavior:smooth;scroll-padding-top:84px}
+	body{font:16px/1.6 var(--font);background:var(--bg);color:var(--text);-webkit-font-smoothing:antialiased;overflow-x:hidden}
+	a{color:var(--accent)}
+	:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:8px}
+	#bg{position:fixed;inset:0;z-index:0;width:100%;height:100%;pointer-events:none}
+	.wrap{position:relative;z-index:1;max-width:1120px;margin:0 auto;padding:0 24px}
+	main,footer{position:relative;z-index:1}
+
+	/* nav */
+	header.nav{position:sticky;top:0;z-index:10;padding:12px 0;transition:background .25s,border-color .25s,backdrop-filter .25s;border-bottom:1px solid transparent}
+	header.nav.stuck{background:var(--glass-strong);border-color:var(--line);backdrop-filter:blur(18px) saturate(1.4);-webkit-backdrop-filter:blur(18px) saturate(1.4)}
+	.nav .wrap{display:flex;align-items:center;justify-content:space-between;gap:16px}
+	.brand{display:flex;align-items:center;gap:10px;font-weight:700;letter-spacing:.3px;font-size:18px;color:var(--text);text-decoration:none}
+	.brand .logo{
+	width:30px;
+	height:30px;
+	object-fit:contain;
+	border-radius:7px;
+	}
+	.links{display:flex;align-items:center;gap:6px}
+	.links a.l{color:var(--muted);text-decoration:none;padding:8px 12px;border-radius:10px;font-size:15px;transition:color .2s,background .2s}
+	.links a.l:hover{color:var(--text);background:var(--accent-soft)}
+
+	/* buttons */
+	.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:11px 20px;border-radius:12px;background:var(--glass2);border:1px solid var(--line);color:var(--text);font:inherit;font-weight:600;text-decoration:none;cursor:pointer;
+	transition:background .2s,transform .15s var(--spring),box-shadow .2s,filter .2s}
+	.btn:hover{background:var(--accent-soft);transform:translateY(-1px)}
+	.btn:active{transform:scale(.97)}
+	.btn.primary{background:linear-gradient(135deg,#b3a7ff,#8f7cff 45%,#7a67f5);color:#0d0b1f;border-color:transparent;font-weight:700;box-shadow:0 6px 20px rgba(111,92,242,.4)}
+	.btn.primary:hover{box-shadow:0 10px 28px rgba(111,92,242,.6);filter:brightness(1.07)}
+	.btn.big{padding:15px 28px;font-size:17px;border-radius:14px}
+	.btn svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+	.btn.discord{background:#5865f2;color:#fff;border-color:transparent;box-shadow:0 6px 20px rgba(88,101,242,.35)}
+	.btn.discord:hover{background:#4752c4;box-shadow:0 10px 28px rgba(88,101,242,.5)}
+	.btn svg.dc{fill:currentColor;stroke:none;width:20px;height:20px}
+	.links .btn.discord{padding:0;width:42px;height:42px;flex:none;border-radius:11px}
+	.cta-band .cta{justify-content:center;margin:4px 0 0}
+
+	/* the policy */
+	.page{max-width:820px;padding-top:44px}
+	h1{font-size:clamp(34px,5.2vw,54px);line-height:1.08;letter-spacing:-1.2px;font-weight:780;margin:0 0 8px;padding-bottom:.14em;text-wrap:balance;
+	background:linear-gradient(90deg,var(--text),#c9bfff 62%,var(--accent));-webkit-background-clip:text;background-clip:text;color:transparent}
+	@media (prefers-color-scheme:light){h1{background:linear-gradient(90deg,#1c1b30,#6a56ea);-webkit-background-clip:text;background-clip:text}}
+	.doc .lead{font-size:19px;color:var(--text);text-wrap:pretty}
+	.doc .date{font-size:14px;margin:12px 0 22px;padding-bottom:22px;border-bottom:1px solid var(--line)}
+	.doc{background:var(--glass-strong);border:1px solid var(--line);border-radius:22px;padding:34px 38px;backdrop-filter:blur(16px) saturate(1.3);-webkit-backdrop-filter:blur(16px) saturate(1.3)}
+	.doc h2{font-size:21px;line-height:1.3;letter-spacing:-.3px;font-weight:700;margin:32px 0 8px}
+	.doc p,.doc li{color:var(--muted)}
+	.doc p+p{margin-top:10px}
+	.doc b{color:var(--text);font-weight:650}
+	.doc ul{padding-left:20px;margin:8px 0 0}
+	.doc li{margin:8px 0}
+	.doc li::marker{color:var(--accent)}
+	footer{margin-top:56px;border-top:1px solid var(--line);padding:30px 0 56px;color:var(--muted);font-size:14px}
+	footer .cols{display:flex;gap:24px;justify-content:space-between;flex-wrap:wrap}
+	footer p{max-width:70ch;margin-top:10px}
+	@media (max-width:900px){.links a.l{display:none}}
+	@media (max-width:600px){.page{padding-top:28px}.doc{padding:24px 20px;border-radius:18px}.doc .lead{font-size:17px}}
+	@media (prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<canvas id="bg" aria-hidden="true"></canvas>
+
+<header class="nav" id="nav">
+  <div class="wrap">
+    <a class="brand" href="/" aria-label="Vesper home"><img src="https://raw.githubusercontent.com/Vesper-CO/vesper/main/src-tauri/icons/128x128.png" alt="Vesper" class="logo"></a>
+    <nav class="links" aria-label="Main">
+      <a class="l" href="/#features">Features</a>
+      <a class="l" href="/#rust">Vesper Rust</a>
+      <a class="l" href="/#ios">iPhone &amp; Android</a>
+      <a class="l" href="/#faq">FAQ</a>
+      <a class="btn discord" href="https://discord.gg/KAVsztrqJa" target="_blank" rel="noopener" aria-label="Join the Vesper Discord" title="Discord"><svg class="dc" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.317 4.37a19.79 19.79 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.865-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.74 19.74 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028c.462-.63.874-1.295 1.226-1.994a.076.076 0 0 0-.041-.106 13.1 13.1 0 0 1-1.872-.892.077.077 0 0 1-.008-.128c.126-.094.252-.192.372-.291a.074.074 0 0 1 .078-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.009c.12.099.246.198.373.292a.077.077 0 0 1-.006.127 12.3 12.3 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.84 19.84 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.03zM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418z"/></svg></a>
+      <a class="btn primary" href="/">Get Vesper</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <div class="wrap page">
+    <article class="doc glass">
+      <h1>Privacy policy</h1>
+      <p class="lead">Vesper has no accounts of its own, no ads and no tracking. What it saves stays on your device, and we don’t run a server that collects anything about you.</p>
+      <p class="date">Last updated December 27, 2026</p>
+
+      <p>This covers the Vesper launcher for Windows, macOS and Linux, the Vesper apps for iPhone, iPad and Android, the Vesper Rust game, and this website.</p>
+
+      <h2 id="collect">What we collect</h2>
+      <p>Nothing. Vesper doesn’t send us your name, your account, your files, how you use the app or crash reports. We don’t sell or share your information, because we don’t have it.</p>
+      <p>Vesper Rust is built from <a href="https://github.com/horizon-rust/horizon">Horizon</a>. Vesper leaves out or switches off the parts of Horizon that report usage or connect to its cosmetics service.</p>
+
+      <h2 id="device">What stays on your device</h2>
+      <ul>
+        <li><b>Your sign-in.</b> Your Minecraft name, player ID and skin address, and the sign-in tokens Microsoft and Minecraft give Vesper. The tokens are encrypted on computers and on Android, and kept in the Keychain on iPhone and iPad. Vesper never sees your password: you type it on Microsoft’s own page.</li>
+        <li><b>Your game.</b> Worlds, mods, screenshots, settings, server lists and game files.</li>
+        <li><b>Logs.</b> The game writes log files to help with problems. They can include your player name, your device model and the servers you joined. They only leave your device if you send them to someone.</li>
+      </ul>
+
+      <h2 id="services">Services Vesper connects to</h2>
+      <p>To work, Vesper talks straight to the services below. Like any website you visit, they can see your IP address and what was asked for, and their own privacy policies apply.</p>
+      <ul>
+        <li><b>Microsoft, Xbox and Minecraft</b>, to sign you in, check that you own the game, and download the game, its news and skins. (<a href="https://privacy.microsoft.com/privacystatement">Microsoft’s policy</a>)</li>
+        <li><b>Modrinth and CurseForge</b>, when you search for or install mods, modpacks and shaders. They get your search and what you download. (<a href="https://modrinth.com/legal/privacy">Modrinth’s policy</a>)</li>
+        <li><b>GitHub, GitLab and Horizon’s download server</b>, for updates, the Rust game and its mods. (<a href="https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement">GitHub’s policy</a>)</li>
+        <li><b>Fabric, Quilt, Forge and NeoForge</b>, when you install one of them.</li>
+        <li><b>mc-heads.net</b>, on computers, to show your player’s head when your skin can’t be loaded another way. It gets your player ID.</li>
+      </ul>
+
+      <h2 id="discord">Discord status</h2>
+      <p>On computers, Vesper can show what you’re playing on your Discord profile: the name of the instance, its Minecraft version and mod loader, or the launcher page you’re on. It never shows your worlds or the servers you join. It’s on by default and only works while Discord is open. You can turn it off in Vesper’s settings. The phone apps don’t use it.</p>
+
+      <h2 id="play">Playing with other people</h2>
+      <p>When you join a server, it gets your player name, player ID, IP address and what you do there. Each server has its own rules.</p>
+
+      <h2 id="voice">Voice chat and the microphone</h2>
+      <p>The phone apps have voice chat for servers that support it. Your phone asks before Vesper can use the microphone, and it stays off until you turn on Talk. Your voice goes to the Minecraft server you’re on, which passes it to other players. Vesper doesn’t record it, and it never comes to us.</p>
+
+      <h2 id="permissions">Other phone permissions</h2>
+      <ul>
+        <li><b>Local network</b> (iPhone and iPad), to find your computer when you copy game files from it. They go straight between your own devices, using a code you type in.</li>
+        <li><b>Notifications</b> (Android), to show the progress of downloads.</li>
+        <li><b>Install apps</b> (Android), so Vesper can update itself.</li>
+      </ul>
+
+      <h2 id="mods">Mods</h2>
+      <p>Mods, modpacks and shaders are made by other people, and a mod can connect to services of its own. We don’t control what they do, so only install ones you trust.</p>
+
+      <h2 id="website">This website</h2>
+      <p>playvesper.xyz has no cookies, ads or tracking. It’s hosted by GitHub, which can log visitors’ IP addresses for security. The pages also load the Vesper icon, version number and download count from GitHub.</p>
+
+      <h2 id="delete">Deleting your information</h2>
+      <ul>
+        <li><b>Sign out</b> in Vesper to delete your saved sign-in from the device. On iPhone and iPad, do this before you delete the app, because the Keychain can keep it afterwards.</li>
+        <li><b>Delete the app</b> on a phone, or Vesper’s data folder on a computer, to remove the rest. That deletes your worlds too, so back them up first.</li>
+        <li><b>Remove Vesper’s access</b> to your Microsoft account at any time from <a href="https://account.live.com/consent/Manage">your Microsoft account page</a>.</li>
+      </ul>
+
+      <h2 id="children">Children</h2>
+      <p>We don’t collect information from anyone, including children. Microsoft’s family settings still apply to a child’s Minecraft account.</p>
+
+      <h2 id="changes">Changes and questions</h2>
+      <p>If Vesper starts handling information differently, we’ll update this page and the date at the top. For questions, ask in <a href="https://discord.gg/KAVsztrqJa">our Discord</a> or open an issue on <a href="https://github.com/Vesper-CO/vesper/issues">GitHub</a>. Both are public, so don’t post anything private there.</p>
+    </article>
+  </div>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div class="cols">
+      <span class="brand" style="font-size:16px">Vesper</span>
+      <span><a href="/">Home</a> &nbsp;·&nbsp; <a href="https://github.com/Vesper-CO/vesper">GitHub</a> &nbsp;·&nbsp; <a href="https://discord.gg/KAVsztrqJa">Discord</a></span>
+    </div>
+    <p>Vesper is an unofficial launcher and is not approved by or associated with Mojang or Microsoft. Minecraft is a trademark of Mojang Synergies AB.</p>
+  </div>
+</footer>
+
+<script>
+// ---- the same night sky as the app: stars, a breathing moon, shooting stars, blocky hills, fireflies
+(() => {
+  const canvas = document.getElementById('bg'); if (!canvas || !canvas.getContext) return;
+  const ctx = canvas.getContext('2d');
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const DW = 1500, DH = 900, rnd = (a, b) => a + Math.random() * (b - a);
+  let W = 0, H = 0, dpr = 1, scale = 1, ox = 0, oy = 0;
+  const mouse = { x: 0, y: 0, tx: 0, ty: 0, px: -999, py: -999 };
+  const stars = Array.from({ length: 170 }, () => ({ x: rnd(0, DW), y: rnd(0, 620), r: rnd(.6, 2.2), p: rnd(0, 6.28), s: rnd(.6, 2.4), a: rnd(.35, 1) }));
+  const sparks = [[1215, 215, 34], [330, 170, 20], [690, 95, 14], [120, 330, 12], [1380, 120, 16]].map(([x, y, s]) => ({ x, y, s, p: rnd(0, 6.28) }));
+  function layer(base, amp, step, seed, color, par) {
+    let h = base, s = seed; const rand = () => ((s = (s * 16807) % 2147483647) / 2147483647), cols = [];
+    for (let x = -80; x < DW + 80; x += step * 2) { h += Math.floor(rand() * 3 - 1) * step; h = Math.max(base - amp, Math.min(base + amp, h)); cols.push([x, h]); }
+    return { cols, step, color, par };
+  }
+  const layers = [layer(690, 70, 30, 3, '#2c2370', 6), layer(755, 60, 30, 4, '#1f1855', 12), layer(820, 45, 30, 5, '#120f33', 22)];
+  const groundAt = (L, x) => { let g = L.cols[0][1]; for (const [cx, h] of L.cols) if (cx <= x) g = h; return g; };
+  const flies = Array.from({ length: 28 }, () => ({ x: rnd(0, DW), y: rnd(560, 830), vx: rnd(-8, 8), vy: rnd(-6, 6), p: rnd(0, 6.28), s: rnd(.8, 2) }));
+  const glow = document.createElement('canvas'); glow.width = glow.height = 48;
+  { const g = glow.getContext('2d'), r = g.createRadialGradient(24, 24, 0, 24, 24, 24); r.addColorStop(0, 'rgba(220,210,255,1)'); r.addColorStop(.25, 'rgba(170,150,255,.55)'); r.addColorStop(1, 'rgba(143,124,255,0)'); g.fillStyle = r; g.fillRect(0, 0, 48, 48); }
+  let shoot = null, nextShoot = rnd(2, 5), last = 0;
+  function resize() {
+    dpr = Math.min(devicePixelRatio || 1, 1.5); W = innerWidth; H = innerHeight;
+    canvas.width = W * dpr; canvas.height = H * dpr;
+    scale = Math.max(W / DW, H / DH); ox = (W - DW * scale) / 2; oy = (H - DH * scale) / 2;
+    if (reduce) frame(1000);
+  }
+  addEventListener('resize', resize);
+  addEventListener('pointermove', (e) => { mouse.tx = (e.clientX / W) * 2 - 1; mouse.ty = (e.clientY / H) * 2 - 1; mouse.px = e.clientX; mouse.py = e.clientY; });
+  function spark(x, y, s, a) {
+    ctx.globalAlpha = a; ctx.fillStyle = '#fff'; ctx.beginPath();
+    ctx.moveTo(x, y - s); ctx.lineTo(x + s * .26, y - s * .26); ctx.lineTo(x + s, y); ctx.lineTo(x + s * .26, y + s * .26);
+    ctx.lineTo(x, y + s); ctx.lineTo(x - s * .26, y + s * .26); ctx.lineTo(x - s, y); ctx.lineTo(x - s * .26, y - s * .26); ctx.fill();
+  }
+  function frame(ts) {
+    const t = ts / 1000, dt = Math.min(.05, t - last || .016); last = t;
+    mouse.x += (mouse.tx - mouse.x) * .05; mouse.y += (mouse.ty - mouse.y) * .05;
+    const mx = mouse.x + Math.sin(t * .18) * .25, my = mouse.y + Math.cos(t * .15) * .12;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const sky = ctx.createLinearGradient(0, 0, 0, H);
+    sky.addColorStop(0, '#0b0b17'); sky.addColorStop(.55, '#1b1745'); sky.addColorStop(1, '#3a2d86');
+    ctx.fillStyle = sky; ctx.fillRect(0, 0, W, H);
+    ctx.setTransform(dpr * scale, 0, 0, dpr * scale, dpr * ox, dpr * oy);
+    const mxp = 1070 - mx * 5, myp = 330 + Math.sin(t * .6) * 5 - my * 3;
+    const gl = ctx.createRadialGradient(mxp, myp, 0, mxp, myp, 560);
+    gl.addColorStop(0, `rgba(154,139,255,${.38 + Math.sin(t * .7) * .07})`); gl.addColorStop(1, 'rgba(154,139,255,0)');
+    ctx.globalAlpha = 1; ctx.fillStyle = gl; ctx.fillRect(-200, -200, DW + 400, DH + 400);
+    for (const s of stars) { ctx.globalAlpha = s.a * (.55 + .45 * Math.sin(t * s.s + s.p)); ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(s.x - mx * 3, s.y - my * 2, s.r, 0, 6.283); ctx.fill(); }
+    for (const k of sparks) spark(k.x - mx * 4, k.y - my * 3, k.s * (.85 + .15 * Math.sin(t * 1.6 + k.p)), .55 + .45 * Math.sin(t * 1.6 + k.p));
+    nextShoot -= dt;
+    if (!shoot && nextShoot <= 0 && !reduce) { shoot = { x: rnd(200, 1100), y: rnd(30, 220), vx: rnd(520, 760), vy: rnd(220, 340), life: 0 }; nextShoot = rnd(6, 13); }
+    if (shoot) {
+      shoot.life += dt; shoot.x += shoot.vx * dt; shoot.y += shoot.vy * dt;
+      const a = Math.max(0, 1 - shoot.life / 1.1), len = .16;
+      const g = ctx.createLinearGradient(shoot.x, shoot.y, shoot.x - shoot.vx * len, shoot.y - shoot.vy * len);
+      g.addColorStop(0, `rgba(255,255,255,${a})`); g.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.globalAlpha = 1; ctx.strokeStyle = g; ctx.lineWidth = 2.5; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(shoot.x, shoot.y); ctx.lineTo(shoot.x - shoot.vx * len, shoot.y - shoot.vy * len); ctx.stroke();
+      if (shoot.life > 1.1) shoot = null;
+    }
+    ctx.save(); ctx.globalAlpha = 1; ctx.beginPath();
+    ctx.rect(-400, -400, DW + 800, DH + 800); ctx.arc(mxp + 100, myp - 50, 165, 0, 6.283); ctx.clip('evenodd');
+    const mg = ctx.createLinearGradient(mxp - 200, myp - 200, mxp + 200, myp + 200);
+    mg.addColorStop(0, '#d8d1ff'); mg.addColorStop(1, '#8f7cff');
+    ctx.fillStyle = mg; ctx.beginPath(); ctx.arc(mxp - 20, myp + 10, 215, 0, 6.283); ctx.fill(); ctx.restore();
+    layers.forEach((L, i) => {
+      const dx = -mx * L.par, dy = -my * L.par * .5;
+      ctx.globalAlpha = 1; ctx.fillStyle = L.color;
+      for (const [x, h] of L.cols) ctx.fillRect(x + dx, h + dy, L.step * 2 + 1, DH + 400 - h);
+      if (i === 1) {
+        ctx.fillStyle = '#120f33';
+        for (const tx of [150, 470, 900, 1300]) {
+          const g = groundAt(L, tx) + 20 + dy, x = tx + dx, sway = Math.sin(t * .8 + tx) * 1.2;
+          ctx.fillRect(x, g - 110, 12, 110); ctx.fillRect(x - 24 + sway, g - 170, 60, 32); ctx.fillRect(x - 12 + sway, g - 202, 36, 32); ctx.fillRect(x - 24 + sway, g - 138, 60, 30);
+        }
+        const cx = (mouse.px - ox) / scale, cy = (mouse.py - oy) / scale;
+        for (const f of flies) {
+          f.p += dt * f.s; f.vx += Math.cos(f.p) * 14 * dt; f.vy += Math.sin(f.p * 1.3) * 10 * dt;
+          const ddx = f.x - cx, ddy = f.y - cy, d2 = ddx * ddx + ddy * ddy;
+          if (d2 < 22500) { const d = Math.sqrt(d2) || 1, push = (1 - d / 150) * 420 * dt; f.vx += (ddx / d) * push; f.vy += (ddy / d) * push; }
+          f.vx *= .985; f.vy *= .985; f.x += f.vx * dt; f.y += f.vy * dt;
+          if (f.x < -20) f.x = DW + 20; if (f.x > DW + 20) f.x = -20; f.y = Math.max(520, Math.min(840, f.y));
+          ctx.globalAlpha = .5 + .5 * Math.sin(t * 2 + f.p * 3); ctx.drawImage(glow, f.x + dx - 12, f.y + dy - 12, 24, 24);
+        }
+      }
+    });
+    ctx.globalAlpha = 1;
+    if (!reduce) requestAnimationFrame(frame);
+  }
+  resize();
+  if (!reduce) requestAnimationFrame(frame);
+  // The browser pauses the loop in a hidden tab and resumes the same one, so don't start another (that doubled the speed
+  // on every tab switch); just forget the time of the last frame.
+  document.addEventListener('visibilitychange', () => { last = 0; });
+})();
+
+
+// ---- glass bar once scrolled
+const nav = document.getElementById('nav');
+const onScroll = () => nav.classList.toggle('stuck', scrollY > 12);
+addEventListener('scroll', onScroll, { passive: true }); onScroll();
+</script>
+</body>
+</html>
