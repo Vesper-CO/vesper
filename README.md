@@ -55,6 +55,10 @@ npm run build   # build an installer for your system
 
 The [Platforms](.github/workflows/platforms.yml) workflow builds Vesper for every system on each push, and the [iOS](.github/workflows/ios-ipa.yml) workflow builds the .ipa.
 
+## Contributing
+
+Want to port a mod, fix something or suggest an idea? See [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## Legal
 
 - Minecraft, its assets and libraries belong to Mojang/Microsoft. Vesper never bundles or redistributes them: everything is downloaded from Mojang's servers onto your device, and you must own Minecraft: Java Edition. There is no offline or cracked mode.
