@@ -31,6 +31,7 @@ add_executable(Vesper
 
 target_link_libraries(Vesper
   "-F'${CMAKE_CURRENT_LIST_DIR}/resources/Frameworks'"
+  "-framework AVFoundation"
   "-framework CoreGraphics"
   "-framework Foundation"
   "-framework SafariServices"
@@ -65,7 +66,6 @@ if(EXISTS "${HORIZON_DIR}/libvesper_horizon.a")
     "-framework QuartzCore"
     "-framework AudioToolbox"
     "-framework CoreAudio"
-    "-framework AVFoundation"
     "-framework GameController"
     "-framework CoreHaptics"
     "-framework Security"
