@@ -68,6 +68,20 @@ pub fn slot_buttons() -> Vec<SlotButton> {
     SLOT_BUTTONS.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
+static OPEN_FOLDER: std::sync::OnceLock<fn(&std::path::Path)> = std::sync::OnceLock::new();
+
+/// Sets what shows a folder in the Files app (vesper-horizon, once at the start).
+pub fn on_open_folder(open: fn(&std::path::Path)) {
+    let _ = OPEN_FOLDER.set(open);
+}
+
+/// Shows a folder in the Files app, for the game's Open Pack Folder buttons.
+pub fn open_folder(path: &std::path::Path) {
+    if let Some(open) = OPEN_FOLDER.get() {
+        open(path);
+    }
+}
+
 // Studio's free camera, for Vesper's touch controls: while it flies with the pointer free, the
 // controls show the stick and turn the view by dragging, and taps on Studio's top bar and timeline
 // still click. Set by Horizon each client tick.

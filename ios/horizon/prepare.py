@@ -163,6 +163,15 @@ edit('crates/horizon-client/src/game/interface/pad/mod.rs', lambda s: rep(s, '''
         }
 '''))
 
+# Open Pack Folder: iOS starts no programs, so the folder opens in the Files app, through vesper-target.
+edit('crates/horizon-client/src/desktop.rs', lambda s: rep(s, '''pub fn open_path(path: &Path) -> io::Result<()> {
+''', '''pub fn open_path(path: &Path) -> io::Result<()> {
+    if cfg!(target_os = "ios") {
+        #[cfg(target_os = "ios")]
+        vesper_target::open_folder(&std::fs::canonicalize(path)?);
+        return Ok(());
+    }
+'''))
 edit('crates/horizon-client/Cargo.toml', lambda s: s if 'vesper-target' in s else
      s + '\n[target.\'cfg(target_os = "ios")\'.dependencies]\nvesper-target = { path = "../vesper-target" }\n')
 
@@ -221,6 +230,12 @@ import phone_shaders  # noqa: E402
 phone_shaders.apply(edit, rep)
 import phone_typing  # noqa: E402
 phone_typing.apply(edit, rep)
+import phone_sticks  # noqa: E402
+phone_sticks.apply(edit, rep)
+import phone_net  # noqa: E402
+phone_net.apply()
+import phone_hitboxes  # noqa: E402
+phone_hitboxes.apply(edit, rep)
 
 # The game waited for its next screen image with no time limit, so when the images didn't come back
 # (seen right after a shader pack was turned off) the picture froze for good. Now the wait ends after a

@@ -35,6 +35,7 @@ extern "C" fn run_game(_: *mut c_void) {
 /// executable, where Horizon reads it.
 fn start_game() {
     horizon_guest_stack::prepare_main();
+    vesper_target::on_open_folder(open_folder);
     horizon_mod_host::exit_if_compile_child();
     let startup = horizon_client::entry::prepare();
     let (mods, built) = chosen_mods(&enabled_mods());
@@ -45,6 +46,18 @@ fn start_game() {
         legacy_preferences: |_, _, _| {},
     });
     horizon_mod_host::main_with(mods, &[], built, startup);
+}
+
+/// The game's Open Pack Folder: the folder in the Files app (VesperHorizon.m).
+fn open_folder(path: &std::path::Path) {
+    unsafe extern "C" {
+        fn vesper_horizon_open_folder(path: *const std::ffi::c_char);
+    }
+    let Some(path) = path.to_str().and_then(|p| std::ffi::CString::new(p).ok()) else {
+        return;
+    };
+    // SAFETY: a NUL-terminated string that outlives the call; the app only reads it.
+    unsafe { vesper_horizon_open_folder(path.as_ptr()) };
 }
 
 /// The compiled-in mods among `on`, as entries and the matching `BuiltMod` list.
