@@ -182,6 +182,10 @@ CGRect VesperControlFrame(VesperControl *c, CGSize screen, CGFloat scale) {
         BOOL stretch = VesperControlStretches(c);
         w = side * (stretch ? c.w : 1);
         h = side * (stretch ? c.h : 1);
+        if (stretch && (c.w != 1 || c.h != 1)) { // made wider or taller: still whole on the screen
+            x = MAX(w / 2, MIN(screen.width - w / 2, x));
+            y = MAX(h / 2, MIN(screen.height - h / 2, y));
+        }
     }
     return CGRectMake(x - w / 2, y - h / 2, w, h);
 }
