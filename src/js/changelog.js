@@ -2,6 +2,20 @@
 // release was published on GitHub. Add an entry with every release (one newer than the running app shows as "Coming next").
 export const CHANGELOG = [
   {
+    version: '1.2.1', date: '2026-12-31',
+    title: 'Your buttons, your packs',
+    items: [
+      'iPhone, iPad and Android: a better touch controls editor. Change the width and height of every button, make any button press any key or mouse button, and move or resize the hotbar.',
+      'iPhone, iPad and Android: add your own texture packs, shader packs and mods from your phone\'s files, several at once. In the Java library, tap Add from Files on iPhone or Add from this phone on Android.',
+      'iPhone and iPad: a Hitboxes mod for Vesper Rust. It draws a box around other players that turns red when they are close enough to hit. It is off until you turn it on, and some servers may not allow it.',
+      'iPhone, iPad and Android: with a controller, you can walk right away after closing a chest or your inventory.',
+      'iPhone, iPad and Android: fixed a network protocol error when joining some older servers and proxy servers.',
+      'iPhone, iPad and Android: the touch buttons stay on the screen while Key Binds waits for a key, so you can press one.',
+      'iPhone and iPad: Spotify and other music keeps playing while the game is open, and Open Pack Folder opens the Files app.',
+      'Android: a button you had already placed now presses its new key after you change it.',
+    ],
+  },
+  {
     version: '1.2.0', date: '2026-12-27',
     title: 'Bedrock on PC, voice chat on phones',
     items: [
