@@ -64,7 +64,7 @@ impl Hooks for Mod {
         let eye = own.unwrap_or(event.view.camera);
         let reach = host
             .living(me)
-            .and_then(|living| host.living_attribute_value(living, "minecraft:entity_interaction_range"))
+            .and_then(|living| living.attribute_value(host, "minecraft:entity_interaction_range"))
             .unwrap_or(REACH);
         let mut lines = Vec::new();
         for e in event.entities {
