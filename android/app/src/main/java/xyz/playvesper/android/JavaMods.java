@@ -44,6 +44,7 @@ final class JavaMods {
             case "mod": return "mods";
             case "resourcepack": return "resourcepacks";
             case "shader": return "shaderpacks";
+            case "hmod": return "horizon-mods";
             default: throw new Game.Fail("Vesper can't install " + kind + " here.");
         }
     }
@@ -411,9 +412,11 @@ final class JavaMods {
 
     /**
      * What's in the profile: Vesper's installs (with their source) and any other file in mods, resourcepacks and
-     * shaderpacks (put there by hand): [{source, project, kind, filename, title, icon, versionName, enabled}].
+     * shaderpacks (added from the phone or by hand): [{source, project, kind, filename, title, icon, versionName,
+     * enabled}]. The Rust engine shares the packs, and has its own mods (.hmod in horizon-mods) in place of .jar ones.
      */
     static JSONArray installed(Context c) throws JSONException {
+        boolean rust = !"java".equals(JavaEngine.engine(c));
         JSONObject m = manifest(c);
         JSONArray items = m.getJSONArray("items"), out = new JSONArray();
         Set<String> known = new HashSet<>();
@@ -433,15 +436,31 @@ final class JavaMods {
             known.add(it.optString("kind") + "/" + fn);
         }
         if (changed) save(c, m);
-        for (int i = 0; i < items.length(); i++) out.put(items.getJSONObject(i));
-        for (String kind : new String[]{"mod", "resourcepack", "shader"}) {
+        for (int i = 0; i < items.length(); i++) {
+            if (!rust || !"mod".equals(items.getJSONObject(i).optString("kind"))) out.put(items.getJSONObject(i));
+        }
+        for (String kind : new String[]{rust ? "hmod" : "mod", "resourcepack", "shader"}) {
             File[] files = new File(Game.gameDir(c), folder(kind)).listFiles();
             for (File f : files == null ? new File[0] : files) {
                 String fn = f.getName();
                 boolean off = fn.endsWith(".disabled");
                 String base = off ? fn.substring(0, fn.length() - ".disabled".length()) : fn;
                 if (known.contains(kind + "/" + base) || fn.endsWith(".part") || fn.startsWith(".")) continue;
-                if ("mod".equals(kind) && !base.toLowerCase(Locale.ROOT).endsWith(".jar")) continue;
+                String lower = base.toLowerCase(Locale.ROOT);
+                if ("mod".equals(kind) && !lower.endsWith(".jar")) continue;
+                // The game keeps a shader pack's options beside it (<name>.txt).
+                if ("shader".equals(kind) && lower.endsWith(".txt")) continue;
+                if ("hmod".equals(kind)) {
+                    if (!lower.endsWith(".hmod")) continue;
+                    try {
+                        OwnFiles.Info mod = OwnFiles.inspect(f, base, true);
+                        out.put(new JSONObject().put("source", "file").put("project", "").put("kind", kind).put("filename", base)
+                                .put("title", mod.title).put("icon", "").put("versionName", mod.version).put("enabled", Game.modOn(c, mod.id)));
+                    } catch (Game.Fail ignored) {
+                        // The game can't read it either.
+                    }
+                    continue;
+                }
                 out.put(new JSONObject().put("source", "file").put("project", "").put("kind", kind).put("filename", base)
                         .put("title", base).put("icon", "").put("versionName", "").put("enabled", !off));
             }
@@ -455,6 +474,11 @@ final class JavaMods {
         File dir = new File(Game.gameDir(c), folder(kind));
         String fn = new File(filename).getName();
         File on = new File(dir, fn), off = new File(dir, fn + ".disabled");
+        if ("hmod".equals(kind)) {
+            if (!on.isFile()) throw new Game.Fail(fn + " isn't there any more.");
+            String id = OwnFiles.inspect(on, fn, true).id;
+            return Game.setModOn(c, id, !Game.modOn(c, id));
+        }
         if (on.isFile()) {
             if (!on.renameTo(off)) throw new Game.Fail("Couldn't switch it off.");
             return false;
@@ -466,10 +490,48 @@ final class JavaMods {
         throw new Game.Fail(fn + " isn't there any more.");
     }
 
+    /** Copies one of the player's own files into the profile (`f` is a copy to move): {title, kind}. */
+    static JSONObject add(Context c, File f, String name) throws JSONException {
+        if (Game.running(c)) throw new Game.Fail("The game is running. Add packs and mods once it has stopped.");
+        OwnFiles.Info info = OwnFiles.inspect(f, name, !"java".equals(JavaEngine.engine(c)));
+        File dir = new File(Game.gameDir(c), folder(info.kind)), dest = new File(dir, name);
+        JSONArray items = manifest(c).getJSONArray("items");
+        for (int i = 0; i < items.length(); i++) {
+            JSONObject it = items.getJSONObject(i);
+            if (info.kind.equals(it.optString("kind")) && name.equals(it.optString("filename"))) {
+                throw new Game.Fail(it.optString("title", name) + " is installed from the library already. Remove it first.");
+            }
+        }
+        //noinspection ResultOfMethodCallIgnored
+        dir.mkdirs();
+        if ("hmod".equals(info.kind)) {
+            // Another file of the same mod would be a second copy of it: the new one replaces it.
+            File[] files = dir.listFiles();
+            for (File other : files == null ? new File[0] : files) {
+                if (!other.getName().toLowerCase(Locale.ROOT).endsWith(".hmod")) continue;
+                try {
+                    if (info.id.equals(OwnFiles.inspect(other, other.getName(), true).id)) Game.deleteTree(other);
+                } catch (Game.Fail ignored) {
+                }
+            }
+        }
+        Game.deleteTree(dest);
+        Game.deleteTree(new File(dir, name + ".disabled"));
+        if (!f.renameTo(dest)) throw new Game.Fail("Couldn't save " + name + ".");
+        if (info.id != null) Game.setModOn(c, info.id, true);
+        return new JSONObject().put("title", info.title).put("kind", info.kind);
+    }
+
     static void remove(Context c, String kind, String filename) throws JSONException {
         if (Game.running(c)) throw new Game.Fail("The game is running. Remove mods once it has stopped.");
         File dir = new File(Game.gameDir(c), folder(kind));
         String fn = new File(filename).getName();
+        if ("hmod".equals(kind) && new File(dir, fn).isFile()) {
+            try {
+                Game.setModOn(c, OwnFiles.inspect(new File(dir, fn), fn, true).id, false);
+            } catch (Game.Fail ignored) {
+            }
+        }
         Game.deleteTree(new File(dir, fn));
         Game.deleteTree(new File(dir, fn + ".disabled"));
         JSONObject m = manifest(c);

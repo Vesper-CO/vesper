@@ -293,6 +293,17 @@ void vesper_horizon_quit(void) {
     [NSTimer scheduledTimerWithTimeInterval:0.05 repeats:NO block:^(NSTimer *t) { VesperHorizonEnded(1); }];
 }
 
+// The game's Open Pack Folder: its folder is in Vesper's documents, which Files shows.
+void vesper_horizon_open_folder(const char *path) {
+    NSString *p = @(path);
+    // A run loop timer, as above.
+    [NSTimer scheduledTimerWithTimeInterval:0.05 repeats:NO block:^(NSTimer *t) {
+        NSString *encoded = [p stringByAddingPercentEncodingWithAllowedCharacters:NSCharacterSet.URLPathAllowedCharacterSet];
+        NSURL *url = encoded ? [NSURL URLWithString:[@"shareddocuments://" stringByAppendingString:encoded]] : nil;
+        if (url) [UIApplication.sharedApplication openURL:url options:@{} completionHandler:nil];
+    }];
+}
+
 // Quit Game on the title screen (winit-vesper.rs): the game stays there, Vesper's page comes
 // back. Called on the game's stack, as above.
 void vesper_horizon_paused(void) {

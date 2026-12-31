@@ -436,6 +436,14 @@ static NSComparisonResult VPCompareVersion(NSString *a, NSString *b) {
     return [NSString stringWithFormat:@"%@.%@", stem, ext];
 }
 
++ (NSArray<NSString *> *)zipNames:(NSString *)path {
+    return [VPZip open:path].names;
+}
+
++ (NSData *)zipRead:(NSString *)path name:(NSString *)name limit:(unsigned long long)limit {
+    return [[VPZip open:path] read:name limit:limit];
+}
+
 + (NSString *)safeFileName:(NSString *)name {
     if (![name isKindOfClass:NSString.class]) return nil;
     NSCharacterSet *bad = [NSCharacterSet characterSetWithCharactersInString:@"/\\:*?\"<>|"];

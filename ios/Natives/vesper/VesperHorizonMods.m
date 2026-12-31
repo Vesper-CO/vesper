@@ -1,6 +1,7 @@
 #import "VesperHorizonMods.h"
 #import "VesperHorizon.h"
 #import "VesperHorizonProfiles.h"
+#import "VesperPacks.h"
 #import <CommonCrypto/CommonDigest.h>
 
 #ifdef VESPER_HORIZON
@@ -569,6 +570,130 @@ static void InstallShader(NSString *projectId, VesperReply reply) {
     });
 }
 
+#pragma mark - the player's own files
+
+// Files that didn't come from the library: imported here, or put into the folders with the Files app. There is no
+// list of them, only the folders. An id is "file:<folder>/<file name>".
+static NSString *const kFileId = @"file:";
+static const unsigned long long kMaxOwn = 2048ull << 20;
+
+static NSString *FolderName(VHMPlace place) { return DirFor(place).lastPathComponent; }
+
+/// The place and file name an id names; VHMPlaceNone for any other id.
+static VHMPlace OwnFile(NSString *projectId, NSString **name) {
+    if (![projectId hasPrefix:kFileId]) return VHMPlaceNone;
+    NSString *rest = [projectId substringFromIndex:kFileId.length];
+    for (NSNumber *n in @[@(VHMPlaceResource), @(VHMPlaceShader), @(VHMPlaceMod)]) {
+        NSString *folder = [FolderName(n.integerValue) stringByAppendingString:@"/"];
+        if (![rest hasPrefix:folder]) continue;
+        *name = [rest substringFromIndex:folder.length];
+        return SafeName(*name) ? n.integerValue : VHMPlaceNone;
+    }
+    return VHMPlaceNone;
+}
+
+/// id, name, version and native (YES: Rust source or a program, which iOS can't load) from a .hmod; nil if it isn't one.
+static NSDictionary *ModInfo(NSString *path) {
+    NSArray<NSString *> *names = [VesperPacks zipNames:path];
+    NSData *data = [names containsObject:@"horizon-mod.toml"] ? [VesperPacks zipRead:path name:@"horizon-mod.toml" limit:1 << 20] : nil;
+    NSString *text = data ? [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] : nil;
+    if (!text) return nil;
+    // The keys above the first [table].
+    NSRange table = [text rangeOfString:@"(?m)^\\s*\\[" options:NSRegularExpressionSearch];
+    NSString *top = table.location == NSNotFound ? text : [text substringToIndex:table.location];
+    NSString *(^key)(NSString *) = ^NSString *(NSString *k) {
+        NSRegularExpression *re = [NSRegularExpression regularExpressionWithPattern:
+            [NSString stringWithFormat:@"(?m)^\\s*%@\\s*=\\s*[\"']([^\"'\\n]*)[\"']", k] options:0 error:nil];
+        NSTextCheckingResult *m = [re firstMatchInString:top options:0 range:NSMakeRange(0, top.length)];
+        return m ? [top substringWithRange:[m rangeAtIndex:1]] : @"";
+    };
+    NSString *mid = key(@"id");
+    if ([mid rangeOfString:@"^[a-z][a-z0-9_-]{0,63}$" options:NSRegularExpressionSearch].location == NSNotFound) return nil;
+    BOOL native = ![names containsObject:@"mod.wasm"] && [text rangeOfString:@"(?m)^\\s*\\[native\\]" options:NSRegularExpressionSearch].location != NSNotFound;
+    return @{@"id": mid, @"name": key(@"name").length ? key(@"name") : mid, @"version": key(@"version"), @"native": @(native)};
+}
+
+/// What the player put into the folders, shaped like the list's entries. `mod` is a mod's id in the game's settings.
+static NSArray<NSDictionary *> *OwnItems(NSArray *items) {
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSMutableArray *out = [NSMutableArray array];
+    for (NSNumber *n in @[@(VHMPlaceMod), @(VHMPlaceResource), @(VHMPlaceShader)]) {
+        VHMPlace place = n.integerValue;
+        NSMutableSet *listed = [NSMutableSet set];
+        for (NSDictionary *i in items) if (!IsNative(Str(i[@"kind"])) && KindPlace(Str(i[@"kind"])) == place) [listed addObject:i[@"filename"]];
+        NSArray *names = [[fm contentsOfDirectoryAtPath:DirFor(place) error:nil] sortedArrayUsingSelector:@selector(localizedCaseInsensitiveCompare:)];
+        for (NSString *name in names) {
+            if (!SafeName(name) || [listed containsObject:name]) continue;
+            NSString *path = [DirFor(place) stringByAppendingPathComponent:name], *ext = name.pathExtension.lowercaseString;
+            BOOL dir = NO;
+            [fm fileExistsAtPath:path isDirectory:&dir];
+            NSString *kind = nil, *title = dir ? name : name.stringByDeletingPathExtension, *version = @"", *mod = nil;
+            if (place == VHMPlaceMod) {
+                NSDictionary *info = !dir && [ext isEqualToString:@"hmod"] ? ModInfo(path) : nil;
+                if (!info) continue;
+                kind = @"mod"; title = info[@"name"]; version = info[@"version"]; mod = info[@"id"];
+            } else if (place == VHMPlaceResource) {
+                if (dir ? [fm fileExistsAtPath:[path stringByAppendingPathComponent:@"pack.mcmeta"]] : [ext isEqualToString:@"zip"]) kind = @"resourcepack";
+            } else if (dir ? [fm fileExistsAtPath:[path stringByAppendingPathComponent:@"shaders"]] : [ext isEqualToString:@"zip"]) {
+                kind = @"shaderpack";
+            } else if (!dir && [ext isEqualToString:@"hshader"]) {
+                kind = @"shader";
+            }
+            if (!kind) continue;
+            NSMutableDictionary *h = [@{@"id": [NSString stringWithFormat:@"%@%@/%@", kFileId, FolderName(place), name], @"title": title,
+                                        @"version": version, @"filename": name, @"icon": @"", @"kind": kind, @"update": @NO,
+                                        @"summary": @"Added by you."} mutableCopy];
+            if (mod) { h[@"mod"] = mod; h[@"on"] = @(IsEnabled(mod)); }
+            if ([kind isEqualToString:@"shaderpack"]) h[@"on"] = @([PickedPack() isEqualToString:name]);
+            [out addObject:h];
+        }
+    }
+    return out;
+}
+
+static NSDictionary *OwnItem(NSString *projectId) {
+    NSString *name = nil;
+    if (OwnFile(projectId, &name) == VHMPlaceNone) return nil;
+    return ItemFor(OwnItems(ReadItems()), projectId);
+}
+
+/// Where a file goes and as what; nil and `error` for one the game can't use.
+static NSString *KindOf(NSString *path, NSString *name, VHMPlace *place, NSString **error) {
+    NSString *ext = name.pathExtension.lowercaseString;
+    NSString *(^no)(NSString *) = ^NSString *(NSString *why) {
+        *error = [NSString stringWithFormat:@"%@ %@", name, why];
+        return nil;
+    };
+    if ([ext isEqualToString:@"jar"]) return no(@"is a Java mod (Fabric, Forge). The Rust game on iPhone runs its own mods (.hmod) only.");
+    if ([ext isEqualToString:@"mrpack"]) return no(@"is a mod pack for the Java game, which the Rust game can't run.");
+    if ([@[@"mcpack", @"mcaddon", @"mcworld", @"mctemplate"] containsObject:ext]) return no(@"is for Bedrock. Switch to Bedrock at the top, then add it there.");
+    if ([ext isEqualToString:@"hshader"]) { *place = VHMPlaceShader; return @"shader"; }
+    if (![@[@"zip", @"hmod"] containsObject:ext]) return no(@"isn't a resource pack (.zip), a shader pack (.zip) or a mod (.hmod).");
+    NSArray<NSString *> *names = [VesperPacks zipNames:path];
+    if (!names.count) return no(@"can't be opened. It may not have downloaded completely.");
+    if ([ext isEqualToString:@"hmod"]) {
+        NSDictionary *info = ModInfo(path);
+        if (!info) return no(@"isn't a mod the game can read.");
+        if (Builtin()[info[@"id"]]) return no(@"is built into Vesper already. Turn it on in Discover.");
+        if ([info[@"native"] boolValue]) return no(@"is a native mod. iOS only runs code that came with the app, so it can't be added.");
+        *place = VHMPlaceMod;
+        return @"mod";
+    }
+    BOOL pack = NO, shaders = NO, nested = NO, bedrock = NO;
+    for (NSString *n in names) {
+        if ([n isEqualToString:@"pack.mcmeta"]) pack = YES;
+        else if ([n hasPrefix:@"shaders/"]) shaders = YES;
+        else if ([n isEqualToString:@"manifest.json"]) bedrock = YES;
+        else if ([n componentsSeparatedByString:@"/"].count == 2 && [n hasSuffix:@"/pack.mcmeta"]) nested = YES;
+        else if ([n rangeOfString:@"^[^/]+/shaders/" options:NSRegularExpressionSearch].location != NSNotFound) nested = YES;
+    }
+    if (pack) { *place = VHMPlaceResource; return @"resourcepack"; }
+    if (shaders) { *place = VHMPlaceShader; return @"shaderpack"; }
+    if (bedrock) return no(@"is a Bedrock pack. Switch to Bedrock at the top, then add it there.");
+    if (nested) return no(@"has the pack inside another folder. Unzip it in Files, open the folder with pack.mcmeta or shaders in it, and compress what's inside.");
+    return no(@"has no pack.mcmeta or shaders folder in it, so it isn't a pack for Java Edition.");
+}
+
 static NSDictionary *Hit(NSDictionary *p, NSArray *items) {
     NSDictionary *v = Pick(p);
     NSString *newest = Str(v[@"version"]);
@@ -771,8 +896,52 @@ static BOOL InGroup(NSDictionary *p, NSString *group) {
             if (p && !h[@"summary"]) h[@"summary"] = Str(p[@"summary"]);
             [out addObject:h];
         }
+        [out addObjectsFromArray:OwnItems(ReadItems())];
         reply(out, nil);
     });
+}
+
++ (NSString *)packsFolder {
+    // The other two as well, so there is a place to put things for anyone who looks in Files.
+    for (NSNumber *n in @[@(VHMPlaceMod), @(VHMPlaceShader), @(VHMPlaceResource)]) {
+        [NSFileManager.defaultManager createDirectoryAtPath:DirFor(n.integerValue) withIntermediateDirectories:YES attributes:nil error:nil];
+    }
+    return DirFor(VHMPlaceResource);
+}
+
++ (void)import:(NSArray<NSString *> *)paths reply:(VesperReply)reply {
+    NSFileManager *fm = NSFileManager.defaultManager;
+    [self packsFolder];
+    NSArray *items = ReadItems();
+    NSMutableArray *added = [NSMutableArray array], *errors = [NSMutableArray array];
+    for (NSString *path in paths) {
+        NSString *name = [VesperPacks safeFileName:path.lastPathComponent];
+        if (!SafeName(name)) { [errors addObject:@"A file has a name Vesper can't use. Rename it and try again."]; continue; }
+        if ([fm attributesOfItemAtPath:path error:nil].fileSize > kMaxOwn) { [errors addObject:[name stringByAppendingString:@" is too big."]]; continue; }
+        VHMPlace place = VHMPlaceNone;
+        NSString *problem = nil, *kind = KindOf(path, name, &place, &problem);
+        if (!kind) { [errors addObject:problem]; continue; }
+        NSDictionary *mod = place == VHMPlaceMod ? ModInfo(path) : nil, *clash = nil;
+        for (NSDictionary *i in items) {
+            BOOL sameFile = !IsNative(Str(i[@"kind"])) && KindPlace(Str(i[@"kind"])) == place && [Str(i[@"filename"]) isEqualToString:name];
+            if (sameFile || (mod && [i[@"id"] isEqualToString:mod[@"id"]])) clash = i;
+        }
+        if (clash) { [errors addObject:[NSString stringWithFormat:@"%@ is installed from the library already. Remove it first.", Str(clash[@"title"])]]; continue; }
+        // Another file of the same mod would be a second copy of it: the new one replaces it.
+        NSMutableArray *old = [NSMutableArray array];
+        if (mod) for (NSDictionary *i in OwnItems(items)) if ([i[@"mod"] isEqual:mod[@"id"]]) [old addObject:i[@"filename"]];
+        NSString *dir = DirFor(place), *part = [dir stringByAppendingPathComponent:[NSString stringWithFormat:@".%@.part", name]];
+        NSString *target = [dir stringByAppendingPathComponent:name];
+        NSError *error;
+        [fm removeItemAtPath:part error:nil];
+        if (![fm copyItemAtPath:path toPath:part error:&error]) { [errors addObject:error.localizedDescription]; [fm removeItemAtPath:part error:nil]; continue; }
+        for (NSString *o in old) [fm removeItemAtPath:[dir stringByAppendingPathComponent:o] error:nil];
+        [fm removeItemAtPath:target error:nil];
+        if (![fm moveItemAtPath:part toPath:target error:&error]) { [errors addObject:error.localizedDescription]; continue; }
+        if (mod) SetEnabled(mod[@"id"], YES);
+        [added addObject:@{@"title": mod ? mod[@"name"] : name.stringByDeletingPathExtension, @"kind": kind}];
+    }
+    Main(^{ reply(@{@"added": added, @"errors": errors}, nil); });
 }
 
 + (BOOL)isOn:(NSString *)projectId {
@@ -780,20 +949,30 @@ static BOOL InGroup(NSDictionary *p, NSString *group) {
 }
 
 + (void)toggle:(NSString *)projectId reply:(VesperReply)reply {
-    NSDictionary *item = ItemFor(ReadItems(), projectId ?: @"");
+    NSDictionary *own = OwnItem(projectId ?: @""), *item = own ?: ItemFor(ReadItems(), projectId ?: @"");
     if (!item) return reply(nil, @"That mod isn't installed.");
-    if (ModrinthId(projectId)) {
+    if (ModrinthId(projectId) || (own && [own[@"kind"] isEqualToString:@"shaderpack"])) {
         BOOL pick = ![PickedPack() isEqualToString:item[@"filename"]];
         if (!PickPack(pick ? item[@"filename"] : @"")) return reply(nil, @"Couldn't save the change.");
         return reply(@{@"on": @(pick)}, nil);
     }
     if (KindPlace(Str(item[@"kind"])) != VHMPlaceMod) return reply(nil, @"Packs are switched on in the game, under Options › Resource Packs or Shader Packs.");
-    BOOL on = !IsEnabled(projectId);
-    if (!SetEnabled(projectId, on)) return reply(nil, @"Couldn't save the change.");
+    NSString *mid = own ? own[@"mod"] : projectId;
+    BOOL on = !IsEnabled(mid);
+    if (!SetEnabled(mid, on)) return reply(nil, @"Couldn't save the change.");
     reply(@{@"on": @(on)}, nil);
 }
 
 + (void)remove:(NSString *)projectId reply:(VesperReply)reply {
+    NSDictionary *own = OwnItem(projectId ?: @"");
+    if (own) {
+        NSString *path = [DirFor(KindPlace(own[@"kind"])) stringByAppendingPathComponent:own[@"filename"]];
+        NSError *error;
+        if (![NSFileManager.defaultManager removeItemAtPath:path error:&error]) return reply(nil, error.localizedDescription);
+        if ([own[@"kind"] isEqualToString:@"shaderpack"] && [PickedPack() isEqualToString:own[@"filename"]]) PickPack(@"");
+        if (own[@"mod"]) SetEnabled(own[@"mod"], NO);
+        return reply(@{}, nil);
+    }
     NSMutableArray *items = ReadItems();
     NSDictionary *item = ItemFor(items, projectId ?: @"");
     if (!item) return reply(@{}, nil);

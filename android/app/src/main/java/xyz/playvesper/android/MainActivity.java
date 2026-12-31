@@ -2,6 +2,7 @@ package xyz.playvesper.android;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.content.ClipData;
 import android.content.Intent;
 import android.graphics.Color;
 import android.net.Uri;
@@ -11,6 +12,9 @@ import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * Vesper's home screen: the launcher page (assets/vesper-ui, the same page as Vesper for iOS) in a WebView.
@@ -72,19 +76,27 @@ public class MainActivity extends Activity {
         runOnUiThread(() -> requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 2));
     }
 
-    void pickFile() {
-        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
+    void pickFile(boolean many) {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+                .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, many);
         try {
             startActivityForResult(i, PICK);
         } catch (RuntimeException e) {
-            launcher.picked(null);
+            launcher.picked(new ArrayList<>());
         }
     }
 
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode == PICK) launcher.picked(resultCode == RESULT_OK && data != null ? data.getData() : null);
+        if (requestCode != PICK) return;
+        List<Uri> files = new ArrayList<>();
+        if (resultCode == RESULT_OK && data != null) {
+            ClipData several = data.getClipData();
+            for (int i = 0; several != null && i < several.getItemCount(); i++) files.add(several.getItemAt(i).getUri());
+            if (files.isEmpty() && data.getData() != null) files.add(data.getData());
+        }
+        launcher.picked(files);
     }
 
     @Override

@@ -399,23 +399,31 @@ final class Game {
     // A mod inside the game (ios/horizon/vesper-voice), off until turned on: "mod.voicechat:true" in the profile's
     // horizon-mods.txt, which the game's own Mods screen writes too.
 
-    private static final String VOICE = "mod.voicechat:";
-
     static boolean voiceChat(Context c) {
+        return modOn(c, "voicechat");
+    }
+
+    /** Whether the Rust game's mod `id` is on in this profile. */
+    static boolean modOn(Context c, String id) {
         for (String line : read(new File(gameDir(c), "horizon-mods.txt")).split("\n")) {
-            if (line.trim().equals(VOICE + "true")) return true;
+            if (line.trim().equals("mod." + id + ":true")) return true;
         }
         return false;
     }
 
     static boolean setVoiceChat(Context c, boolean on) {
         if (running(c)) throw new Fail("The game is running. Turn voice chat on or off in its Mods screen.");
+        return setModOn(c, "voicechat", on);
+    }
+
+    static boolean setModOn(Context c, String id, boolean on) {
+        String key = "mod." + id + ":";
         File file = new File(gameDir(c), "horizon-mods.txt");
         StringBuilder out = new StringBuilder();
         for (String line : read(file).split("\n")) {
-            if (!line.trim().isEmpty() && !line.trim().startsWith(VOICE)) out.append(line).append('\n');
+            if (!line.trim().isEmpty() && !line.trim().startsWith(key)) out.append(line).append('\n');
         }
-        out.append(VOICE).append(on).append('\n');
+        out.append(key).append(on).append('\n');
         if (!write(file, out.toString())) throw new Fail("Couldn't write horizon-mods.txt.");
         return on;
     }

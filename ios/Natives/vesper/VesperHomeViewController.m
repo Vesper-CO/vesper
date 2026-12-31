@@ -89,6 +89,7 @@ static NSError *VError(NSString *msg) {
 @property(nonatomic) NSArray<NSString *> *tabIds;
 @property(nonatomic) UIDocumentInteractionController *docController;
 @property(nonatomic, copy) VesperReply pendingPick;
+@property(nonatomic) BOOL pickForJava; // the picker's files are packs and mods for the Rust game
 @property(nonatomic) NSInteger lastTab;
 @end
 
@@ -342,7 +343,7 @@ static NSError *VError(NSString *msg) {
     } else if ([cmd isEqualToString:@"download"]) {
         [self download:str(@"url") id:str(@"id") fileName:str(@"fileName") reply:reply];
     } else if ([cmd isEqualToString:@"import_pick"]) {
-        [self importPick:reply];
+        [self importPick:NO reply:reply];
     } else if ([cmd isEqualToString:@"delete_pack"]) {
         NSError *error;
         NSString *p = [self libFile:str(@"file") error:&error];
@@ -380,6 +381,10 @@ static NSError *VError(NSString *msg) {
         [VesperHorizonMods install:str(@"id") reply:reply];
     } else if ([cmd isEqualToString:@"hzmods_installed"]) {
         [VesperHorizonMods installed:reply];
+    } else if ([cmd isEqualToString:@"hzmods_import"]) {
+        [self importPick:YES reply:reply];
+    } else if ([cmd isEqualToString:@"hzmods_folder"]) {
+        [self reveal:[VesperHorizonMods packsFolder] reply:reply];
     } else if ([cmd isEqualToString:@"hzmods_toggle"]) {
         [VesperHorizonMods toggle:str(@"id") reply:reply];
     } else if ([cmd isEqualToString:@"hzmods_remove"]) {
@@ -728,12 +733,13 @@ static NSError *VError(NSString *msg) {
     }];
 }
 
-- (void)importPick:(VesperReply)reply {
+- (void)importPick:(BOOL)java reply:(VesperReply)reply {
     if (self.pendingPick) self.pendingPick(nil, @"cancelled");
     self.pendingPick = reply;
+    self.pickForJava = java;
     UIDocumentPickerViewController *picker = [[UIDocumentPickerViewController alloc] initForOpeningContentTypes:@[UTTypeItem] asCopy:YES];
     picker.delegate = self;
-    picker.allowsMultipleSelection = NO;
+    picker.allowsMultipleSelection = java;
     [self presentViewController:picker animated:YES completion:nil];
 }
 
@@ -743,6 +749,7 @@ static NSError *VError(NSString *msg) {
     if (!reply) return;
     NSURL *url = urls.firstObject;
     if (!url) return reply(nil, @"cancelled");
+    if (self.pickForJava) return [self importJava:urls reply:reply];
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         NSString *name = [VesperPacks safeFileName:url.lastPathComponent] ?: @"import.zip";
         NSString *target = [self uniquePath:[self bedrockDir] name:name];
@@ -752,6 +759,18 @@ static NSError *VError(NSString *msg) {
         if (scoped) [url stopAccessingSecurityScopedResource];
         if (error) return reply(nil, error.localizedDescription);
         reply([self finish:target], nil);
+    });
+}
+
+/// Packs and mods for the Rust game (VesperHorizonMods). The picker's copies are Vesper's own, so they go afterwards.
+- (void)importJava:(NSArray<NSURL *> *)urls reply:(VesperReply)reply {
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        NSMutableArray<NSString *> *paths = [NSMutableArray array];
+        for (NSURL *url in urls) [paths addObject:url.path];
+        [VesperHorizonMods import:paths reply:^(id result, NSString *error) {
+            for (NSString *path in paths) [NSFileManager.defaultManager removeItemAtPath:path error:nil];
+            reply(result, error);
+        }];
     });
 }
 
