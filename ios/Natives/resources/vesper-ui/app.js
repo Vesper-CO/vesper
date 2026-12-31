@@ -494,10 +494,13 @@ async function pickFile() {
     if (!/cancel/i.test(String((err && err.message) || err))) fail(err);
   }
 }
-$('#import-btn').addEventListener('click', (e) => (isJava() ? javaSoonSheet() : FX.plusMenu(e.currentTarget, [
+$('#import-btn').addEventListener('click', (e) => FX.plusMenu(e.currentTarget, isJava() ? [
+  { label: 'Add packs or mods', icon: ICON.file, run: () => { show('library'); hzAdd($('#hz-add')); } },
+  { label: 'Browse the library', icon: ICON.pack, run: () => show('discover') },
+] : [
   { label: 'Paste a link', icon: ICON.link, run: () => importSheet(true) },
   { label: 'Choose a file', icon: ICON.file, run: pickFile },
-])));
+]));
 $('#import-btn2').addEventListener('click', () => importSheet());
 // ---------- edition switch ----------
 function setEd(ed, first = false) {
@@ -820,6 +823,7 @@ async function versionsSheet() {
 const HZ_GROUPS = [['vesper', 'Vesper'], ['mods', 'Mods'], ['shaders', 'Shaders'], ['native', 'Native']];
 const HZ_SORTS = [['relevance', 'Popular'], ['downloads', 'Most downloaded'], ['stars', 'Most stars'], ['updated', 'Recently updated'], ['name', 'Name']];
 const HZ_KIND = { mod: 'Mod', 'native-mod': 'Native mod', resourcepack: 'Resource pack', shader: 'Shader', shaderpack: 'Shader pack', datapack: 'Data pack' };
+const hzOwn = (p) => p.id.startsWith('file:'); // the player's own file
 const HZ_INTRO = {
   vesper: "Vesper's own mods, made for playing on a touch screen. They're built into the app: turn any on, and it works from the next game start.",
   shaders: "Iris shader packs from Modrinth. They're heavy on a phone: start with a light one like MakeUp Ultra Fast. One is on at a time. If the game won't start with a pack on, turn it off here.",
@@ -854,7 +858,7 @@ function hzItemHTML(p, i, where) {
   if (p.vesper) tags.push('<span class="tag vesper">Made for touch</span>');
   else if (p.support === 'built-in' && !p.installed) tags.push('<span class="tag ok">Built in</span>');
   const sub = where === 'lib'
-    ? `Version ${esc(p.version || '')}`
+    ? (p.version ? `Version ${esc(p.version)}` : esc(HZ_KIND[p.kind] || ''))
     : `${esc((p.authors || []).join(', '))}${p.downloads ? ` · ${num(p.downloads)} downloads` : ''}${p.updated ? ' · ' + ago(p.updated) : ''}`;
   const why = !hzCan(p) && !p.installed ? `<div class="desc muted small">${esc(hzWhy(p))}</div>` : '';
   return `<article class="item" data-i="${i}" data-w="${where}">
@@ -865,7 +869,7 @@ function hzItemHTML(p, i, where) {
       <div class="desc">${esc(p.summary || '')}</div>${why}
       <div class="tags">${tags.join('')}</div>
     </div>
-    <div class="actions">${hzButton(p, i, where)}${where === 'lib' ? `<button class="btn sm" data-hz-act="remove" data-i="${i}" data-w="lib">Remove</button>` : ''}<button class="btn sm" data-hz-act="info" data-i="${i}" data-w="${where}" aria-label="Details">${ICON.more}</button></div>
+    <div class="actions">${hzButton(p, i, where)}${where === 'lib' ? `<button class="btn sm" data-hz-act="remove" data-i="${i}" data-w="lib">Remove</button>` : ''}${hzOwn(p) ? '' : `<button class="btn sm" data-hz-act="info" data-i="${i}" data-w="${where}" aria-label="Details">${ICON.more}</button>`}</div>
   </article>`;
 }
 async function hzSearch(reset) {
@@ -913,7 +917,7 @@ async function hzLoadInstalled() {
   const el = $('#hz-installed');
   el.innerHTML = hz.installed.length
     ? hz.installed.map((p, i) => hzItemHTML({ ...p, name: p.title, installed: true, support: 'ok' }, i, 'lib')).join('')
-    : `<div class="empty">${ICON.empty}<b>No mods yet</b><span class="small">Get mods and packs from the mod library in Discover.</span><button class="btn primary sm" id="hz-go">Browse mods</button></div>`;
+    : `<div class="empty">${ICON.empty}<b>No mods yet</b><span class="small">Get mods and packs from the mod library in Discover, or add your own above.</span><button class="btn primary sm" id="hz-go">Browse mods</button></div>`;
   FX.reveal(el);
   profileLine();
   $('#hz-update-all').hidden = !hz.installed.some((p) => p.update);
@@ -1009,7 +1013,7 @@ document.addEventListener('click', async (e) => {
       b.setAttribute('aria-pressed', r.on);
       b.innerHTML = `<span class="hz-sw${r.on ? ' on' : ''}"></span>${r.on ? 'On' : 'Off'}`;
       // One shader pack at a time: the one that was on is off now.
-      if (p.id.startsWith('modrinth:') && r.on) {
+      if (p.kind === 'shaderpack' && r.on) {
         if (b.dataset.w === 'lib') hzLoadInstalled();
         else hz.hits.filter((h) => h.id !== p.id && h.on && h.id.startsWith('modrinth:')).forEach((h) => hzReplace(h.id, { on: false }));
       }
@@ -1027,6 +1031,26 @@ document.addEventListener('click', async (e) => {
   }
 });
 hzRenderControls();
+
+// The player's own packs and mods, from the Files app (VesperHorizonMods import:).
+async function hzAdd(btn) {
+  btn.disabled = true;
+  try {
+    const { added, errors } = await invoke('hzmods_import');
+    if (added.length) FX.haptic('success');
+    const pick = added.some((a) => a.kind === 'resourcepack') ? ' Turn it on in the game: Options › Resource Packs.'
+      : added.some((a) => a.kind === 'shaderpack') ? ' Turn it on below.'
+        : added.some((a) => a.kind === 'shader') ? ' Pick it in the game: Options › Shader Packs.' : '';
+    const done = !added.length ? '' : `Added ${added.length === 1 ? added[0].title : `${added.length} files`}.${pick}`;
+    if (errors.length) openSheet(`<h2>${added.length ? 'Not everything was added' : "Couldn't add it"}</h2>${done ? `<p>${esc(done)}</p>` : ''}${errors.map((e) => `<p class="muted">${esc(e)}</p>`).join('')}`);
+    else toast(done, false, 'ok');
+    await hzLoadInstalled();
+  } catch (e) {
+    if (!/cancel/i.test(String((e && e.message) || e))) fail(e);
+  } finally { btn.disabled = false; }
+}
+$('#hz-add').addEventListener('click', (e) => hzAdd(e.currentTarget));
+$('#hz-folder').addEventListener('click', () => invoke('hzmods_folder').catch(fail));
 
 // ---------- Horizon's log, for a bug report ----------
 function logSheet(title, text) {
@@ -1121,9 +1145,6 @@ async function receiveSheet() {
       FX.haptic('error');
     }
   };
-}
-function javaSoonSheet() {
-  openSheet(`<h2>Java Edition</h2>${horizonHTML()}`);
 }
 document.addEventListener('click', async (e) => {
   const s = e.target.closest('[data-soon]');
@@ -1362,7 +1383,8 @@ async function mockInvoke(cmd, args) {
     else if (cmd === 'profiles_remove') { st.profiles = st.profiles.filter((p) => p.id !== args.id); if (st.current === args.id) st.current = 'default'; }
     return JSON.parse(JSON.stringify(st));
   }
-  if (cmd === 'hzmods_installed') return [{ id: 'sample1', title: 'Better Lanterns', version: '1.1.0', kind: 'mod', icon: '', on: true, update: true, summary: 'A sample project.' }];
+  if (cmd === 'hzmods_import') { mockInvoke.own = true; return { added: [{ title: 'Faithful 32x', kind: 'resourcepack' }], errors: [] }; }
+  if (cmd === 'hzmods_installed') return [...(mockInvoke.own ? [{ id: 'file:resourcepacks/Faithful 32x.zip', title: 'Faithful 32x', version: '', kind: 'resourcepack', icon: '', summary: 'Added by you.' }] : []), { id: 'sample1', title: 'Better Lanterns', version: '1.1.0', kind: 'mod', icon: '', on: true, update: true, summary: 'A sample project.' }];
   if (cmd === 'hzmods_project') return { id: args.id, name: 'Better Lanterns', kind: 'mod', authors: ['someone'], version: '1.1.0', size: 240000, license: 'MIT', signed: true, description: 'A sample description.\nLine two.', support: 'ok', installed: false, page: 'https://playhorizon.dev/mods/sample', source: '' };
   if (cmd === 'hzmods_install') return { on: true, installed: true };
   if (cmd === 'hzmods_toggle') return { on: false };

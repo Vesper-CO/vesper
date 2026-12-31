@@ -17,6 +17,10 @@
 /// Replaces path and control characters; nil if nothing is left.
 + (NSString *)safeFileName:(NSString *)name;
 
+/// The files in a zip (nil if it isn't one that can be read), and one of them if it is at most `limit` bytes.
++ (NSArray<NSString *> *)zipNames:(NSString *)path;
++ (NSData *)zipRead:(NSString *)path name:(NSString *)name limit:(unsigned long long)limit;
+
 /// JSON with comments and trailing commas, as Bedrock accepts it.
 + (id)lenientJSON:(NSString *)text;
 

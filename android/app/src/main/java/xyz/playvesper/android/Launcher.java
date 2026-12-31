@@ -22,6 +22,7 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -41,6 +42,7 @@ final class Launcher {
     private final ExecutorService pool = Executors.newCachedThreadPool();
     private final ShareClient share;
     private int pendingPick = -1;
+    private boolean pickForJava; // the picker's files are the game's packs and mods, not Bedrock's
 
     Launcher(MainActivity activity) {
         this.activity = activity;
@@ -299,6 +301,15 @@ final class Launcher {
                         a.has("file") && !a.isNull("file") ? a.getString("file") : null, a.optString("title"), a.has("icon") ? a.optString("icon") : null);
             case "jmods_installed":
                 return JavaMods.installed(app);
+            case "jmods_import":
+            case "import_pick":
+                synchronized (this) {
+                    if (pendingPick >= 0) reply(pendingPick, false, "cancelled");
+                    pendingPick = id;
+                    pickForJava = cmd.equals("jmods_import");
+                }
+                activity.runOnUiThread(() -> activity.pickFile(cmd.equals("jmods_import")));
+                return LATER;
             case "jmods_toggle":
                 return new JSONObject().put("enabled", JavaMods.toggle(app, a.getString("kind"), a.getString("filename")));
             case "jmods_remove":
@@ -414,13 +425,6 @@ final class Launcher {
             case "reveal":
                 toast("Packs are kept inside Vesper. Tap Open in Minecraft to import one.");
                 return null;
-            case "import_pick":
-                synchronized (this) {
-                    if (pendingPick >= 0) reply(pendingPick, false, "cancelled");
-                    pendingPick = id;
-                }
-                activity.runOnUiThread(activity::pickFile);
-                return LATER;
             default:
                 throw new Game.Fail("Vesper for Android can't do that yet (" + cmd + ").");
         }
@@ -589,35 +593,67 @@ final class Launcher {
         return new JSONObject().put("shown", true);
     }
 
-    /** The file the player picked (MainActivity.pickFile), copied into the library. */
-    void picked(Uri uri) {
+    /** The files the player picked (MainActivity.pickFile), copied into the library: Bedrock's (one), or the game's. */
+    void picked(List<Uri> uris) {
         int id;
+        boolean java;
         synchronized (this) {
             id = pendingPick;
+            java = pickForJava;
             pendingPick = -1;
         }
         if (id < 0) return;
-        if (uri == null) {
+        if (uris.isEmpty()) {
             reply(id, false, "cancelled");
             return;
         }
         pool.execute(() -> {
             try {
-                String name = "import.zip";
-                try (Cursor cur = app.getContentResolver().query(uri, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
-                    if (cur != null && cur.moveToFirst() && cur.getString(0) != null) name = cur.getString(0);
+                if (java) {
+                    reply(id, true, addAll(uris));
+                    return;
                 }
-                File target = Packs.unique(Packs.dir(app), Packs.safeName(name));
-                try (InputStream in = app.getContentResolver().openInputStream(uri); OutputStream out = new FileOutputStream(target)) {
-                    if (in == null) throw new Game.Fail("Couldn't read that file.");
-                    byte[] buf = new byte[65536];
-                    int n;
-                    while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
-                }
+                File target = Packs.unique(Packs.dir(app), nameOf(uris.get(0)));
+                copy(uris.get(0), target);
                 reply(id, true, finish(target));
             } catch (Exception e) {
                 reply(id, false, e.getMessage() != null ? e.getMessage() : e.toString());
             }
         });
+    }
+
+    /** The player's own packs and mods into the profile (JavaMods.add): {added: [{title, kind}], errors: [text]}. */
+    private JSONObject addAll(List<Uri> uris) throws JSONException {
+        JSONArray added = new JSONArray(), errors = new JSONArray();
+        for (Uri uri : uris) {
+            // Beside the game's folder, so it can be moved there.
+            File part = new File(Game.gameDir(app), ".import.part");
+            try {
+                copy(uri, part);
+                added.put(JavaMods.add(app, part, nameOf(uri)));
+            } catch (Exception e) {
+                errors.put(e.getMessage() != null ? e.getMessage() : e.toString());
+            } finally {
+                Game.deleteTree(part);
+            }
+        }
+        return new JSONObject().put("added", added).put("errors", errors);
+    }
+
+    private String nameOf(Uri uri) {
+        String name = "import.zip";
+        try (Cursor cur = app.getContentResolver().query(uri, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (cur != null && cur.moveToFirst() && cur.getString(0) != null) name = cur.getString(0);
+        }
+        return Packs.safeName(name);
+    }
+
+    private void copy(Uri uri, File target) throws IOException {
+        try (InputStream in = app.getContentResolver().openInputStream(uri); OutputStream out = new FileOutputStream(target)) {
+            if (in == null) throw new Game.Fail("Couldn't read that file.");
+            byte[] buf = new byte[65536];
+            int n;
+            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+        }
     }
 }

@@ -49,6 +49,10 @@ import phone_typing  # noqa: E402
 phone_typing.apply(edit, rep)
 import phone_hotbar  # noqa: E402
 phone_hotbar.apply(edit, rep, 'vesper_android_glue', 'android')
+import phone_sticks  # noqa: E402
+phone_sticks.apply(edit, rep)
+import phone_net  # noqa: E402
+phone_net.apply()
 
 # ---------- 1. Horizon's desktop-only code ----------
 

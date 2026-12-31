@@ -369,7 +369,7 @@ function libHTML(x, i) {
 }
 
 async function loadLibrary() {
-  if (isJava()) return jEngine() ? jmLoadInstalled() : hzLoadInstalled();
+  if (isJava()) return jmLoadInstalled();
   try {
     state.lib = await invoke('library');
   } catch (e) {
@@ -494,10 +494,13 @@ async function pickFile() {
     if (!/cancel/i.test(String((err && err.message) || err))) fail(err);
   }
 }
-$('#import-btn').addEventListener('click', (e) => (isJava() ? javaSoonSheet() : FX.plusMenu(e.currentTarget, [
+$('#import-btn').addEventListener('click', (e) => FX.plusMenu(e.currentTarget, isJava() ? [
+  { label: 'Add packs or mods', icon: ICON.file, run: () => { show('library'); jmAdd($('#jm-add')); } },
+  ...(jEngine() ? [{ label: 'Browse the library', icon: ICON.pack, run: () => show('discover') }] : []),
+] : [
   { label: 'Paste a link', icon: ICON.link, run: () => importSheet(true) },
   { label: 'Choose a file', icon: ICON.file, run: pickFile },
-])));
+]));
 $('#import-btn2').addEventListener('click', () => importSheet());
 // ---------- edition switch ----------
 function setEd(ed, first = false) {
@@ -772,6 +775,9 @@ function renderHorizon() {
     jmSearch(true);
     if (!$('#jm-installed').closest('.page').hidden) jmLoadInstalled();
   }
+  // The list is the picked engine's.
+  const eng = String(jEngine());
+  if (horizon && isJava() && jm.listFor !== eng) { jm.listFor = eng; if (!$('#jm-installed').closest('.page').hidden) jmLoadInstalled(); }
 }
 async function refreshHorizon() {
   if (!window.__VESPER_APP__) return renderHorizon();
@@ -846,7 +852,7 @@ async function profilesSheet() {
     profiles = list;
     renderHorizon();
     profileLine();
-    hzLoadInstalled();
+    jmLoadInstalled();
     if (msg) toast(msg, false, 'ok');
   };
   const act = async (e) => {
@@ -1088,7 +1094,7 @@ hzRenderControls();
 // ---------- the Java engine's mod library: Modrinth and CurseForge, into the profile (JavaMods.java) ----------
 const JM_KINDS = [['mod', 'Mods'], ['modpack', 'Mod packs'], ['resourcepack', 'Resource packs'], ['shader', 'Shaders']];
 const JM_SORTS = [['relevance', 'Most relevant'], ['downloads', 'Most downloaded'], ['updated', 'Recently updated'], ['newest', 'Newest']];
-const JM_KIND = { mod: 'Mod', modpack: 'Mod pack', resourcepack: 'Resource pack', shader: 'Shader pack' };
+const JM_KIND = { mod: 'Mod', hmod: 'Mod', modpack: 'Mod pack', resourcepack: 'Resource pack', shader: 'Shader pack' };
 const LOADER_NAME = { vanilla: 'no mod loader', fabric: 'Fabric', quilt: 'Quilt' };
 const jm = { packing: '', source: store.get('jm.source', 'modrinth'), kind: 'mod', sort: 'relevance', query: '', compat: true, offset: 0, total: 0, hits: [], seq: 0, installed: [], shownFor: '' };
 const jEngine = () => !!(horizon && horizon.java && horizon.java.available && horizon.java.engine === 'java');
@@ -1175,16 +1181,18 @@ async function jmSearch(reset) {
   }
 }
 async function jmLoadInstalled() {
-  if (!isJava() || !jEngine()) return;
+  if (!isJava()) return;
   const line = $('#jm-prof-line');
+  $('#jm-add-what').textContent = jEngine() ? 'Mods (.jar), texture packs and shader packs (.zip) of your own.'
+    : 'Texture packs and shader packs (.zip) and mods (.hmod) of your own.';
   line.innerHTML = `In the profile <b>${esc(profileName())}</b>${profiles && profiles.profiles.length > 1 ? ' (<a href="#" data-hz="profiles">change</a>)' : ''}. Switch one off to keep it without loading it; changes apply the next time the game starts.`;
   try { jm.installed = await invoke('jmods_installed'); } catch (e) { return fail(e); }
   const el = $('#jm-installed');
   el.innerHTML = jm.installed.length
     ? jm.installed.map((p, i) => jmItemHTML(p, i, 'lib')).join('')
-    : `<div class="empty">${ICON.empty}<b>Nothing installed yet</b><span class="small">Get mods, resource packs and shaders from the mod library in Discover.</span><button class="btn primary sm" id="jm-go">Browse mods</button></div>`;
+    : `<div class="empty">${ICON.empty}<b>Nothing installed yet</b><span class="small">${jEngine() ? 'Get mods, resource packs and shaders from the mod library in Discover, or add your own above.' : 'Add your own above.'}</span>${jEngine() ? '<button class="btn primary sm" id="jm-go">Browse mods</button>' : ''}</div>`;
   FX.reveal(el);
-  $('#jm-update-all').hidden = !jm.installed.some((p) => p.source !== 'file');
+  $('#jm-update-all').hidden = !jEngine() || !jm.installed.some((p) => p.source !== 'file');
   const go = $('#jm-go');
   if (go) go.onclick = () => show('discover');
 }
@@ -1289,6 +1297,23 @@ $('#jm-sort').addEventListener('click', async (e) => {
   if (v && v !== jm.sort) { jm.sort = v; jmSearch(true); }
 });
 $('#jm-more').addEventListener('click', () => jmSearch(false));
+// The player's own packs and mods, picked on the phone (JavaMods.add).
+async function jmAdd(btn) {
+  btn.disabled = true;
+  try {
+    const { added, errors } = await invoke('jmods_import');
+    if (added.length) FX.haptic('success');
+    const pick = added.some((a) => a.kind === 'resourcepack') ? ' Turn it on in the game: Options › Resource Packs.'
+      : added.some((a) => a.kind === 'shader') ? ` Pick it in the game${jEngine() ? ' (needs Iris)' : ': Options › Shader Packs'}.` : '';
+    const done = !added.length ? '' : `Added ${added.length === 1 ? added[0].title : `${added.length} files`}.${pick}`;
+    if (errors.length) openSheet(`<h2>${added.length ? 'Not everything was added' : "Couldn't add it"}</h2>${done ? `<p>${esc(done)}</p>` : ''}${errors.map((e) => `<p class="muted">${esc(e)}</p>`).join('')}`);
+    else toast(done, false, 'ok');
+    await jmLoadInstalled();
+  } catch (e) {
+    if (!/cancel/i.test(String((e && e.message) || e))) fail(e);
+  } finally { btn.disabled = false; }
+}
+$('#jm-add').addEventListener('click', (e) => jmAdd(e.currentTarget));
 $('#jm-update-all').addEventListener('click', async (e) => {
   const b = e.currentTarget;
   b.disabled = true;
@@ -1448,9 +1473,6 @@ async function receiveSheet() {
       FX.haptic('error');
     }
   };
-}
-function javaSoonSheet() {
-  openSheet(`<h2>Java Edition</h2>${horizonHTML()}`);
 }
 document.addEventListener('click', async (e) => {
   const s = e.target.closest('[data-soon]');
