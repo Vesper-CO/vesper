@@ -37,7 +37,7 @@ The Java game on iPhone is [Horizon](https://github.com/horizon-rust/horizon). I
    This writes `mod.wasm`, records it in `[wasm]` in `horizon-mod.toml`, and packs
    `target/horizon-mod/<id>.hmod`. Don't edit `[wasm]` by hand. If your mod uses library mods,
    rebuild those with the same tool too.
-4. Put the `.hmod` on the phone: in Vesper's Java tab, add it as a mod. Or copy it with the Files app
+4. Put the `.hmod` on the phone: in Vesper, Java › Library › **Add from Files** (on Android, **Add from this phone**). Or copy it with the Files app
    into **On My iPhone → Vesper → Horizon → game → horizon-mods** (a profile other than Default uses
    `Horizon/profiles/<profile>/horizon-mods`). Restart the game.
 
