@@ -50,10 +50,8 @@ static const NSTimeInterval kHold = 0.32, kTap = 0.28, kDropHold = 0.45, kDropRe
 @property(nonatomic) BOOL toggle; // stays down until tapped again
 @property(nonatomic) BOOL still;  // Attack or Use that leaves the camera alone while a finger slides on it
 @property(nonatomic) BOOL on, lit;
-@property(nonatomic) CGPoint spot; // its centre as a fraction of the screen (from the layout)
-@property(nonatomic) CGFloat side; // its side at size 1, before the size setting
-@property(nonatomic) CGFloat scale; // its size in the layout
-@property(nonatomic) CGFloat wide, tall; // its width and height in the layout, on top of that
+@property(nonatomic) VesperControl *control; // the layout's: its place, size and shape
+@property(nonatomic) CGFloat wide, tall; // its shape, for its art
 @property(nonatomic) NSInteger slot; // a hotbar slot button's slot (0 to 8), else -1
 @property(nonatomic) BOOL selected, empty; // a slot button: its slot is the selected one, holds nothing
 - (void)paint;
@@ -66,7 +64,7 @@ static const NSTimeInterval kHold = 0.32, kTap = 0.28, kDropHold = 0.45, kDropRe
     if (!(self = [super initWithFrame:CGRectMake(0, 0, 48, 48)])) return nil;
     _name = name;
     _symbol = symbol;
-    _scale = _wide = _tall = 1;
+    _wide = _tall = 1;
     _slot = -1;
     self.userInteractionEnabled = NO;
     self.isAccessibilityElement = YES;
@@ -360,9 +358,7 @@ static const CGFloat kPinchStep = 1.25;
         b.action = action;
         b.toggle = c.toggle;
         b.still = !c.look;
-        b.spot = CGPointMake(c.x, c.y);
-        b.side = VesperControlBase(c.kind);
-        b.scale = c.size;
+        b.control = c;
         b.wide = c.w;
         b.tall = c.h;
         [b paint];
@@ -405,7 +401,7 @@ static const CGFloat kPinchStep = 1.25;
         for (VesperControl *c in layout) {
             if ([c.kind isEqualToString:@"joystick"]) { _stickSpot = CGPointMake(c.x, c.y); _stickScale = c.size; continue; }
             if ([c.kind isEqualToString:@"hotbar"]) continue;
-            if (i < _buttons.count) { _buttons[i].spot = CGPointMake(c.x, c.y); _buttons[i].scale = c.size; }
+            if (i < _buttons.count) _buttons[i].control = c;
             i++;
         }
         _lastHotbar = [self hotbarRect];
@@ -413,9 +409,9 @@ static const CGFloat kPinchStep = 1.25;
     UIEdgeInsets safe = self.safeAreaInsets;
     CGFloat w = screen.width, h = screen.height, u = _size;
     for (VHButton *b in _buttons) {
-        CGFloat side = b.side * b.scale * u;
-        b.bounds = CGRectMake(0, 0, side * b.wide, side * b.tall);
-        b.center = CGPointMake(b.spot.x * w, b.spot.y * h);
+        CGRect f = VesperControlFrame(b.control, screen, [self pixelScale]); // the editor's place for it
+        b.bounds = CGRectMake(0, 0, f.size.width, f.size.height);
+        b.center = CGPointMake(CGRectGetMidX(f), CGRectGetMidY(f));
     }
     if ([self hasStick]) {
         CGFloat r = [self stickRadius], k = kKnob * u * _stickScale;

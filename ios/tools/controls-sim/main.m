@@ -180,6 +180,9 @@ static void RunShapeChecks(UIView *host) {
         "{\"kind\":\"joystick\",\"w\":2,\"action\":\"KeyR\"},{\"kind\":\"slot\",\"action\":\"KeyR\"},{\"kind\":\"use\",\"action\":7}]}"), NULL);
     Check(odd.count == 4 && odd[0].w == 3 && odd[0].h == 0.5 && !odd[0].action && !odd[0].placed && odd[1].w == 1 && !odd[1].action && !odd[2].action && !odd[3].action,
           @"width and height kept in range, unknown keys and what can't have one left out");
+    VesperControl *edge = [VesperControl kind:@"jump" x:0.98 y:0.5];
+    edge.w = 3;
+    Check(CGRectGetMaxX(VesperControlFrame(edge, screen, scale)) <= screen.width + 0.01, @"a wide button at the edge stays on the screen");
     Check([VesperControlAction(wide) isEqualToString:[NSString stringWithFormat:@"key:%ld", (long)VesperControlKeyIndex(@"KeyR")]] && [VesperControlText(wide) isEqualToString:@"zoom"]
           && [VesperControlAction(mouse) isEqualToString:@"mouse:1"] && [VesperControlText(mouse) isEqualToString:@"RMB"], @"a button presses the key given to it and says so");
 
