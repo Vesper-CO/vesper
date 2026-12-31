@@ -18,6 +18,8 @@ extern uint8_t vesper_horizon_target(void);
 extern bool vesper_horizon_hold_uses(void);
 extern uint16_t vesper_horizon_hotbar(uint8_t *selected);
 extern void vesper_horizon_set_slot_buttons(const float *buttons, size_t count);
+extern void vesper_horizon_set_hotbar_place(float left, float top, float width);
+extern bool vesper_horizon_key_wanted(void);
 extern bool vesper_horizon_text_focused(void);
 extern bool vesper_horizon_text_area(double *out);
 extern uint8_t vesper_horizon_studio(float *out);
@@ -51,9 +53,11 @@ static const NSTimeInterval kHold = 0.32, kTap = 0.28, kDropHold = 0.45, kDropRe
 @property(nonatomic) CGPoint spot; // its centre as a fraction of the screen (from the layout)
 @property(nonatomic) CGFloat side; // its side at size 1, before the size setting
 @property(nonatomic) CGFloat scale; // its size in the layout
+@property(nonatomic) CGFloat wide, tall; // its width and height in the layout, on top of that
 @property(nonatomic) NSInteger slot; // a hotbar slot button's slot (0 to 8), else -1
 @property(nonatomic) BOOL selected, empty; // a slot button: its slot is the selected one, holds nothing
 - (void)paint;
+- (BOOL)binds;
 @end
 
 @implementation VHButton
@@ -62,7 +66,7 @@ static const NSTimeInterval kHold = 0.32, kTap = 0.28, kDropHold = 0.45, kDropRe
     if (!(self = [super initWithFrame:CGRectMake(0, 0, 48, 48)])) return nil;
     _name = name;
     _symbol = symbol;
-    _scale = 1;
+    _scale = _wide = _tall = 1;
     _slot = -1;
     self.userInteractionEnabled = NO;
     self.isAccessibilityElement = YES;
@@ -88,9 +92,15 @@ static const NSTimeInterval kHold = 0.32, kTap = 0.28, kDropHold = 0.45, kDropRe
 - (void)paint {
     [CATransaction begin];
     [CATransaction setDisableActions:YES]; // a press shows at once
-    self.layer.contents = (__bridge id)(_slot >= 0 ? VesperSlotArt(_empty ? _text : nil, _selected, _lit)
-                                                   : VesperControlArt(_symbol, _text, _lit || _on));
+    self.layer.contents = (__bridge id)(_slot >= 0 ? VesperSlotArtShaped(_empty ? _text : nil, _selected, _lit, _wide, _tall)
+                                                   : VesperControlArtShaped(_symbol, _text, _lit || _on, _wide, _tall));
     [CATransaction commit];
+}
+
+// Presses a key, a hotbar slot or a mouse button, which Key Binds can take; not Escape, which unbinds.
+- (BOOL)binds {
+    if ([_action isEqualToString:[NSString stringWithFormat:@"key:%u", VHKeyEscape]]) return NO;
+    return [_action hasPrefix:@"key:"] || [_action hasPrefix:@"slot:"] || [_action hasPrefix:@"mouse:"];
 }
 
 @end
@@ -101,6 +111,7 @@ static const NSTimeInterval kHold = 0.32, kTap = 0.28, kDropHold = 0.45, kDropRe
 @property(nonatomic) NSTimeInterval began;
 @property(nonatomic) BOOL holding; // look touch turned into breaking, or using the item in hand
 @property(nonatomic) unsigned holdButton; // the mouse button it holds
+@property(nonatomic) BOOL momentary; // a toggle pressed like a plain button
 @property(nonatomic) BOOL pressed, releaseOnPress; // a menu click, pressed a frame after the move
 @property(nonatomic, weak) VHButton *button;
 @property(nonatomic) NSTimer *holdTimer;
@@ -122,7 +133,7 @@ static const NSTimeInterval kHold = 0.32, kTap = 0.28, kDropHold = 0.45, kDropRe
 @property(nonatomic) UIView *stickBase, *stickKnob;
 @property(nonatomic) CGPoint stickSpot; // the joystick's centre as a fraction of the screen
 @property(nonatomic) CGFloat stickScale; // its size in the layout
-@property(nonatomic) BOOL hotbar; // the layout has the hotbar: a tap on it picks a slot
+@property(nonatomic) VesperControl *hotbar; // the layout's hotbar, or nil: a tap on it picks a slot
 @property(nonatomic) BOOL gestures; // a tap on the world uses or hits, a hold breaks (else only Attack and Use do)
 @property(nonatomic) BOOL defaultLayout; // no saved layout: placed as before the editor, each layout pass
 @property(nonatomic) NSTimeInterval stamp; // the layout file's time when it was read
@@ -130,6 +141,7 @@ static const NSTimeInterval kHold = 0.32, kTap = 0.28, kDropHold = 0.45, kDropRe
 @property(nonatomic) CGRect lastHotbar;
 @property(nonatomic) NSMutableSet<NSNumber *> *stickKeys;
 @property(nonatomic) BOOL captured, editing;
+@property(nonatomic) BOOL keyWanted; // Key Binds waits for a key: the buttons show over the menu, to press one
 // Studio's free camera flying with the pointer free: the stick and the fly buttons show, a drag on the
 // world turns the view, and taps on Studio's top bar and timeline (fractions of the screen) still click.
 @property(nonatomic) BOOL fly, studioMenu;
@@ -318,11 +330,11 @@ static const CGFloat kPinchStep = 1.25;
     _defaultLayout = saved == nil;
     _gestures = VesperControlsScreenGestures();
     NSArray<VesperControl *> *layout = saved ?: VesperControlsDefault(self.bounds.size, self.safeAreaInsets, [self pixelScale]);
-    _hotbar = NO;
+    _hotbar = nil;
     _stickBase.hidden = _stickKnob.hidden = YES;
     _stickSpot = CGPointMake(-1, -1);
     for (VesperControl *c in layout) {
-        if ([c.kind isEqualToString:@"hotbar"]) { _hotbar = YES; continue; }
+        if ([c.kind isEqualToString:@"hotbar"]) { _hotbar = c; continue; }
         if ([c.kind isEqualToString:@"joystick"]) {
             _stickSpot = CGPointMake(c.x, c.y);
             _stickScale = c.size;
@@ -331,9 +343,10 @@ static const CGFloat kPinchStep = 1.25;
         }
         NSString *action = VesperControlAction(c);
         if (!action.length) continue;
-        NSString *glyph = VesperControlGlyph(c.kind);
+        NSString *glyph = VesperControlShowsText(c) ? @"" : VesperControlGlyph(c.kind);
         VHButton *b = [[VHButton alloc] initWithName:VesperControlName(c.kind) symbol:glyph.length ? glyph : nil];
         if (!glyph.length) {
+            b.symbol = nil;
             b.text = VesperControlText(c);
             b.accessibilityLabel = [NSString stringWithFormat:@"Key %@", b.text];
             [b paint];
@@ -350,6 +363,9 @@ static const CGFloat kPinchStep = 1.25;
         b.spot = CGPointMake(c.x, c.y);
         b.side = VesperControlBase(c.kind);
         b.scale = c.size;
+        b.wide = c.w;
+        b.tall = c.h;
+        [b paint];
         b.alpha = c.opacity;
         [_buttons addObject:b];
         [self insertSubview:b belowSubview:_back];
@@ -398,7 +414,7 @@ static const CGFloat kPinchStep = 1.25;
     CGFloat w = screen.width, h = screen.height, u = _size;
     for (VHButton *b in _buttons) {
         CGFloat side = b.side * b.scale * u;
-        b.bounds = CGRectMake(0, 0, side, side);
+        b.bounds = CGRectMake(0, 0, side * b.wide, side * b.tall);
         b.center = CGPointMake(b.spot.x * w, b.spot.y * h);
     }
     if ([self hasStick]) {
@@ -426,6 +442,10 @@ static const CGFloat kPinchStep = 1.25;
         x = place.origin.x + step;
     }
     [self sendSlotButtons];
+    // Where the player put the hotbar, for the game to draw it there.
+    CGRect bar = [self barRect];
+    if (_hotbar.placed && w > 0 && h > 0) vesper_horizon_set_hotbar_place(bar.origin.x / w, bar.origin.y / h, bar.size.width / w);
+    else vesper_horizon_set_hotbar_place(0, 0, 0);
 }
 
 // Where the slot buttons are, for the game to draw their items in them: none while they're hidden.
@@ -463,7 +483,12 @@ static const CGFloat kPinchStep = 1.25;
 
 #pragma mark - hotbar
 
-// Where the game draws its hotbar, in this view's points.
+// Where the hotbar is: the player's place for it, else the game's.
+- (CGRect)barRect {
+    return _hotbar.placed ? VesperControlFrame(_hotbar, self.bounds.size, [self pixelScale]) : [self hotbarRect];
+}
+
+// Where the game puts its hotbar, in this view's points.
 - (CGRect)hotbarRect {
     return VesperControlsHotbarRect(self.bounds.size, [self pixelScale]);
 }
@@ -471,8 +496,8 @@ static const CGFloat kPinchStep = 1.25;
 // The slot (0 to 8) under p, or -1. A little above the bar counts too.
 - (NSInteger)slotAt:(CGPoint)p {
     if (!_hotbar) return -1;
-    CGRect r = [self hotbarRect];
-    if (p.x < r.origin.x || p.x >= CGRectGetMaxX(r) || p.y < r.origin.y - 8) return -1;
+    CGRect r = [self barRect];
+    if (p.x < r.origin.x || p.x >= CGRectGetMaxX(r) || p.y < r.origin.y - 8 || p.y > CGRectGetMaxY(r) + 8) return -1;
     return MIN(8, MAX(0, (NSInteger)floor((p.x - r.origin.x) / (r.size.width / 9))));
 }
 
@@ -495,13 +520,16 @@ static const CGFloat kPinchStep = 1.25;
     VesperMouseKeysUpdate(captured, _editing || self.window == nil, self.superview);
     _voiceState = VesperVoiceUpdate(self.superview);
     BOOL pad = VesperGamepadInUse() || VesperMouseInUse();
-    BOOL changed = captured != _captured || fly != _fly || pad != _padInUse;
+    BOOL wanted = !captured && vesper_horizon_key_wanted();
+    BOOL changed = captured != _captured || fly != _fly || pad != _padInUse || wanted != _keyWanted;
+    _keyWanted = wanted;
     _captured = captured;
     _fly = fly;
     _padInUse = pad;
-    for (VHButton *b in _buttons) b.hidden = pad || !(captured || (fly && [self flies:b]));
+    for (VHButton *b in _buttons) b.hidden = pad || !(captured || (fly && [self flies:b]) || (wanted && [b binds]));
     [self refreshVoice];
-    _back.hidden = _edit.hidden = _quick.hidden = pad || captured;
+    _back.hidden = pad || captured;
+    _edit.hidden = _quick.hidden = pad || captured || wanted;
     _stickBase.hidden = _stickKnob.hidden = pad || !(captured || fly) || ![self hasStick];
     if (changed) {
         [self releaseAll];
@@ -800,7 +828,8 @@ static const CGFloat kPinchStep = 1.25;
             if (b.hidden || !CGRectContainsPoint(CGRectInset(b.frame, -6, -6), p)) continue;
             s.role = VHRoleButton;
             s.button = b;
-            if (b.toggle && !_fly) {
+            s.momentary = _fly || _keyWanted;
+            if (b.toggle && !s.momentary) {
                 b.on = !b.on;
                 [self perform:b.action down:b.on];
             } else {
@@ -918,7 +947,7 @@ static const CGFloat kPinchStep = 1.25;
             case VHRolePinch: [self pinchMoved]; break;
             case VHRolePoint: [self pointAt:p]; break;
             case VHRoleHotbar: {
-                CGRect bar = [self hotbarRect];
+                CGRect bar = [self barRect];
                 NSInteger slot = MIN(8, MAX(0, (NSInteger)floor((p.x - bar.origin.x) / (bar.size.width / 9))));
                 if (slot != (NSInteger)s.start.x) {
                     [self selectSlot:slot];
@@ -960,7 +989,7 @@ static const CGFloat kPinchStep = 1.25;
     [s.holdTimer invalidate];
     switch (s.role) {
         case VHRoleButton:
-            if (!s.button.toggle || _fly) [self perform:s.button.action down:NO];
+            if (!s.button.toggle || _fly || s.momentary) [self perform:s.button.action down:NO];
             [self paint:s.button down:NO];
             if ([s.button.action isEqualToString:@"edit"] && !cancelled) {
                 [_touches removeObjectForKey:t];

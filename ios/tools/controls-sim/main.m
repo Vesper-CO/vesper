@@ -2,7 +2,8 @@
 // VesperControlsEditor.m and VesperHorizonControls.m as the app has them, with Horizon's input
 // functions recorded instead of sent. run.sh builds it and runs it twice over:
 //   VCE_STATE=test   checks: the default layout, the file (saving, reading, broken ones), the keys,
-//                    the editor (dragging, snapping, the bin, adding, reset) and the controls in
+//                    the editor (dragging, snapping, the bin, adding, reset, width and height, any
+//                    button's key, the hotbar moved) and the controls in
 //                    play (a custom key button, a sprint toggle, no hotbar, the editor from a menu)
 //                    with touches made up in code; prints PASS or FAIL lines, exits 1 on a failure
 //   VCE_STATE=<a state>  the screen in that state, for a screenshot (see Show below)
@@ -44,6 +45,11 @@ void vesper_horizon_set_slot_buttons(const float *b, size_t n) {
     for (size_t i = 0; i < n; i++) [list addObject:@[@(b[i * 5]), @(b[i * 5 + 1]), @(b[i * 5 + 2]), @(b[i * 5 + 3]), @(b[i * 5 + 4])]];
     gSlotButtons = list;
 }
+// Where the player put the hotbar, as last sent, and whether Key Binds waits for a key.
+static CGRect gHotbarPlace;
+void vesper_horizon_set_hotbar_place(float left, float top, float width) { gHotbarPlace = CGRectMake(left, top, width, 0); }
+static BOOL gKeyWanted;
+bool vesper_horizon_key_wanted(void) { return gKeyWanted; }
 // Studio's free camera as a test sets it: flags (1 flying, 2 a top bar menu open), bars' fractions.
 static uint8_t gStudio = 0;
 static float gStudioTop = 0, gStudioBottom = 0;
@@ -114,7 +120,7 @@ static VesperControl *Find(NSArray<VesperControl *> *list, NSString *kind) {
 @property(nonatomic) NSMutableArray<VesperControl *> *controls;
 @property(nonatomic, copy) NSString *selected;
 @property(nonatomic) BOOL isDefault;
-@property(nonatomic) UIView *canvas, *toolbar, *lineX, *inspector, *sheet;
+@property(nonatomic) UIView *canvas, *toolbar, *lineX, *inspector, *sheet, *grip;
 @property(nonatomic) UIControl *trash;
 - (void)showPalette;
 - (void)showKeys;
@@ -125,6 +131,133 @@ static VesperControl *Find(NSArray<VesperControl *> *list, NSString *kind) {
 - (BOOL)importText:(NSString *)text;
 @property(nonatomic) BOOL gestures;
 @end
+
+// The view somewhere in this one with this label.
+static UIView *Labelled(UIView *view, NSString *label) {
+    for (UIView *v in view.subviews) {
+        if ([v.accessibilityLabel isEqualToString:label]) return v;
+        UIView *in = Labelled(v, label);
+        if (in) return in;
+    }
+    return nil;
+}
+static UIControl *Slider(UIView *panel, NSString *label) {
+    for (UIView *v in panel.subviews) if ([v isKindOfClass:UIControl.class] && [v.accessibilityLabel isEqualToString:label]) return (UIControl *)v;
+    return nil;
+}
+static void Tap(UIView *v) { [(UIControl *)v sendActionsForControlEvents:UIControlEventTouchUpInside]; }
+
+// Width and height, another key on any button, the hotbar moved, and Key Binds waiting for a key.
+static void RunShapeChecks(UIView *host) {
+    CGSize screen = host.bounds.size;
+    CGFloat scale = host.window.screen.scale;
+    NSData *(^bytes)(NSString *) = ^(NSString *s) { return [s dataUsingEncoding:NSUTF8StringEncoding]; };
+
+    // A layout from before: everything as it was, and saved again without the new fields.
+    NSArray<VesperControl *> *old = VesperControlsParse(bytes(@"{\"version\":1,\"controls\":[{\"id\":\"j\",\"kind\":\"jump\",\"x\":0.9,\"y\":0.6,\"size\":1.5},"
+        "{\"id\":\"h\",\"kind\":\"hotbar\",\"x\":0.2,\"y\":0.2,\"size\":2}]}"), NULL);
+    CGRect jf = VesperControlFrame(old[0], screen, scale);
+    CGFloat side = VesperControlBase(@"jump") * 1.5 * VesperControlsUnit();
+    Check(fabs(jf.size.width - side) < 0.01 && fabs(jf.size.height - side) < 0.01 && !VesperControlShowsText(old[0]), @"an older layout: a button is as it was");
+    Check(CGRectEqualToRect(VesperControlFrame(old[1], screen, scale), VesperControlsHotbarRect(screen, scale)), @"an older layout: the hotbar is where the game has it");
+    NSDictionary *plain = [NSJSONSerialization JSONObjectWithData:VesperControlsJSON(old, YES, NO) options:0 error:nil];
+    BOOL none = YES;
+    for (NSDictionary *d in plain[@"controls"]) for (NSString *k in @[@"w", @"h", @"action", @"placed"]) if (d[k]) none = NO;
+    Check(none && [plain[@"version"] isEqual:@1], @"an older layout: saved again without new fields");
+
+    // The new fields, through a share code, and out of range.
+    VesperControl *wide = [VesperControl kind:@"jump" x:0.7 y:0.3];
+    wide.w = 2; wide.h = 0.75; wide.action = @"KeyR"; wide.label = @"zoom"; wide.toggle = YES;
+    VesperControl *mouse = [VesperControl kind:@"key" x:0.4 y:0.3];
+    mouse.key = @"KeyG"; mouse.action = @"mouse:1"; mouse.look = NO;
+    VesperControl *bar = [VesperControl kind:@"hotbar" x:0.5 y:0.3];
+    bar.placed = YES; bar.size = 1.2;
+    NSArray<VesperControl *> *back = VesperControlsParse(VesperControlsDecodeShare(VesperControlsShareCode(@[wide, mouse, bar], YES)), NULL);
+    Check(back.count == 3 && back[0].w == 2 && back[0].h == 0.75 && [back[0].action isEqualToString:@"KeyR"] && [back[0].label isEqualToString:@"zoom"] && back[0].toggle
+          && [back[1].action isEqualToString:@"mouse:1"] && [back[1].key isEqualToString:@"KeyG"] && !back[1].look && back[2].placed && back[2].size == 1.2,
+          @"width, height, key and hotbar place: read back from a share code");
+    NSArray<VesperControl *> *odd = VesperControlsParse(bytes(@"{\"controls\":[{\"kind\":\"jump\",\"w\":99,\"h\":0,\"action\":\"NoSuchKey\",\"placed\":true},"
+        "{\"kind\":\"joystick\",\"w\":2,\"action\":\"KeyR\"},{\"kind\":\"slot\",\"action\":\"KeyR\"},{\"kind\":\"use\",\"action\":7}]}"), NULL);
+    Check(odd.count == 4 && odd[0].w == 3 && odd[0].h == 0.5 && !odd[0].action && !odd[0].placed && odd[1].w == 1 && !odd[1].action && !odd[2].action && !odd[3].action,
+          @"width and height kept in range, unknown keys and what can't have one left out");
+    Check([VesperControlAction(wide) isEqualToString:[NSString stringWithFormat:@"key:%ld", (long)VesperControlKeyIndex(@"KeyR")]] && [VesperControlText(wide) isEqualToString:@"zoom"]
+          && [VesperControlAction(mouse) isEqualToString:@"mouse:1"] && [VesperControlText(mouse) isEqualToString:@"RMB"], @"a button presses the key given to it and says so");
+
+    // The editor: the sliders' and the handle's sizes, the key picker on any button, the hotbar dragged.
+    VesperControlsSave(@[[VesperControl kind:@"jump" x:0.7 y:0.3], [VesperControl kind:@"hotbar" x:0.5 y:0.95]], YES);
+    VesperControlsEditor *ed = [[VesperControlsEditor alloc] initWithFrame:host.bounds overGame:NO];
+    [host addSubview:ed];
+    [ed layoutIfNeeded];
+    VesperControl *jump = ed.controls[0], *hot = ed.controls[1];
+    [ed select:jump.ident];
+    Check(Slider(ed.inspector, @"Width") && Slider(ed.inspector, @"Height") && Labelled(ed.inspector, @"Key Spc") && !ed.grip.hidden, @"editor: a button has width, height, a key and a handle");
+    UIControl *slider = Slider(ed.inspector, @"Width");
+    [slider setValue:@2 forKey:@"value"];
+    [slider sendActionsForControlEvents:UIControlEventValueChanged];
+    Check(jump.w == 2 && jump.h == 1 && jump.size == 1, @"editor: the width slider changes only the width");
+    CGPoint g = ed.grip.center;
+    Drag(ed, g, CGPointMake(g.x, g.y + 40));
+    Check(jump.h > 1.5 && fabs(jump.w - 2) < 0.06 && fabs(jump.x - 0.7) < 0.001, [NSString stringWithFormat:@"editor: the handle pulled down makes it taller (%.2f x %.2f)", jump.w, jump.h]);
+    [ed showKeys];
+    Tap(Labelled(ed.sheet, @"KeyR"));
+    Check([jump.action isEqualToString:@"KeyR"] && ed.sheet == nil, @"editor: the jump button given R");
+    [ed showKeys];
+    Tap(Labelled(ed.sheet, @"mouse:0"));
+    Check([jump.action isEqualToString:@"mouse:0"] && Labelled(ed.inspector, @"Sliding on this button turns the camera"), @"editor: the jump button given the left mouse button");
+    [ed showKeys];
+    Tap(Labelled(ed.sheet, [@"Its own: " stringByAppendingString:VesperControlName(@"jump")]));
+    Check(jump.action == nil && [VesperControlAction(jump) isEqualToString:@"key:4"], @"editor: and its own key again");
+    CGRect usual = VesperControlsHotbarRect(screen, scale);
+    Drag(ed, CGPointMake(CGRectGetMidX(usual), CGRectGetMidY(usual)), CGPointMake(CGRectGetMidX(usual) + 60, screen.height * 0.6));
+    CGRect moved = VesperControlFrame(hot, screen, scale);
+    Check(hot.placed && fabs(CGRectGetMidX(moved) - CGRectGetMidX(usual) - 60) < 1 && fabs(CGRectGetMidY(moved) - screen.height * 0.6) < 1 && fabs(moved.size.width - usual.size.width) < 0.5,
+          @"editor: the hotbar dragged to a new place, as big as before");
+    [ed close:YES];
+    Spin(0.4);
+
+    // In play: the game is told the place, a tap there picks a slot, and none where the bar was.
+    UIView *game = [[UIView alloc] initWithFrame:host.bounds];
+    [host addSubview:game];
+    VesperHorizonControls *controls = [[VesperHorizonControls alloc] initWithFrame:game.bounds];
+    [game addSubview:controls];
+    [controls layoutIfNeeded];
+    Check(fabs(gHotbarPlace.origin.x * screen.width - moved.origin.x) < 0.5 && fabs(gHotbarPlace.origin.y * screen.height - moved.origin.y) < 0.5
+          && fabs(gHotbarPlace.size.width * screen.width - moved.size.width) < 0.5, @"moved hotbar: the game is told where");
+    UIView *shaped = Labelled(controls, VesperControlName(@"jump"));
+    Check(fabs(shaped.bounds.size.width / shaped.bounds.size.height - jump.w / jump.h) < 0.01, @"in play: the button has its width and height");
+    [gSent removeAllObjects];
+    CGFloat cell = moved.size.width / 9;
+    Up(controls, Down(controls, CGPointMake(moved.origin.x + cell * 8.5, CGRectGetMidY(moved))));
+    Check([gSent.firstObject isEqual:@"key 18 1"], [NSString stringWithFormat:@"moved hotbar: a tap on its last slot picks 9 (%@)", [gSent componentsJoinedByString:@", "]]);
+    [gSent removeAllObjects];
+    Up(controls, Down(controls, CGPointMake(CGRectGetMidX(usual), CGRectGetMidY(usual))));
+    Check(![gSent containsObject:@"key 14 1"], @"moved hotbar: a tap where it was picks no slot");
+    Spin(0.2);
+
+    // Key Binds waits for a key: the buttons show over the menu and press theirs once, toggles too.
+    VesperControl *esc = [VesperControl kind:@"pause" x:0.5 y:0.1], *run = [VesperControl kind:@"sprint" x:0.8 y:0.3];
+    run.toggle = YES;
+    VesperControlsSave(@[esc, run], YES);
+    [controls performSelector:@selector(loadLayout)];
+    [controls layoutIfNeeded];
+    Check(gHotbarPlace.size.width == 0, @"no moved hotbar: the game has its own place back");
+    gCaptured = NO;
+    Spin(0.5);
+    UIView *runView = Labelled(controls, VesperControlName(@"sprint")), *escView = Labelled(controls, VesperControlName(@"pause"));
+    Check(runView.hidden, @"in a menu: no buttons");
+    gKeyWanted = YES;
+    Spin(0.5);
+    Check(!runView.hidden && escView.hidden, @"Key Binds waits for a key: the buttons show, but not Escape");
+    [gSent removeAllObjects];
+    Up(controls, Down(controls, runView.center));
+    Check([gSent isEqual:(@[@"key 6 1", @"key 6 0"])], [NSString stringWithFormat:@"Key Binds: a toggle presses its key once (%@)", [gSent componentsJoinedByString:@", "]]);
+    gKeyWanted = NO;
+    Spin(0.5);
+    Check(runView.hidden, @"Key Binds has its key: the buttons are gone again");
+    gCaptured = YES;
+    [game removeFromSuperview];
+    VesperControlsSave(nil, YES);
+}
 
 static void RunChecks(UIView *host) {
     NSString *path = VesperControlsLayoutPath();
@@ -555,6 +688,7 @@ static void RunChecks(UIView *host) {
     gTextFocused = NO;
     [game removeFromSuperview];
     VesperControlsSave(nil, YES);
+    RunShapeChecks(host);
 
     printf("%s: %d failed\n", gFailed ? "FAILED" : "ALL PASSED", gFailed);
     fflush(stdout);
@@ -663,10 +797,22 @@ static NSArray<VesperControl *> *SampleLayout(void) {
     return a;
 }
 
+// Wide and tall buttons, a jump button on another key, the hotbar at the top.
+static NSArray<VesperControl *> *ShapedLayout(void) {
+    NSMutableArray *a = [SampleLayout() mutableCopy];
+    for (VesperControl *c in a) {
+        if ([c.kind isEqualToString:@"jump"]) { c.w = 1.8; c.action = @"KeyR"; c.label = @"dash"; }
+        if ([c.kind isEqualToString:@"attack"]) c.h = 1.6;
+        if ([c.kind isEqualToString:@"hotbar"]) { c.placed = YES; c.x = 0.5; c.y = 0.25; c.size = 1.3; }
+    }
+    return a;
+}
+
 static void Show(UIView *host, NSString *state) {
     NSString *path = VesperControlsLayoutPath();
     [NSFileManager.defaultManager removeItemAtPath:path error:nil];
     if ([state hasPrefix:@"custom"] || [state hasPrefix:@"play-custom"]) VesperControlsSave(SampleLayout(), YES);
+    if ([state hasPrefix:@"shaped"] || [state hasPrefix:@"play-shaped"]) VesperControlsSave(ShapedLayout(), YES);
     if ([state hasPrefix:@"play"]) {
         UIView *game = FakeGame(host.bounds);
         [host addSubview:game];
@@ -690,7 +836,7 @@ static void Show(UIView *host, NSString *state) {
     [ed layoutIfNeeded];
     CGSize s = host.bounds.size;
     if ([state hasSuffix:@"-selected"]) {
-        for (VesperControl *c in ed.controls) if ([c.kind isEqualToString:[state hasPrefix:@"custom"] ? @"key" : @"sneak"]) { [ed select:c.ident]; break; }
+        for (VesperControl *c in ed.controls) if ([c.kind isEqualToString:[state hasPrefix:@"custom"] ? @"key" : [state hasPrefix:@"shaped"] ? @"jump" : @"sneak"]) { [ed select:c.ident]; break; }
     } else if ([state hasSuffix:@"-palette"]) {
         [ed showPalette];
     } else if ([state hasSuffix:@"-keys"]) {

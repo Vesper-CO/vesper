@@ -3,6 +3,8 @@
 
 // A control within this many points of a middle line snaps to it.
 static const CGFloat kSnap = 8;
+// Half the side of the resize handle.
+static const CGFloat kGrip = 9;
 
 #pragma mark - pixel drawing
 
@@ -262,17 +264,18 @@ typedef NS_ENUM(NSInteger, VCEStyle) { VCEStylePlain, VCEStyleGo, VCEStyleDanger
             [self addSubview:_knob];
         }
     } else if ([c.kind isEqualToString:@"hotbar"]) {
-        self.layer.contents = nil;
+        // Moved: drawn here, as the game shows it there only once the editor is done.
+        self.layer.contents = c.placed ? (__bridge id)VesperHotbarArt() : nil;
         self.backgroundColor = [UIColor colorWithRed:0.4 green:0.8 blue:1 alpha:0.18];
         if (!_note) {
             _note = [VCELabel text:@"tap slots" px:2];
             [self addSubview:_note];
         }
     } else if ([c.kind isEqualToString:@"slot"]) {
-        self.layer.contents = (__bridge id)VesperSlotArt(VesperControlText(c), NO, NO);
+        self.layer.contents = (__bridge id)VesperSlotArtShaped(VesperControlText(c), NO, NO, c.w, c.h);
     } else {
-        NSString *glyph = VesperControlGlyph(c.kind);
-        self.layer.contents = (__bridge id)VesperControlArt(glyph.length ? glyph : nil, VesperControlText(c), NO);
+        NSString *glyph = VesperControlShowsText(c) ? @"" : VesperControlGlyph(c.kind);
+        self.layer.contents = (__bridge id)VesperControlArtShaped(glyph.length ? glyph : nil, VesperControlText(c), NO, c.w, c.h);
     }
     self.alpha = [c.kind isEqualToString:@"hotbar"] ? 1 : MAX(0.25, c.opacity);
     [self setNeedsLayout];
@@ -294,7 +297,9 @@ typedef NS_ENUM(NSInteger, VCEStyle) { VCEStylePlain, VCEStyleGo, VCEStyleDanger
     }
     if (_note) {
         CGSize n = _note.fit;
-        _note.frame = CGRectMake(round((w - n.width) / 2), -n.height - 4, n.width, n.height);
+        // Above it, or under it at the top of the screen.
+        BOOL top = self.frame.origin.y < n.height + 8;
+        _note.frame = CGRectMake(round((w - n.width) / 2), top ? h + 4 : -n.height - 4, n.width, n.height);
     }
 }
 
@@ -320,6 +325,8 @@ typedef NS_ENUM(NSInteger, VCEStyle) { VCEStylePlain, VCEStyleGo, VCEStyleDanger
 @property(nonatomic, weak) UITouch *dragTouch;
 @property(nonatomic) CGPoint dragOffset, dragStart;
 @property(nonatomic) BOOL dragMoved;
+@property(nonatomic) BOOL resizing;           // the drag is on the grip
+@property(nonatomic) UIView *grip;            // the selected control's resize handle, at its inner corner
 @property(nonatomic) VCEButton *trash;
 // panels
 @property(nonatomic) UIView *toolbar;
@@ -370,6 +377,13 @@ typedef NS_ENUM(NSInteger, VCEStyle) { VCEStylePlain, VCEStyleGo, VCEStyleDanger
     _trash.userInteractionEnabled = NO;
     _trash.hidden = YES;
 
+    _grip = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 2 * kGrip, 2 * kGrip)];
+    _grip.userInteractionEnabled = NO;
+    _grip.backgroundColor = UIColor.whiteColor;
+    _grip.layer.borderColor = [UIColor colorWithRed:1 green:0.75 blue:0.1 alpha:1].CGColor;
+    _grip.layer.borderWidth = 4;
+    _grip.hidden = YES;
+
     _toolbar = [UIView new];
     NSArray *tools = @[
         [VCEButton title:@"cancel" style:VCEStylePlain tap:^{ [weak close:NO]; }],
@@ -385,6 +399,7 @@ typedef NS_ENUM(NSInteger, VCEStyle) { VCEStylePlain, VCEStyleGo, VCEStyleDanger
     [_toolbar addSubview:_gestureButton];
     [self paintGestures];
     [_canvas addSubview:_toolbar];
+    [_canvas addSubview:_grip];
     [_canvas addSubview:_trash];
 
     NSArray<VesperControl *> *saved = VesperControlsLoad();
@@ -481,11 +496,59 @@ typedef NS_ENUM(NSInteger, VCEStyle) { VCEStylePlain, VCEStyleGo, VCEStyleDanger
 
 - (CGFloat)unit { return VesperControlsUnit(); }
 
-- (CGRect)frameOf:(VesperControl *)c {
+- (CGRect)frameOf:(VesperControl *)c { return VesperControlFrame(c, self.screen, self.pixelScale); }
+
+// A control after its place, size, shape or key changed.
+- (void)show:(VesperControl *)c {
+    VCEItem *item = _items[c.ident];
+    [item refresh];
+    item.frame = [self frameOf:c];
+    [item setNeedsLayout];
+    [self showGrip];
+}
+
+// The hotbar is the player's to place from here on, starting from where the game has it.
+- (void)place:(VesperControl *)c {
+    if (c.placed || ![c.kind isEqualToString:@"hotbar"]) return;
+    CGRect bar = [self frameOf:c];
+    c.placed = YES;
+    c.size = 1;
+    c.x = CGRectGetMidX(bar) / self.screen.width;
+    c.y = CGRectGetMidY(bar) / self.screen.height;
+}
+
+#pragma mark the resize handle
+
+- (void)showGrip {
+    VesperControl *c = [self control:_selected];
+    _hotbarArt.hidden = NO;
+    for (VesperControl *o in _controls) if (o.placed) _hotbarArt.hidden = YES; // drawn in its new place
+    _grip.hidden = !c || _sheet || (_dragMoved && !_resizing);
+    if (!c) return;
     CGSize s = self.screen;
-    if ([c.kind isEqualToString:@"hotbar"]) return VesperControlsHotbarRect(s, self.pixelScale);
-    CGFloat side = VesperControlBase(c.kind) * c.size * self.unit;
-    return CGRectMake(c.x * s.width - side / 2, c.y * s.height - side / 2, side, side);
+    CGRect f = [self frameOf:c];
+    // At its corner nearest the middle of the screen, kept on the screen.
+    CGFloat x = CGRectGetMidX(f) < s.width / 2 ? CGRectGetMaxX(f) + kGrip : CGRectGetMinX(f) - kGrip;
+    CGFloat y = CGRectGetMidY(f) < s.height / 2 ? CGRectGetMaxY(f) + kGrip : CGRectGetMinY(f) - kGrip;
+    _grip.center = CGPointMake(MIN(s.width - kGrip, MAX(kGrip, x)), MIN(s.height - kGrip, MAX(kGrip, y)));
+}
+
+// The handle dragged to p: the control's sides follow it, its middle stays.
+- (void)resize:(VesperControl *)c to:(CGPoint)p {
+    CGSize s = self.screen;
+    CGFloat w = 2 * MAX(1, fabs(p.x - _dragOffset.x - c.x * s.width) - kGrip);
+    CGFloat h = 2 * MAX(1, fabs(p.y - _dragOffset.y - c.y * s.height) - kGrip);
+    CGFloat (^step)(CGFloat, CGFloat, CGFloat) = ^CGFloat(CGFloat v, CGFloat lo, CGFloat hi) { return MIN(hi, MAX(lo, round(v * 20) / 20)); };
+    CGFloat base = VesperControlBase(c.kind) * self.unit;
+    if (VesperControlStretches(c)) {
+        c.w = step(w / (base * c.size), VesperControlMinStretch, VesperControlMaxStretch);
+        c.h = step(h / (base * c.size), VesperControlMinStretch, VesperControlMaxStretch);
+    } else if ([c.kind isEqualToString:@"hotbar"]) {
+        c.size = step(w / VesperControlsHotbarRect(s, self.pixelScale).size.width, 0.4, 2.5);
+    } else {
+        c.size = step(MAX(w, h) / base, 0.4, 2.5);
+    }
+    [self show:c];
 }
 
 - (void)rebuild {
@@ -499,6 +562,7 @@ typedef NS_ENUM(NSInteger, VCEStyle) { VCEStylePlain, VCEStyleGo, VCEStyleDanger
         [_canvas insertSubview:item belowSubview:_toolbar];
     }
     if (_selected && !_items[_selected]) _selected = nil;
+    [_canvas bringSubviewToFront:_grip];
     [self layoutTools];
     [self showInspector];
 }
@@ -631,14 +695,21 @@ typedef NS_ENUM(NSInteger, VCEStyle) { VCEStylePlain, VCEStyleGo, VCEStyleDanger
     UITouch *t = touches.anyObject;
     if (_dragTouch || _sheet) return;
     CGPoint p = [t locationInView:_canvas];
-    VesperControl *c = [self controlAt:p];
-    [self select:c.ident];
-    if (!c) return;
+    // The handle, but not where a finger is on the control itself: a small one can still be dragged.
+    VesperControl *held = [self control:_selected];
+    _resizing = held && !_grip.hidden && CGRectContainsPoint(CGRectInset(_grip.frame, -10, -10), p) && !CGRectContainsPoint([self frameOf:held], p);
+    VesperControl *c = _resizing ? held : [self controlAt:p];
+    if (!_resizing) [self select:c.ident];
+    if (!c) { _resizing = NO; return; }
     _dragTouch = t;
     _dragStart = p;
     _dragMoved = NO;
-    CGSize s = self.screen;
-    _dragOffset = CGPointMake(p.x - c.x * s.width, p.y - c.y * s.height);
+    if (_resizing) {
+        _dragOffset = CGPointMake(p.x - _grip.center.x, p.y - _grip.center.y);
+        return;
+    }
+    CGRect f = [self frameOf:c];
+    _dragOffset = CGPointMake(p.x - CGRectGetMidX(f), p.y - CGRectGetMidY(f));
 }
 
 - (void)touchesMoved:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
@@ -647,18 +718,31 @@ typedef NS_ENUM(NSInteger, VCEStyle) { VCEStylePlain, VCEStyleGo, VCEStyleDanger
     if (!c) return;
     CGPoint p = [_dragTouch locationInView:_canvas];
     if (!_dragMoved && hypot(p.x - _dragStart.x, p.y - _dragStart.y) < 6) return;
+    CGSize s = self.screen;
+    BOOL hotbar = [c.kind isEqualToString:@"hotbar"];
     if (!_dragMoved) {
         _dragMoved = YES;
         _inspector.hidden = YES;
         _toolbar.hidden = YES;
-        _trash.hidden = NO;
+        _trash.hidden = _resizing;
+        // Above the hotbar's usual place; at the top while the hotbar itself is dragged from there.
+        CGFloat ty = hotbar ? self.safe.top + 12 : CGRectGetMinY(VesperControlsHotbarRect(s, self.pixelScale)) - _trash.bounds.size.height - 30;
+        _trash.center = CGPointMake(s.width / 2, ty + _trash.bounds.size.height / 2);
         [_canvas bringSubviewToFront:_trash];
+        [self place:c];
+        if (_resizing && hotbar) { // from where it shows: a bar this wide may sit further in than its saved place
+            CGRect f = [self frameOf:c];
+            c.x = CGRectGetMidX(f) / s.width;
+            c.y = CGRectGetMidY(f) / s.height;
+        }
+    }
+    if (_resizing) {
+        [self resize:c to:p];
+        [self changed];
+        return;
     }
     BOOL overBin = CGRectContainsPoint(CGRectInset(_trash.frame, -16, -16), p);
     _trash.highlighted = overBin;
-    _items[c.ident].alpha = overBin ? 0.35 : MAX(0.25, c.opacity);
-    if ([c.kind isEqualToString:@"hotbar"]) return; // where the game draws it: it doesn't move
-    CGSize s = self.screen;
     CGRect f = [self frameOf:c];
     CGFloat hw = f.size.width / 2, hh = f.size.height / 2;
     CGFloat cx = MIN(s.width - hw, MAX(hw, p.x - _dragOffset.x)), cy = MIN(s.height - hh, MAX(hh, p.y - _dragOffset.y));
@@ -668,7 +752,8 @@ typedef NS_ENUM(NSInteger, VCEStyle) { VCEStylePlain, VCEStyleGo, VCEStyleDanger
     [self lightLines:snapX y:snapY];
     c.x = cx / s.width;
     c.y = cy / s.height;
-    _items[c.ident].frame = [self frameOf:c];
+    [self show:c];
+    _items[c.ident].alpha = overBin ? 0.35 : hotbar ? 1 : MAX(0.25, c.opacity);
     [self changed];
 }
 
@@ -678,9 +763,10 @@ typedef NS_ENUM(NSInteger, VCEStyle) { VCEStylePlain, VCEStyleGo, VCEStyleDanger
 - (void)endDrag:(NSSet<UITouch *> *)touches cancelled:(BOOL)cancelled {
     if (!_dragTouch || ![touches containsObject:_dragTouch]) return;
     BOOL moved = _dragMoved;
-    BOOL bin = moved && !cancelled && _trash.highlighted;
+    BOOL bin = moved && !cancelled && !_resizing && _trash.highlighted;
     _dragTouch = nil;
     _dragMoved = NO;
+    _resizing = NO;
     _trash.hidden = YES;
     _trash.highlighted = NO;
     _toolbar.hidden = NO;
@@ -714,13 +800,16 @@ typedef NS_ENUM(NSInteger, VCEStyle) { VCEStylePlain, VCEStyleGo, VCEStyleDanger
 - (void)showInspector {
     [_inspector removeFromSuperview];
     _inspector = nil;
+    [self showGrip];
     if (_sheet) return;
     if (!_dragMoved) _toolbar.hidden = NO;
     VesperControl *c = [self control:_selected];
     if (!c) return;
     __weak typeof(self) weak = self;
     VCEPanel *panel = [VCEPanel new];
-    CGFloat pad = 14, width = 330, y = pad, p = 3;
+    // Two columns of sliders where there are four.
+    BOOL stretch = VesperControlStretches(c);
+    CGFloat pad = 14, width = stretch ? MIN(self.screen.width - 16, 580) : 330, y = pad, p = 3, column = stretch ? width / 2 : width;
     VCELabel *title = [VCELabel text:VesperControlName(c.kind) px:3];
     CGSize ts = title.fit;
     title.frame = CGRectMake(pad, y, ts.width, ts.height);
@@ -729,7 +818,7 @@ typedef NS_ENUM(NSInteger, VCEStyle) { VCEStylePlain, VCEStyleGo, VCEStyleDanger
 
     BOOL hotbar = [c.kind isEqualToString:@"hotbar"];
     if (hotbar) {
-        for (NSString *line in @[@"stays where the game", @"draws it. remove it and", @"a tap there is a tap", @"on the world."]) {
+        for (NSString *line in @[@"drag it to move it. hearts, food", @"and experience go with it."]) {
             VCELabel *l = [VCELabel text:line px:2];
             CGSize ls = l.fit;
             l.frame = CGRectMake(pad, y, ls.width, ls.height);
@@ -737,25 +826,59 @@ typedef NS_ENUM(NSInteger, VCEStyle) { VCEStylePlain, VCEStyleGo, VCEStyleDanger
             y += ls.height + 4;
         }
         y += 6;
-    } else {
-        y = [self slider:@"size" panel:panel y:y width:width value:c.size min:0.4 max:2.5 pad:pad change:^(CGFloat v) {
+    }
+    // The hotbar back to the game's place and size: once it was moved.
+    VCEButton *back = !hotbar ? nil : [VCEButton title:@"put back" style:VCEStylePlain tap:^{
+        VesperControl *cc = [weak control:weak.selected];
+        cc.placed = NO;
+        cc.size = 1;
+        CGRect bar = [weak frameOf:cc];
+        cc.x = CGRectGetMidX(bar) / weak.screen.width;
+        cc.y = CGRectGetMidY(bar) / weak.screen.height;
+        [weak show:cc];
+        [weak changed];
+        [weak showInspector];
+    }];
+    back.accessibilityLabel = @"Back to the game's place";
+    back.enabled = c.placed;
+    CGFloat (^stepped)(CGFloat) = ^CGFloat(CGFloat v) { return round(v * 20) / 20; };
+    [self slider:@"size" panel:panel x:0 y:y width:column value:hotbar && !c.placed ? 1 : c.size min:0.4 max:2.5 pad:pad change:^(CGFloat v) {
+        VesperControl *cc = [weak control:weak.selected];
+        [weak place:cc];
+        cc.size = stepped(v);
+        back.enabled = cc.placed;
+        [weak show:cc];
+        [weak changed];
+    }];
+    if (!hotbar) {
+        [self slider:@"opacity" panel:panel x:stretch ? column : 0 y:stretch ? y : y + 40 width:column value:c.opacity min:0.1 max:1 pad:pad change:^(CGFloat v) {
             VesperControl *cc = [weak control:weak.selected];
-            cc.size = round(v * 20) / 20;
-            weak.items[cc.ident].frame = [weak frameOf:cc];
+            cc.opacity = stepped(v);
+            [weak show:cc];
             [weak changed];
-            return [NSString stringWithFormat:@"%d%%", (int)round(cc.size * 100)];
         }];
-        y = [self slider:@"opacity" panel:panel y:y width:width value:c.opacity min:0.1 max:1 pad:pad change:^(CGFloat v) {
+        if (!stretch) y += 40;
+    }
+    y += 40;
+    if (stretch) {
+        [self slider:@"width" panel:panel x:0 y:y width:column value:c.w min:VesperControlMinStretch max:VesperControlMaxStretch pad:pad change:^(CGFloat v) {
             VesperControl *cc = [weak control:weak.selected];
-            cc.opacity = round(v * 20) / 20;
-            weak.items[cc.ident].alpha = MAX(0.25, cc.opacity);
+            cc.w = stepped(v);
+            [weak show:cc];
             [weak changed];
-            return [NSString stringWithFormat:@"%d%%", (int)round(cc.opacity * 100)];
         }];
+        [self slider:@"height" panel:panel x:column y:y width:column value:c.h min:VesperControlMinStretch max:VesperControlMaxStretch pad:pad change:^(CGFloat v) {
+            VesperControl *cc = [weak control:weak.selected];
+            cc.h = stepped(v);
+            [weak show:cc];
+            [weak changed];
+        }];
+        y += 40;
     }
 
     NSMutableArray<VCEButton *> *row = [NSMutableArray array];
-    if (VesperControlCanToggle(c.kind)) {
+    if (back) [row addObject:back];
+    if (VesperControlToggles(c)) {
         [row addObject:[VCEButton title:c.toggle ? @"toggle" : @"hold" style:c.toggle ? VCEStyleOn : VCEStylePlain tap:^{
             VesperControl *cc = [weak control:weak.selected];
             cc.toggle = !cc.toggle;
@@ -763,7 +886,7 @@ typedef NS_ENUM(NSInteger, VCEStyle) { VCEStylePlain, VCEStyleGo, VCEStyleDanger
             [weak showInspector];
         }]];
     }
-    if (VesperControlCanLook(c.kind)) {
+    if (VesperControlLooks(c)) {
         // Whether a finger sliding on it turns the camera (off for aiming with another finger).
         VCEButton *look = [VCEButton title:c.look ? @"camera on" : @"camera off" style:c.look ? VCEStyleOn : VCEStylePlain tap:^{
             VesperControl *cc = [weak control:weak.selected];
@@ -785,8 +908,11 @@ typedef NS_ENUM(NSInteger, VCEStyle) { VCEStylePlain, VCEStyleGo, VCEStyleDanger
             [weak showInspector];
         }]];
     }
-    if ([c.kind isEqualToString:@"key"]) {
-        [row addObject:[VCEButton title:[@"key " stringByAppendingString:VesperControlKeyShort(c.key)] style:VCEStylePlain tap:^{ [weak showKeys]; }]];
+    if (VesperControlAssignable(c)) {
+        NSString *key = VesperControlAssigned(c) ? c.action : VesperControlOwnKey(c.kind) ?: c.key;
+        [row addObject:[VCEButton title:[@"key " stringByAppendingString:VesperControlKeyShort(key)] style:VCEStylePlain tap:^{ [weak showKeys]; }]];
+    }
+    if (VesperControlShowsText(c)) {
         [row addObject:[VCEButton title:@"label" style:VCEStylePlain tap:^{ [weak askLabel]; }]];
     }
     [row addObject:[VCEButton title:@"remove" style:VCEStyleDanger tap:^{ [weak removeSelected]; }]];
@@ -822,30 +948,31 @@ typedef NS_ENUM(NSInteger, VCEStyle) { VCEStylePlain, VCEStyleGo, VCEStyleDanger
     [_canvas addSubview:panel];
 }
 
-- (CGFloat)slider:(NSString *)name panel:(UIView *)panel y:(CGFloat)y width:(CGFloat)width value:(CGFloat)value
-              min:(CGFloat)min max:(CGFloat)max pad:(CGFloat)pad change:(NSString *(^)(CGFloat))change {
+// A named slider with its percentage, 40 points high; change runs only when it is moved.
+- (void)slider:(NSString *)name panel:(UIView *)panel x:(CGFloat)x y:(CGFloat)y width:(CGFloat)width value:(CGFloat)value
+           min:(CGFloat)min max:(CGFloat)max pad:(CGFloat)pad change:(void (^)(CGFloat))change {
     VCELabel *label = [VCELabel text:name px:2];
     CGSize ls = label.fit;
-    label.frame = CGRectMake(pad, y + 12, ls.width, ls.height);
+    label.frame = CGRectMake(x + pad, y + 12, ls.width, ls.height);
     [panel addSubview:label];
     VCELabel *shown = [VCELabel text:@"" px:2];
-    VCESlider *slider = [[VCESlider alloc] initWithFrame:CGRectMake(pad + 72, y, width - 2 * pad - 72 - 52, 36)];
+    VCESlider *slider = [[VCESlider alloc] initWithFrame:CGRectMake(x + pad + 72, y, width - 2 * pad - 72 - 52, 36)];
     slider.minimum = min;
     slider.maximum = max;
     slider.value = value;
     slider.accessibilityLabel = name.capitalizedString;
     [panel addSubview:slider];
-    void (^show)(NSString *) = ^(NSString *text) {
+    void (^show)(CGFloat) = ^(CGFloat v) {
+        NSString *text = [NSString stringWithFormat:@"%d%%", (int)round(round(v * 20) * 5)];
         shown.text = text;
         slider.accessibilityValue = text;
         CGSize ss = shown.fit;
-        shown.frame = CGRectMake(width - pad - ss.width, y + 12, ss.width, ss.height);
+        shown.frame = CGRectMake(x + width - pad - ss.width, y + 12, ss.width, ss.height);
     };
-    show(change(value));
+    show(value);
     [panel addSubview:shown];
     __weak VCESlider *weakSlider = slider;
-    [slider addAction:[UIAction actionWithHandler:^(UIAction *a) { show(change(weakSlider.value)); }] forControlEvents:UIControlEventValueChanged];
-    return y + 40;
+    [slider addAction:[UIAction actionWithHandler:^(UIAction *a) { show(weakSlider.value); change(weakSlider.value); }] forControlEvents:UIControlEventValueChanged];
 }
 
 - (void)askLabel {
@@ -855,7 +982,7 @@ typedef NS_ENUM(NSInteger, VCEStyle) { VCEStylePlain, VCEStyleGo, VCEStyleDanger
         message:@"Up to 6 letters, numbers or signs. Leave it empty to show the key." preferredStyle:UIAlertControllerStyleAlert];
     [alert addTextFieldWithConfigurationHandler:^(UITextField *field) {
         field.text = c.label;
-        field.placeholder = VesperControlKeyShort(c.key);
+        field.placeholder = VesperControlKeyShort(VesperControlAssigned(c) ? c.action : c.key);
         field.autocapitalizationType = UITextAutocapitalizationTypeAllCharacters;
         field.autocorrectionType = UITextAutocorrectionTypeNo;
     }];
@@ -891,6 +1018,7 @@ typedef NS_ENUM(NSInteger, VCEStyle) { VCEStylePlain, VCEStyleGo, VCEStyleDanger
     [_inspector removeFromSuperview];
     _inspector = nil;
     _toolbar.hidden = YES;
+    _grip.hidden = YES;
     CGSize s = self.screen;
     UIEdgeInsets safe = self.safe;
     CGFloat w = MIN(s.width - MAX(safe.left, safe.right) * 2 - 24, 640), h = s.height - safe.top - safe.bottom - 24;
@@ -973,15 +1101,31 @@ typedef NS_ENUM(NSInteger, VCEStyle) { VCEStylePlain, VCEStyleGo, VCEStyleDanger
     __weak typeof(self) weak = self;
     VesperControl *c = [self control:_selected];
     NSMutableArray<VCETile *> *tiles = [NSMutableArray array];
-    for (NSString *key in VesperControlKeyNames()) {
-        VCETile *tile = [[VCETile alloc] initWithArt:VesperControlArt(nil, VesperControlKeyShort(key), [key isEqualToString:c.key])
-                                              aspect:1 name:nil tap:^{
-            VesperControl *cc = [weak control:weak.selected];
+    // A key button presses its key (or a mouse button instead); any other its own key or button, first here
+    // with its picture, or another one instead.
+    BOOL custom = [c.kind isEqualToString:@"key"];
+    NSString *now = VesperControlAssigned(c) ? c.action : custom ? c.key : @"";
+    void (^pick)(NSString *) = ^(NSString *key) {
+        VesperControl *cc = [weak control:weak.selected];
+        if (custom && ![key hasPrefix:@"mouse:"]) {
             cc.key = key;
-            [weak.items[cc.ident] refresh];
-            [weak changed];
-            [weak closeSheet];
-        }];
+            cc.action = nil;
+        } else {
+            cc.action = key.length ? key : nil;
+        }
+        if (!VesperControlToggles(cc)) cc.toggle = NO;
+        [weak show:cc];
+        [weak changed];
+        [weak closeSheet];
+    };
+    if (!custom) {
+        VCETile *own = [[VCETile alloc] initWithArt:VesperControlArt(VesperControlGlyph(c.kind), nil, !now.length) aspect:1 name:nil tap:^{ pick(@""); }];
+        own.accessibilityLabel = [@"Its own: " stringByAppendingString:VesperControlName(c.kind)];
+        [tiles addObject:own];
+    }
+    for (NSString *key in [VesperControlMouseNames() arrayByAddingObjectsFromArray:VesperControlKeyNames()]) {
+        VCETile *tile = [[VCETile alloc] initWithArt:VesperControlArt(nil, VesperControlKeyShort(key), [key isEqualToString:now])
+                                              aspect:1 name:nil tap:^{ pick(key); }];
         tile.accessibilityLabel = key;
         [tiles addObject:tile];
     }

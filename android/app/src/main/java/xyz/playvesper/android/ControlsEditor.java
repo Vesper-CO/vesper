@@ -52,7 +52,8 @@ import java.util.Random;
 
 /**
  * The touch controls editor, like desktop Vesper's in-game HUD editor: the controls over a dimmed game, to drag
- * about (snapping to the centre lines), tap to change (size, opacity, toggle, a custom button's key and label) or
+ * about (snapping to the centre lines), tap to change (size, width and height, also by the handle at its corner,
+ * opacity, toggle, the key or mouse button it presses, its label) or
  * remove (or drag onto the bin), Add for more, Reset to go back to the default layout. Done saves the layout
  * (TouchLayout), which a running game uses as soon as it's back. Opened from the launcher, or from the game's
  * menus (the Edit button), over the game.
@@ -458,46 +459,46 @@ public final class ControlsEditor extends Activity {
         TouchLayout.Kind k = TouchLayout.kind(it.kind);
         panel.addView(label(k.name, 16, true, Color.WHITE));
         if ("hotbar".equals(it.kind)) {
-            TextView t = label("The game's own hotbar: tap a slot to pick it, hold it to drop. It stays where the game draws it.", 13, false, 0xFFBDB8D6);
+            TextView t = label("Tap a slot to pick it, hold it to drop. Drag the bar to move it: hearts, food and experience go with it. The Java engine keeps it at the bottom.", 13, false, 0xFFBDB8D6);
             t.setPadding(0, px(6), 0, px(6));
             panel.addView(t);
+            slider("Size", 40, 250, Math.round((it.placed ? it.size : 1) * 100), v -> {
+                place(it);
+                it.size = v / 100f;
+                changed();
+            });
+            if (it.placed) {
+                panel.addView(wide("Back to the game's place", v -> {
+                    it.placed = false;
+                    it.size = 1;
+                    RectF bar = screen().hotbar;
+                    it.x = bar.centerX() / stage.getWidth();
+                    it.y = bar.centerY() / stage.getHeight();
+                    changed();
+                    select(it);
+                }));
+            }
         } else {
             slider("Size", 40, 250, Math.round(it.size * 100), v -> { it.size = v / 100f; changed(); });
+            if (it.canStretch()) {
+                int min = Math.round(TouchLayout.MIN_STRETCH * 100), max = Math.round(TouchLayout.MAX_STRETCH * 100);
+                slider("Width", min, max, Math.round(it.w * 100), v -> { it.w = v / 100f; changed(); });
+                slider("Height", min, max, Math.round(it.h * 100), v -> { it.h = v / 100f; changed(); });
+            }
             slider("Opacity", 10, 100, Math.round(it.opacity * 100), v -> { it.opacity = v / 100f; changed(); });
         }
-        if (k.canToggle) {
+        if (it.canAssign()) presses(it, k);
+        if (it.canToggle()) {
             option("Toggle: tap on, tap off", it.toggle, on -> { it.toggle = on; changed(); });
         }
         if (it.canLook()) option("Sliding on it turns the camera", it.look, on -> { it.look = on; changed(); });
-        if ("key".equals(it.kind)) {
-            panel.addView(label("Key", 13, false, 0xFFBDB8D6));
-            Spinner keys = new Spinner(this, Spinner.MODE_DIALOG);
-            List<String> shown = new ArrayList<>();
-            for (String name : TouchLayout.Keys.NAMES) shown.add(TouchLayout.Keys.displayName(name));
-            ArrayAdapter<String> adapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, shown);
-            adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-            keys.setAdapter(adapter);
-            keys.setSelection(Math.max(0, TouchLayout.Keys.NAMES.indexOf(it.key)));
-            keys.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
-                @Override
-                public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
-                    String name = TouchLayout.Keys.NAMES.get(position);
-                    if (!name.equals(it.key)) {
-                        it.key = name;
-                        changed();
-                    }
-                }
-
-                @Override
-                public void onNothingSelected(AdapterView<?> parent) {}
-            });
-            panel.addView(keys);
+        if (it.showsText()) {
             panel.addView(label("Label (blank: the key's name)", 13, false, 0xFFBDB8D6));
             EditText text = new EditText(this);
             text.setSingleLine(true);
             text.setText(it.label);
             text.setTextColor(Color.WHITE);
-            text.setHint(TouchLayout.Keys.shortName(it.key));
+            text.setHint(TouchLayout.Keys.shortName(it.assigned() ? it.action : it.key));
             text.setHintTextColor(0x66FFFFFF);
             text.setFilters(new InputFilter[]{new InputFilter.LengthFilter(TouchLayout.LABEL)});
             text.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
@@ -530,17 +531,74 @@ public final class ControlsEditor extends Activity {
             scroll.addView(row);
             panel.addView(scroll);
         }
-        TextView remove = chip("Remove", false, v -> {
+        TextView remove = wide("Remove", v -> {
             items.remove(it);
             select(null);
             changed();
         });
         remove.setTextColor(0xFFFF8A8A);
-        remove.setGravity(Gravity.CENTER);
+        panel.addView(remove);
+    }
+
+    /** A button across the panel. */
+    private TextView wide(String text, View.OnClickListener click) {
+        TextView t = chip(text, false, click);
+        t.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.topMargin = px(10);
-        remove.setLayoutParams(lp);
-        panel.addView(remove);
+        t.setLayoutParams(lp);
+        return t;
+    }
+
+    /** What the button presses: its kind's own (a custom button has none), a mouse button or any key. */
+    private void presses(TouchLayout.Item it, TouchLayout.Kind k) {
+        panel.addView(label("Presses", 13, false, 0xFFBDB8D6));
+        boolean custom = "key".equals(it.kind);
+        List<String> names = new ArrayList<>(), shown = new ArrayList<>();
+        if (!custom) {
+            String own = k.mouse >= 0 ? TouchLayout.MOUSE.get(k.mouse) : TouchLayout.Keys.name(k.key);
+            names.add("");
+            shown.add("Its own: " + TouchLayout.Keys.displayName(own));
+        }
+        names.addAll(TouchLayout.MOUSE);
+        names.addAll(TouchLayout.Keys.NAMES);
+        for (String name : names) if (!name.isEmpty()) shown.add(TouchLayout.Keys.displayName(name));
+        Spinner keys = new Spinner(this, Spinner.MODE_DIALOG);
+        ArrayAdapter<String> adapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, shown);
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        keys.setAdapter(adapter);
+        String now = custom && it.action.isEmpty() ? it.key : it.action;
+        keys.setSelection(Math.max(0, names.indexOf(now)));
+        keys.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override
+            public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                String name = names.get(position);
+                if (name.equals(now)) return;
+                if (custom && !name.startsWith("mouse:")) {
+                    it.key = name;
+                    it.action = "";
+                } else {
+                    it.action = name;
+                }
+                if (!it.canToggle()) it.toggle = false;
+                changed();
+                if (selected == it) select(it); // the label and the switches follow
+            }
+
+            @Override
+            public void onNothingSelected(AdapterView<?> parent) {}
+        });
+        panel.addView(keys);
+    }
+
+    /** The hotbar is the player's to place from here on, starting from where it is. */
+    private void place(TouchLayout.Item it) {
+        if (it.placed) return;
+        RectF bar = screen().hotbar;
+        it.placed = true;
+        it.size = 1;
+        it.x = bar.centerX() / stage.getWidth();
+        it.y = bar.centerY() / stage.getHeight();
     }
 
     private interface IntSink {
@@ -678,7 +736,8 @@ public final class ControlsEditor extends Activity {
         private Bitmap world;
         private TouchLayout.Item dragging;
         private float offX, offY, downX, downY;
-        private boolean moved, snapX, snapY, overBin;
+        private boolean moved, snapX, snapY, overBin, resizing;
+        private static final float HANDLE = 11; // the resize handle's half side, dp
 
         EditorView(Context c) {
             super(c);
@@ -724,8 +783,29 @@ public final class ControlsEditor extends Activity {
             return b;
         }
 
-        private RectF frame(TouchLayout.Item it, TouchLayout.Screen s) {
-            return "hotbar".equals(it.kind) ? new RectF(s.hotbar) : s.frame(it);
+        /** The selected control's resize handle, at its corner nearest the middle of the screen. */
+        private RectF handle(TouchLayout.Screen s) {
+            RectF f = s.frame(selected);
+            float r = HANDLE * dp;
+            float cx = f.centerX() < s.w / 2 ? f.right + r : f.left - r, cy = f.centerY() < s.h / 2 ? f.bottom + r : f.top - r;
+            cx = TouchLayout.clamp(cx, r, s.w - r);
+            cy = TouchLayout.clamp(cy, r, s.h - r);
+            return new RectF(cx - r, cy - r, cx + r, cy + r);
+        }
+
+        /** The handle dragged to (x, y): the control's sides follow it, its middle stays. */
+        private void resize(TouchLayout.Item it, float x, float y, TouchLayout.Screen s) {
+            float r = HANDLE * dp, cx = it.x * s.w, cy = it.y * s.h;
+            float fw = 2 * Math.max(1, Math.abs(x - offX - cx) - r), fh = 2 * Math.max(1, Math.abs(y - offY - cy) - r);
+            if (it.canStretch()) {
+                float side = s.side(it);
+                it.w = TouchLayout.clamp(Math.round(fw / side * 20) / 20f, TouchLayout.MIN_STRETCH, TouchLayout.MAX_STRETCH);
+                it.h = TouchLayout.clamp(Math.round(fh / side * 20) / 20f, TouchLayout.MIN_STRETCH, TouchLayout.MAX_STRETCH);
+            } else {
+                float whole = "hotbar".equals(it.kind) ? s.hotbar.width() : s.side(it) / it.size;
+                float to = "hotbar".equals(it.kind) ? fw : Math.max(fw, fh);
+                it.size = TouchLayout.clamp(Math.round(to / whole * 20) / 20f, 0.4f, 2.5f);
+            }
         }
 
         @Override
@@ -750,6 +830,7 @@ public final class ControlsEditor extends Activity {
             boolean hotbar = false;
             for (TouchLayout.Item it : items) hotbar |= "hotbar".equals(it.kind);
             RectF bar = s.hotbar;
+            for (TouchLayout.Item it : items) if ("hotbar".equals(it.kind)) bar = s.frame(it);
             float slot = bar.width() / 9;
             for (int i = 0; i < 9; i++) {
                 fill.setColor(hotbar ? 0x66000000 : 0x22000000);
@@ -769,25 +850,34 @@ public final class ControlsEditor extends Activity {
                     canvas.drawBitmap(ControlArt.stick(false), null, f, pixels);
                     float k = f.width() * 54f / 124 / 2;
                     canvas.drawBitmap(ControlArt.stick(true), null, new RectF(f.centerX() - k, f.centerY() - k, f.centerX() + k, f.centerY() + k), pixels);
-                } else if ("key".equals(it.kind)) {
-                    ControlArt.key(canvas, f, Controls.label(it), false, pixels);
+                } else if (it.showsText()) {
+                    ControlArt.key(canvas, f, it.text(), false, pixels);
                 } else if ("slot".equals(it.kind)) {
                     ControlArt.slot(canvas, f, it.slot, it == dragging, false, pixels);
                 } else {
-                    canvas.drawBitmap(ControlArt.button(TouchLayout.kind(it.kind).glyph, it == dragging), null, f, pixels);
+                    ControlArt.button(canvas, f, TouchLayout.kind(it.kind).glyph, it == dragging, pixels);
                 }
             }
             pixels.setAlpha(255);
 
             if (selected != null && items.contains(selected)) {
-                RectF f = frame(selected, s);
+                RectF f = s.frame(selected);
                 f.inset(-4 * dp, -4 * dp);
                 dash.setColor(ACCENT);
                 canvas.drawRect(f, dash);
+                if (dragging == null || resizing) {
+                    RectF grip = handle(s);
+                    grip.inset(3 * dp, 3 * dp);
+                    fill.setColor(ACCENT);
+                    canvas.drawRect(grip, fill);
+                    grip.inset(2 * dp, 2 * dp);
+                    fill.setColor(Color.WHITE);
+                    canvas.drawRect(grip, fill);
+                }
             }
 
             // The bin, while dragging.
-            if (dragging != null && moved) {
+            if (dragging != null && moved && !resizing) {
                 RectF bin = bin(s);
                 fill.setColor(overBin ? 0xDDE5484D : 0xAA1A1726);
                 canvas.drawRoundRect(bin, 14 * dp, 14 * dp, fill);
@@ -800,7 +890,9 @@ public final class ControlsEditor extends Activity {
         }
 
         private RectF bin(TouchLayout.Screen s) {
+            // Above the hotbar's usual place, or at the top while the hotbar itself is dragged from there.
             float bw = 180 * dp, bh = 40 * dp, cx = s.w / 2, bottom = s.hotbar.top - 14 * dp;
+            if (dragging != null && "hotbar".equals(dragging.kind)) bottom = s.top() + bh;
             return new RectF(cx - bw / 2, bottom - bh, cx + bw / 2, bottom);
         }
 
@@ -813,7 +905,7 @@ public final class ControlsEditor extends Activity {
                 f.inset(-pad, -pad);
                 if (f.contains(x, y)) return it;
             }
-            for (TouchLayout.Item it : items) if ("hotbar".equals(it.kind) && s.hotbar.contains(x, y)) return it;
+            for (TouchLayout.Item it : items) if ("hotbar".equals(it.kind) && s.frame(it).contains(x, y)) return it;
             return null;
         }
 
@@ -824,22 +916,38 @@ public final class ControlsEditor extends Activity {
             float x = e.getX(), y = e.getY();
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN: {
-                    TouchLayout.Item it = hit(x, y, s);
                     downX = x;
                     downY = y;
                     moved = false;
+                    resizing = false;
+                    if (selected != null && items.contains(selected)) {
+                        RectF h = handle(s);
+                        h.inset(-8 * dp, -8 * dp);
+                        if (h.contains(x, y) && !s.frame(selected).contains(x, y)) { // on the control itself: dragged, also a small one
+                            dragging = selected;
+                            resizing = true;
+                            if ("hotbar".equals(selected.kind)) place(selected);
+                            RectF f = s.frame(selected);
+                            selected.x = f.centerX() / s.w;
+                            selected.y = f.centerY() / s.h;
+                            // From the corner's own handle, wherever in it the finger is.
+                            RectF at = handle(s);
+                            offX = x - at.centerX();
+                            offY = y - at.centerY();
+                            break;
+                        }
+                    }
+                    TouchLayout.Item it = hit(x, y, s);
                     if (it == null) {
                         select(null);
                         break;
                     }
                     if (it != selected) select(it);
                     performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
-                    if (!"hotbar".equals(it.kind)) {
-                        dragging = it;
-                        RectF f = s.frame(it);
-                        offX = x - f.centerX();
-                        offY = y - f.centerY();
-                    }
+                    dragging = it;
+                    RectF f = s.frame(it);
+                    offX = x - f.centerX();
+                    offY = y - f.centerY();
                     break;
                 }
                 case MotionEvent.ACTION_MOVE: {
@@ -847,13 +955,20 @@ public final class ControlsEditor extends Activity {
                     if (!moved && Math.hypot(x - downX, y - downY) < 6 * dp) break;
                     if (!moved) chromeVisible(false);
                     moved = true;
-                    float side = s.side(dragging), cx = x - offX, cy = y - offY, snap = 10 * dp;
+                    if (resizing) {
+                        resize(dragging, x, y, s);
+                        changed();
+                        break;
+                    }
+                    if ("hotbar".equals(dragging.kind)) place(dragging);
+                    RectF now = s.frame(dragging);
+                    float hw = now.width() / 2, hh = now.height() / 2, cx = x - offX, cy = y - offY, snap = 10 * dp;
                     snapX = Math.abs(cx - s.w / 2) < snap;
                     snapY = Math.abs(cy - s.h / 2) < snap;
                     if (snapX) cx = s.w / 2;
                     if (snapY) cy = s.h / 2;
-                    cx = TouchLayout.clamp(cx, side / 2, s.w - side / 2);
-                    cy = TouchLayout.clamp(cy, side / 2, s.h - side / 2);
+                    cx = TouchLayout.clamp(cx, hw, s.w - hw);
+                    cy = TouchLayout.clamp(cy, hh, s.h - hh);
                     dragging.x = cx / s.w;
                     dragging.y = cy / s.h;
                     boolean over = bin(s).contains(x, y);
@@ -864,13 +979,14 @@ public final class ControlsEditor extends Activity {
                 }
                 case MotionEvent.ACTION_UP:
                 case MotionEvent.ACTION_CANCEL: {
-                    if (dragging != null && moved && overBin) {
+                    if (dragging != null && moved && overBin && !resizing) {
                         items.remove(dragging);
                         selected = null;
                         changed();
                     }
                     boolean wasDrag = dragging != null && moved;
                     dragging = null;
+                    resizing = false;
                     overBin = false;
                     snapX = snapY = false;
                     if (wasDrag) {

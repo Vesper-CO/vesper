@@ -230,6 +230,8 @@ import phone_shaders  # noqa: E402
 phone_shaders.apply(edit, rep)
 import phone_typing  # noqa: E402
 phone_typing.apply(edit, rep)
+import phone_hotbar  # noqa: E402
+phone_hotbar.apply(edit, rep, 'vesper_target', 'ios')
 import phone_sticks  # noqa: E402
 phone_sticks.apply(edit, rep)
 import phone_net  # noqa: E402

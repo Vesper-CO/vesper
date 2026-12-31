@@ -31,6 +31,15 @@ interface GameInput {
 
     boolean captured();
 
+    /** Whether the game can draw its hotbar elsewhere (hotbarPlace): Horizon can, Mojang's game can't. */
+    default boolean movesHotbar() { return false; }
+
+    /** The hotbar's left, top and width as fractions of the screen; a width of 0: where the game puts it. */
+    default void hotbarPlace(float left, float top, float width) {}
+
+    /** Whether the game's Key Binds screen waits for a key (false: it doesn't, or not known). */
+    default boolean keyWanted() { return false; }
+
     boolean textFocused();
 
     boolean textArea(double[] out);
@@ -61,6 +70,9 @@ interface GameInput {
         public int target() { return Horizon.target(); }
         public boolean holdUses() { return Horizon.holdUses(); }
         public boolean captured() { return Horizon.captured(); }
+        public boolean movesHotbar() { return true; }
+        public void hotbarPlace(float left, float top, float width) { Horizon.hotbarPlace(left, top, width); }
+        public boolean keyWanted() { return Horizon.keyWanted(); }
         public boolean textFocused() { return Horizon.textFocused(); }
         public boolean textArea(double[] out) { return Horizon.textArea(out); }
         public int voiceState() { return Horizon.voiceState(); }

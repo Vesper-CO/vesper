@@ -67,21 +67,24 @@ final class Controls extends View {
         }
 
         static Button of(TouchLayout.Item it) {
-            TouchLayout.Kind k = TouchLayout.kind(it.kind);
-            String action;
-            if ("key".equals(it.kind)) action = "key:" + TouchLayout.Keys.index(it.key);
-            else if ("slot".equals(it.kind)) action = "slot:" + (it.slot - 1);
-            else if (k.mouse >= 0) action = "mouse:" + k.mouse;
-            else if (k.key >= 0) action = "key:" + k.key;
-            else if ("talk".equals(it.kind) || "voice".equals(it.kind)) action = it.kind + ":0";
-            else action = "none:0";
-            Button b = new Button(it.id, k.glyph, action, false, it.toggle);
+            Button b = new Button(it.id, TouchLayout.kind(it.kind).glyph, it.press(), false, it.toggle);
             b.item = it;
             return b;
         }
 
         boolean isKind(String kind) {
             return item != null && kind.equals(item.kind);
+        }
+
+        /** Whether it still does what this item says: the same control, pressing the same thing the same way. */
+        boolean does(TouchLayout.Item it) {
+            return name.equals(it.id) && isKind(it.kind) && action.equals(it.press()) && toggle == it.toggle;
+        }
+
+        /** Presses a key, a hotbar slot, or (with `mouse`) a mouse button; not Escape. */
+        boolean presses(boolean mouse) {
+            return action.startsWith("key:") && !action.equals("key:" + GameInput.K_ESCAPE) || action.startsWith("slot:")
+                    || mouse && action.startsWith("mouse:");
         }
     }
 
@@ -90,6 +93,7 @@ final class Controls extends View {
         float startX, startY, lastX, lastY;
         long began;
         boolean holding, pressed, releaseOnPress;
+        boolean momentary; // a toggle pressed like a plain button, for Key Binds
         int holdButton; // the mouse button a held look touch holds
         int slot = -1;
         Button button;
@@ -117,7 +121,7 @@ final class Controls extends View {
     private int ticks;
     private boolean defaultLayout;
     private Button stick; // the layout's joystick, if it has one
-    private boolean hotbarOn;
+    private Button hotbar; // the layout's hotbar: a tap on it picks a slot
     // Tap the world to use, hold it to attack (off when someone plays with the Attack and Use buttons).
     private boolean screenGestures = true;
     private final Set<Integer> stickKeys = new HashSet<>();
@@ -129,6 +133,8 @@ final class Controls extends View {
     private final float[] stickCenter = new float[2], knobCenter = new float[2];
     private float stickRadius;
     private boolean captured, attached, textWanted, keyboardShown;
+    // The game's Key Binds screen waits for a key: the buttons show over the menu, to press one.
+    private boolean keyWanted;
     // A game controller (Gamepad) or a mouse was used last: the controls step aside until a touch.
     private boolean padInUse;
     // A real mouse was used last. Playing, this window has the focus and holds the pointer, so the mouse only moves
@@ -229,7 +235,7 @@ final class Controls extends View {
     private void setButtons(List<TouchLayout.Item> items) {
         // Same controls (the default layout placed again): keep what's held and toggled.
         boolean same = items.size() == buttons.size();
-        for (int i = 0; same && i < items.size(); i++) same = items.get(i).id.equals(buttons.get(i).name);
+        for (int i = 0; same && i < items.size(); i++) same = buttons.get(i).does(items.get(i));
         if (same) {
             for (int i = 0; i < items.size(); i++) buttons.get(i).item = items.get(i);
             return;
@@ -238,12 +244,12 @@ final class Controls extends View {
         for (Button b : buttons) if (b.on) perform(b.action, false);
         buttons.clear();
         stick = null;
-        hotbarOn = false;
+        hotbar = null;
         for (TouchLayout.Item it : items) {
             Button b = Button.of(it);
             buttons.add(b);
             if (it.kind.equals("joystick")) stick = b;
-            if (it.kind.equals("hotbar")) hotbarOn = true;
+            if (it.kind.equals("hotbar")) hotbar = b;
         }
     }
 
@@ -290,6 +296,7 @@ final class Controls extends View {
         // The default layout follows the screen (and the inventory the game's GUI scale).
         if (defaultLayout) setButtons(TouchLayout.defaults(s));
         for (Button b : buttons) b.frame.set(s.frame(b.item));
+        placeHotbar(s);
         if (stick != null) {
             stickCenter[0] = stick.frame.centerX();
             stickCenter[1] = stick.frame.centerY();
@@ -348,9 +355,20 @@ final class Controls extends View {
         return TouchLayout.hotbar(getWidth(), getHeight(), guiScaleSetting());
     }
 
+    /** Has the game draw its hotbar where the layout puts it (Mojang's can't: there it stays where it is). */
+    private void placeHotbar(TouchLayout.Screen s) {
+        if (!input.movesHotbar()) {
+            if (hotbar != null) hotbar.frame.set(s.hotbar);
+            return;
+        }
+        if (hotbar == null || !hotbar.item.placed) input.hotbarPlace(0, 0, 0);
+        else input.hotbarPlace(hotbar.frame.left / s.w, hotbar.frame.top / s.h, hotbar.frame.width() / s.w);
+    }
+
     private int slotAt(float x, float y) {
-        RectF r = hotbarRect();
-        if (x < r.left || x >= r.right || y < r.top - 8 * dp) return -1;
+        if (hotbar == null) return -1;
+        RectF r = hotbar.frame;
+        if (x < r.left || x >= r.right || y < r.top - 8 * dp || y > r.bottom + 8 * dp) return -1;
         return Math.min(8, Math.max(0, (int) Math.floor((x - r.left) / (r.width() / 9))));
     }
 
@@ -369,19 +387,21 @@ final class Controls extends View {
     private void refreshMode() {
         boolean now = input.captured();
         boolean pad = Gamepad.inUse() || mouseInUse;
-        boolean changed = now != captured || pad != padInUse;
+        boolean wanted = !now && input.keyWanted();
+        boolean changed = now != captured || pad != padInUse || wanted != keyWanted;
         captured = now;
+        keyWanted = wanted;
         padInUse = pad;
         Button move = named("Move");
         if (captured) move.on = false; // playing has the joystick anyway; a later menu starts without it
         boolean moving = !captured && move.on;
         for (Button b : buttons) {
             b.hidden = b.isKind("joystick") || b.isKind("hotbar")
-                    || !(captured || moving && (b.isKind("jump") || b.isKind("sneak") || b.isKind("sprint") || b.isKind("key")));
+                    || !(captured || moving && b.presses(false) || keyWanted && b.presses(true));
         }
-        for (Button b : menuButtons) b.hidden = captured;
+        for (Button b : menuButtons) b.hidden = captured || keyWanted && !b.name.equals("Back");
         refreshVoice();
-        named("Keyboard").hidden = captured || !(input instanceof JavaInput) || !((JavaInput) input).keyboardButton();
+        named("Keyboard").hidden = captured || keyWanted || !(input instanceof JavaInput) || !((JavaInput) input).keyboardButton();
         if (pad) {
             for (Button b : buttons) b.hidden = true;
             for (Button b : menuButtons) b.hidden = true;
@@ -671,7 +691,8 @@ final class Controls extends View {
             if (b.hidden || !(x >= b.frame.left - pad && x <= b.frame.right + pad && y >= b.frame.top - pad && y <= b.frame.bottom + pad)) continue;
             s.role = Role.BUTTON;
             s.button = b;
-            if (b.toggle) {
+            s.momentary = keyWanted;
+            if (b.toggle && !s.momentary) {
                 b.on = !b.on;
                 perform(b.action, b.on);
             } else {
@@ -682,7 +703,7 @@ final class Controls extends View {
             return;
         }
 
-        int slot = captured && hotbarOn ? slotAt(x, y) : -1;
+        int slot = captured ? slotAt(x, y) : -1;
         if (slot >= 0) {
             s.role = Role.HOTBAR;
             selectSlot(slot);
@@ -748,7 +769,7 @@ final class Controls extends View {
                 break;
             case POINT: pointAt(x, y); break;
             case HOTBAR: {
-                RectF bar = hotbarRect();
+                RectF bar = hotbar == null ? hotbarRect() : hotbar.frame;
                 int slot = Math.min(8, Math.max(0, (int) Math.floor((x - bar.left) / (bar.width() / 9))));
                 if (slot != s.slot) {
                     selectSlot(slot);
@@ -778,7 +799,7 @@ final class Controls extends View {
         s.role = Role.NONE; // stops any pending task of this touch
         switch (role) {
             case BUTTON:
-                if (!s.button.toggle) perform(s.button.action, false);
+                if (!s.button.toggle || s.momentary) perform(s.button.action, false);
                 s.button.lit = false;
                 break;
             case STICK:
@@ -1202,9 +1223,9 @@ final class Controls extends View {
         for (Button b : buttons) {
             if (b.hidden) continue;
             pixels.setAlpha(Math.round(b.item.opacity * 255));
-            if (b.isKind("key")) ControlArt.key(canvas, b.frame, label(b.item), b.lit || b.on, pixels);
+            if (b.item.showsText()) ControlArt.key(canvas, b.frame, b.item.text(), b.lit || b.on, pixels);
             else if (b.isKind("slot")) ControlArt.slot(canvas, b.frame, b.item.slot, b.lit, selectedSlot == b.item.slot - 1, pixels);
-            else canvas.drawBitmap(ControlArt.button(b.symbol, b.lit || b.on), null, b.frame, pixels);
+            else ControlArt.button(canvas, b.frame, b.symbol, b.lit || b.on, pixels);
         }
         pixels.setAlpha(255);
         for (Button b : menuButtons) {
@@ -1215,10 +1236,6 @@ final class Controls extends View {
         }
         // The strip, unless the game's own box is in sight above the keyboard (the voice chat's are at the top).
         if (keyboardShown && (voiceState & GameInput.VOICE_TYPING) == 0 && !(canSlide() && slid > 0 && boxKnown())) drawTyped(canvas);
-    }
-
-    static String label(TouchLayout.Item it) {
-        return it.label != null && !it.label.isEmpty() ? it.label : TouchLayout.Keys.shortName(it.key);
     }
 
     /** What's being typed, in a strip near the top: the keyboard covers the game's chat line and text boxes. */
