@@ -221,6 +221,7 @@ static void RunShapeChecks(UIView *host) {
     // In play: the game is told the place, a tap there picks a slot, and none where the bar was.
     UIView *game = [[UIView alloc] initWithFrame:host.bounds];
     game.contentScaleFactor = scale; // as the game sets its own view
+    gCaptured = YES;
     [host addSubview:game];
     VesperHorizonControls *controls = [[VesperHorizonControls alloc] initWithFrame:game.bounds];
     [game addSubview:controls];
