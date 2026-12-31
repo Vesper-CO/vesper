@@ -6,6 +6,10 @@
 
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
+// The hotbar's place and Key Binds waiting for a key, the same on iPhone and Android.
+mod place;
+pub use place::{hotbar_move, key_wanted, set_hotbar_place, set_key_wanted};
+
 /// Nothing under the crosshair.
 pub const NOTHING: u8 = 0;
 /// A block.

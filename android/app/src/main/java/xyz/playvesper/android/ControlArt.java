@@ -68,33 +68,44 @@ final class ControlArt {
     private static final Map<String, Bitmap> ART = new HashMap<>();
 
     /** A 16 x 16 pixel button: outline, bevel (reversed while pressed), translucent face, the glyph ("" for none). */
-    static synchronized Bitmap button(String glyph, boolean lit) {
-        String key = glyph + "/" + lit;
+    static Bitmap button(String glyph, boolean lit) {
+        return button(glyph, lit, 16, 16);
+    }
+
+    /** A button in its frame. A wide or tall one has more pixels that way: its edges and glyph aren't stretched. */
+    static void button(Canvas canvas, RectF frame, String glyph, boolean lit, Paint pixels) {
+        float fw = Math.max(1, frame.width()), fh = Math.max(1, frame.height()), px = Math.min(fw, fh) / 16;
+        canvas.drawBitmap(button(glyph, lit, Math.min(128, Math.round(fw / px)), Math.min(128, Math.round(fh / px))), null, frame, pixels);
+    }
+
+    private static synchronized Bitmap button(String glyph, boolean lit, int w, int h) {
+        String key = glyph + "/" + lit + "/" + w + "x" + h;
         Bitmap done = ART.get(key);
         if (done != null) return done;
-        Bitmap b = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888);
+        if (ART.size() > 200) ART.clear(); // sizes tried out in the editor
+        Bitmap b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(b);
         Paint p = new Paint();
         java.util.function.BiConsumer<Integer, int[]> px = (color, r) -> {
             p.setColor(color);
             c.drawRect(r[0], r[1], r[0] + r[2], r[1] + r[3], p);
         };
-        px.accept(white(lit ? 0.93f : 0.72f, lit ? 0.80f : 0.46f), new int[]{1, 1, 14, 14});
+        px.accept(white(lit ? 0.93f : 0.72f, lit ? 0.80f : 0.46f), new int[]{1, 1, w - 2, h - 2});
         int light = white(1, lit ? 0.25f : 0.55f), dark = white(0, lit ? 0.35f : 0.28f);
-        px.accept(lit ? dark : light, new int[]{1, 1, 14, 1});
-        px.accept(lit ? dark : light, new int[]{1, 2, 1, 13});
-        px.accept(lit ? light : dark, new int[]{1, 14, 14, 1});
-        px.accept(lit ? light : dark, new int[]{14, 1, 1, 13});
+        px.accept(lit ? dark : light, new int[]{1, 1, w - 2, 1});
+        px.accept(lit ? dark : light, new int[]{1, 2, 1, h - 3});
+        px.accept(lit ? light : dark, new int[]{1, h - 2, w - 2, 1});
+        px.accept(lit ? light : dark, new int[]{w - 2, 1, 1, h - 3});
         int edge = white(0, 0.62f);
-        px.accept(edge, new int[]{1, 0, 14, 1});
-        px.accept(edge, new int[]{1, 15, 14, 1});
-        px.accept(edge, new int[]{0, 1, 1, 14});
-        px.accept(edge, new int[]{15, 1, 1, 14});
+        px.accept(edge, new int[]{1, 0, w - 2, 1});
+        px.accept(edge, new int[]{1, h - 1, w - 2, 1});
+        px.accept(edge, new int[]{0, 1, 1, h - 2});
+        px.accept(edge, new int[]{w - 1, 1, 1, h - 2});
         String[] rows = GLYPHS.get(glyph);
         int ink = white(0.13f, 0.92f);
         for (int y = 0; rows != null && y < rows.length; y++) {
             for (int x = 0; x < rows[y].length(); x++) {
-                if (rows[y].charAt(x) == '#') b.setPixel(3 + x, 3 + y + (lit ? 1 : 0), ink); // pressed: sinks a pixel
+                if (rows[y].charAt(x) == '#') b.setPixel((w - 10) / 2 + x, (h - 10) / 2 + y + (lit ? 1 : 0), ink); // pressed: sinks a pixel
             }
         }
         ART.put(key, b);
@@ -151,7 +162,7 @@ final class ControlArt {
 
     /** A custom key's button: a blank button with its label (or the key's name) on it. */
     static void key(Canvas canvas, RectF frame, String label, boolean lit, Paint pixels) {
-        canvas.drawBitmap(button("", lit), null, frame, pixels);
+        button(canvas, frame, "", lit, pixels);
         String text = label == null || label.isEmpty() ? "?" : label;
         float max = frame.width() * 0.74f, size = frame.height() * 0.42f;
         synchronized (TEXT) {
@@ -171,7 +182,7 @@ final class ControlArt {
         if (!selected) return;
         Paint line = new Paint();
         line.setStyle(Paint.Style.STROKE);
-        float w = Math.max(2, frame.width() / 16);
+        float w = Math.max(2, Math.min(frame.width(), frame.height()) / 16);
         line.setStrokeWidth(w);
         line.setColor(white(1, pixels.getAlpha() / 255f));
         canvas.drawRect(frame.left + w / 2, frame.top + w / 2, frame.right - w / 2, frame.bottom - w / 2, line);

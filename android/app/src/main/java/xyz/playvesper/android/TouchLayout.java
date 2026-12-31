@@ -20,7 +20,10 @@ import java.util.Map;
  * {"version":1,"screenGestures":true,"controls":[{id, kind, x, y, size, opacity, toggle, look, key, label}]}, x and y the control's centre as a
  * fraction of the screen; look (attack and use only, true when missing): sliding on the button turns the camera. No file (or one that doesn't read) means the default layout, worked out for the screen
  * as the controls always were. The Controls editor (ControlsEditor) writes it; the game (Controls) reads it again
- * whenever it changes. The format is in the shared notes as touch-layout.md.
+ * whenever it changes. The format is in the shared notes as touch-layout.md. Later additions, all optional: w and h,
+ * the button's width and height on top of size (1 when missing); action, what it presses instead of its kind's own
+ * (a key's name, or mouse:0 left, mouse:1 right, mouse:2 middle), with a label then too; placed, for the hotbar only:
+ * the game draws it at x, y and size (else where it always does).
  */
 final class TouchLayout {
     static final String FILE = "controls-layout.json";
@@ -50,6 +53,10 @@ final class TouchLayout {
     }
 
     static final float ACTION = 64, SMALL = 32, KEY = 48, STICK = 124, SLOT = 56;
+    /** How far a button's width and height go, on top of its size (as on iOS). */
+    static final float MIN_STRETCH = 0.5f, MAX_STRETCH = 3;
+    /** The mouse buttons a button can press: attack, use, pick block. */
+    static final List<String> MOUSE = java.util.Arrays.asList("mouse:0", "mouse:1", "mouse:2");
     /** A custom button's label, at most (as on iOS). */
     static final int LABEL = 6;
     static final Map<String, Kind> KINDS = new LinkedHashMap<>();
@@ -166,8 +173,20 @@ final class TouchLayout {
             return out;
         }
 
+        /** A key's name from its GameInput key, or null. */
+        static String name(int index) {
+            for (Map.Entry<String, int[]> e : BY_NAME.entrySet()) if (e.getValue()[0] == index) return e.getKey();
+            return null;
+        }
+
         /** A key's name for people, in the editor's key picker. */
         static String displayName(String name) {
+            switch (name) {
+                case "mouse:0": return "Left click (attack)";
+                case "mouse:1": return "Right click (use)";
+                case "mouse:2": return "Middle click (pick block)";
+                default: break;
+            }
             if (name.startsWith("Key") && name.length() == 4) return name.substring(3);
             if (name.startsWith("Digit")) return name.substring(5);
             switch (name) {
@@ -195,6 +214,9 @@ final class TouchLayout {
             if (name.startsWith("Digit")) return name.substring(5);
             if (name.matches("F\\d{1,2}")) return name;
             switch (name) {
+                case "mouse:0": return "LMB";
+                case "mouse:1": return "RMB";
+                case "mouse:2": return "MMB";
                 case "Space": return "SPC";
                 case "ShiftLeft": return "SHF";
                 case "ControlLeft": return "CTL";
@@ -235,12 +257,56 @@ final class TouchLayout {
     static final class Item {
         String id, kind, key = "", label = "";
         float x, y, size = 1, opacity = 1;
+        float w = 1, h = 1; // the button's width and height, on top of size
+        String action = ""; // pressed instead of the kind's own: a key's name or "mouse:0" to "mouse:2" ("": its own)
         boolean toggle, look = true;
+        boolean placed; // the hotbar: drawn at x, y and size, not where the game puts it
         int slot = 1; // "slot" kind: the hotbar slot, 1 to 9 (0 to 8 in the file)
 
-        /** Attack and use: a finger sliding on one turns the camera, unless `look` is off. */
+        /** Whether what it presses can be chosen: everything that's a key or a mouse button. */
+        boolean canAssign() {
+            Kind k = kind(kind);
+            return "key".equals(kind) || k != null && (k.key >= 0 || k.mouse >= 0);
+        }
+
+        /** Whether it presses something else than its kind does. */
+        boolean assigned() {
+            return !action.isEmpty() && canAssign();
+        }
+
+        /** Whether its width and height can differ (the joystick and the hotbar keep their shape). */
+        boolean canStretch() {
+            return !"joystick".equals(kind) && !"hotbar".equals(kind);
+        }
+
+        boolean canToggle() {
+            return kind(kind).canToggle || assigned();
+        }
+
+        /** What it presses, for Controls.perform: "key:3", "mouse:0", "slot:2", "talk:0", or "none:0". */
+        String press() {
+            Kind k = kind(kind);
+            if (assigned()) return action.startsWith("mouse:") ? action : "key:" + Keys.index(action);
+            if ("key".equals(kind)) return "key:" + Keys.index(key);
+            if ("slot".equals(kind)) return "slot:" + (slot - 1);
+            if (k.mouse >= 0) return "mouse:" + k.mouse;
+            if (k.key >= 0) return "key:" + k.key;
+            return "talk".equals(kind) || "voice".equals(kind) ? kind + ":0" : "none:0";
+        }
+
+        /** Shown as text (a key, or a button that presses something else than its picture says). */
+        boolean showsText() {
+            return "key".equals(kind) || assigned();
+        }
+
+        String text() {
+            if (label != null && !label.isEmpty()) return label;
+            return assigned() ? Keys.shortName(action) : Keys.shortName(key);
+        }
+
+        /** Mouse buttons (attack, use): a finger sliding on one turns the camera, unless `look` is off. */
         boolean canLook() {
-            return "attack".equals(kind) || "use".equals(kind);
+            return press().startsWith("mouse:");
         }
 
         Item copy() {
@@ -253,6 +319,10 @@ final class TouchLayout {
             i.y = y;
             i.size = size;
             i.opacity = opacity;
+            i.w = w;
+            i.h = h;
+            i.action = action;
+            i.placed = placed;
             i.toggle = toggle;
             i.look = look;
             i.slot = slot;
@@ -291,9 +361,16 @@ final class TouchLayout {
                 it.y = clamp((float) j.optDouble("y", 0.5), 0, 1);
                 it.size = clamp((float) j.optDouble("size", 1), 0.4f, 2.5f);
                 it.opacity = clamp((float) j.optDouble("opacity", 1), 0.1f, 1);
-                it.toggle = k.canToggle && j.optBoolean("toggle", k.toggleByDefault);
-                it.look = !it.canLook() || j.optBoolean("look", true);
                 it.key = j.optString("key", "");
+                if (it.canStretch()) {
+                    it.w = clamp((float) j.optDouble("w", 1), MIN_STRETCH, MAX_STRETCH);
+                    it.h = clamp((float) j.optDouble("h", 1), MIN_STRETCH, MAX_STRETCH);
+                }
+                it.placed = "hotbar".equals(it.kind) && j.optBoolean("placed", false);
+                String action = j.optString("action", "");
+                if (it.canAssign() && (MOUSE.contains(action) || Keys.index(action) >= 0)) it.action = action;
+                it.toggle = it.canToggle() && j.optBoolean("toggle", k.toggleByDefault);
+                it.look = !it.canLook() || j.optBoolean("look", true);
                 it.label = j.optString("label", "");
                 if (it.label.length() > LABEL) it.label = it.label.substring(0, LABEL);
                 if ("key".equals(it.kind) && Keys.index(it.key) < 0) continue;
@@ -330,7 +407,12 @@ final class TouchLayout {
             JSONObject j = new JSONObject().put("id", it.id).put("kind", it.kind)
                     .put("x", round(it.x)).put("y", round(it.y)).put("size", round(it.size)).put("opacity", round(it.opacity))
                     .put("toggle", it.toggle);
-            if ("key".equals(it.kind)) j.put("key", it.key).put("label", it.label);
+            if ("key".equals(it.kind)) j.put("key", it.key);
+            if (it.showsText()) j.put("label", it.label);
+            if (it.assigned()) j.put("action", it.action);
+            if (it.w != 1) j.put("w", round(it.w));
+            if (it.h != 1) j.put("h", round(it.h));
+            if (it.placed) j.put("placed", true);
             if (it.canLook()) j.put("look", it.look);
             if ("slot".equals(it.kind)) j.put("slot", it.slot - 1);
             a.put(j);
@@ -432,7 +514,7 @@ final class TouchLayout {
         float top() { return Math.max(safe.top, 8 * dp) + 8 * dp; }
         float bottom() { return h - Math.max(safe.bottom, 12 * dp) - 10 * dp; }
 
-        /** A control's side (or the joystick's base) in pixels. */
+        /** A control's side at width and height 1 (or the joystick's base) in pixels. */
         float side(Item it) {
             Kind k = kind(it.kind);
             return k.base * u * it.size;
@@ -440,8 +522,21 @@ final class TouchLayout {
 
         /** Where a control is drawn, kept on the screen. */
         RectF frame(Item it) {
-            float s = side(it), cx = clamp(it.x * w, s / 2, w - s / 2), cy = clamp(it.y * h, s / 2, h - s / 2);
-            return new RectF(cx - s / 2, cy - s / 2, cx + s / 2, cy + s / 2);
+            if ("hotbar".equals(it.kind)) return hotbarFrame(it);
+            float s = side(it);
+            return around(it, s * it.w, s * it.h);
+        }
+
+        /** The hotbar: where the game puts it, or where the player did, no wider than the screen. */
+        private RectF hotbarFrame(Item it) {
+            if (!it.placed) return new RectF(hotbar);
+            float bw = Math.min(w, hotbar.width() * it.size);
+            return around(it, bw, bw * 22 / 182);
+        }
+
+        private RectF around(Item it, float fw, float fh) {
+            float cx = Math.max(fw / 2, Math.min(w - fw / 2, it.x * w)), cy = Math.max(fh / 2, Math.min(h - fh / 2, it.y * h));
+            return new RectF(cx - fw / 2, cy - fh / 2, cx + fw / 2, cy + fh / 2);
         }
     }
 

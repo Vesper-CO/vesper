@@ -16,6 +16,7 @@ NSString *const VesperControlsLayoutChanged = @"VesperControlsLayoutChanged";
     c.y = y;
     c.size = 1;
     c.opacity = 1;
+    c.w = c.h = 1;
     c.toggle = [kind isEqualToString:@"sneak"]; // sneak was always a toggle
     c.look = YES;
     if ([kind isEqualToString:@"key"]) c.key = @"KeyF";
@@ -25,6 +26,7 @@ NSString *const VesperControlsLayoutChanged = @"VesperControlsLayoutChanged";
 - (id)copyWithZone:(NSZone *)zone {
     VesperControl *c = [VesperControl new];
     c.ident = _ident; c.kind = _kind; c.key = _key; c.label = _label; c.slot = _slot;
+    c.w = _w; c.h = _h; c.action = _action; c.placed = _placed;
     c.x = _x; c.y = _y; c.size = _size; c.opacity = _opacity; c.toggle = _toggle; c.look = _look;
     return c;
 }
@@ -70,7 +72,6 @@ NSArray<NSString *> *VesperControlKinds(void) {
 NSString *VesperControlName(NSString *kind) { const Kind *k = KindOf(kind); return k ? @(k->name) : kind; }
 NSString *VesperControlGlyph(NSString *kind) { const Kind *k = KindOf(kind); return k ? @(k->glyph) : @""; }
 BOOL VesperControlCanToggle(NSString *kind) { const Kind *k = KindOf(kind); return k && k->toggle; }
-BOOL VesperControlCanLook(NSString *kind) { return [kind isEqualToString:@"attack"] || [kind isEqualToString:@"use"]; }
 BOOL VesperControlSingle(NSString *kind) { return [kind isEqualToString:@"joystick"] || [kind isEqualToString:@"hotbar"]; }
 CGFloat VesperControlBase(NSString *kind) { const Kind *k = KindOf(kind); return k ? k->base : 48; }
 
@@ -103,6 +104,8 @@ NSInteger VesperControlKeyIndex(NSString *name) {
     return i == NSNotFound ? -1 : (NSInteger)i;
 }
 
+NSArray<NSString *> *VesperControlMouseNames(void) { return @[@"mouse:0", @"mouse:1", @"mouse:2"]; }
+
 NSArray<NSString *> *VesperControlKeyNames(void) {
     static NSArray *order;
     static dispatch_once_t once;
@@ -127,6 +130,7 @@ NSString *VesperControlKeyShort(NSString *name) {
     if ([name hasPrefix:@"Digit"]) return [name substringFromIndex:5];
     if ([name hasPrefix:@"F"] && name.length <= 3 && name.length >= 2 && [name characterAtIndex:1] <= '9') return name;
     NSDictionary *named = @{
+        @"mouse:0": @"LMB", @"mouse:1": @"RMB", @"mouse:2": @"MMB",
         @"Space": @"SPC", @"ShiftLeft": @"SHF", @"ControlLeft": @"CTL", @"AltLeft": @"ALT", @"Tab": @"TAB",
         @"Escape": @"ESC", @"Enter": @"ENT", @"Backspace": @"BKS", @"ArrowUp": @"UP", @"ArrowDown": @"DN",
         @"ArrowLeft": @"LT", @"ArrowRight": @"RT", @"Minus": @"-", @"Equal": @"=", @"BracketLeft": @"[",
@@ -140,24 +144,55 @@ NSString *VesperControlKeyShort(NSString *name) {
 NSString *VesperControlText(VesperControl *c) {
     if ([c.kind isEqualToString:@"slot"]) return [NSString stringWithFormat:@"%ld", (long)c.slot + 1];
     NSString *label = [c.label stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
-    return label.length ? label : VesperControlKeyShort(c.key);
+    return label.length ? label : VesperControlKeyShort(VesperControlAssigned(c) ? c.action : c.key);
 }
 
-NSString *VesperControlAction(VesperControl *c) {
+NSString *VesperControlOwnKey(NSString *kind) {
     static NSDictionary *keys;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
         keys = @{@"jump": @"Space", @"sneak": @"ShiftLeft", @"sprint": @"ControlLeft", @"inventory": @"KeyE",
                  @"drop": @"KeyQ", @"chat": @"KeyT", @"pause": @"Escape", @"perspective": @"F5", @"swap": @"KeyF",
-                 @"playerlist": @"Tab"};
+                 @"playerlist": @"Tab", @"attack": @"mouse:0", @"use": @"mouse:1"};
     });
-    if ([c.kind isEqualToString:@"attack"]) return @"mouse:0";
-    if ([c.kind isEqualToString:@"use"]) return @"mouse:1";
+    return keys[kind];
+}
+
+BOOL VesperControlAssignable(VesperControl *c) { return [c.kind isEqualToString:@"key"] || VesperControlOwnKey(c.kind) != nil; }
+BOOL VesperControlAssigned(VesperControl *c) { return c.action.length > 0 && VesperControlAssignable(c); }
+BOOL VesperControlToggles(VesperControl *c) { return VesperControlCanToggle(c.kind) || VesperControlAssigned(c); }
+BOOL VesperControlLooks(VesperControl *c) { return [VesperControlAction(c) hasPrefix:@"mouse:"]; }
+BOOL VesperControlShowsText(VesperControl *c) { return [c.kind isEqualToString:@"key"] || VesperControlAssigned(c); }
+BOOL VesperControlStretches(VesperControl *c) { return !VesperControlSingle(c.kind); }
+
+const CGFloat VesperControlMinStretch = 0.5, VesperControlMaxStretch = 3;
+
+CGRect VesperControlFrame(VesperControl *c, CGSize screen, CGFloat scale) {
+    CGFloat w, h, x = c.x * screen.width, y = c.y * screen.height;
+    if ([c.kind isEqualToString:@"hotbar"]) {
+        CGRect bar = VesperControlsHotbarRect(screen, scale);
+        if (!c.placed) return bar;
+        // Where the player put it, whole on the screen.
+        w = MIN(screen.width, bar.size.width * c.size);
+        h = w * 22 / 182;
+        x = MAX(w / 2, MIN(screen.width - w / 2, x));
+        y = MAX(h / 2, MIN(screen.height - h / 2, y));
+    } else {
+        CGFloat side = VesperControlBase(c.kind) * c.size * VesperControlsUnit();
+        BOOL stretch = VesperControlStretches(c);
+        w = side * (stretch ? c.w : 1);
+        h = side * (stretch ? c.h : 1);
+    }
+    return CGRectMake(x - w / 2, y - h / 2, w, h);
+}
+
+NSString *VesperControlAction(VesperControl *c) {
+    NSString *own = VesperControlAssigned(c) ? c.action : VesperControlOwnKey(c.kind);
+    if ([own hasPrefix:@"mouse:"]) return own;
     if ([c.kind isEqualToString:@"talk"]) return @"talk:0";
     if ([c.kind isEqualToString:@"voice"]) return @"voice:0";
     if ([c.kind isEqualToString:@"slot"]) return [NSString stringWithFormat:@"slot:%ld", (long)c.slot];
-    NSString *key = [c.kind isEqualToString:@"key"] ? c.key : keys[c.kind];
-    NSInteger i = VesperControlKeyIndex(key);
+    NSInteger i = VesperControlKeyIndex(own ?: ([c.kind isEqualToString:@"key"] ? c.key : nil));
     return i < 0 ? @"" : [NSString stringWithFormat:@"key:%ld", (long)i];
 }
 
@@ -254,13 +289,22 @@ NSArray<VesperControl *> *VesperControlsParse(NSData *data, BOOL *screenGestures
         if ([d[@"id"] isKindOfClass:NSString.class] && [d[@"id"] length] && ![ids containsObject:d[@"id"]]) c.ident = d[@"id"];
         c.size = Number(d[@"size"], 1, 0.4, 2.5);
         c.opacity = Number(d[@"opacity"], 1, 0.1, 1);
-        if ([d[@"toggle"] isKindOfClass:NSNumber.class]) c.toggle = VesperControlCanToggle(kind) && [d[@"toggle"] boolValue];
-        if ([d[@"look"] isKindOfClass:NSNumber.class]) c.look = !VesperControlCanLook(kind) || [d[@"look"] boolValue];
+        if (VesperControlStretches(c)) {
+            c.w = Number(d[@"w"], 1, VesperControlMinStretch, VesperControlMaxStretch);
+            c.h = Number(d[@"h"], 1, VesperControlMinStretch, VesperControlMaxStretch);
+        }
+        c.placed = [kind isEqualToString:@"hotbar"] && [d[@"placed"] isKindOfClass:NSNumber.class] && [d[@"placed"] boolValue];
+        NSString *action = [d[@"action"] isKindOfClass:NSString.class] ? d[@"action"] : nil;
+        if (VesperControlAssignable(c) && ([VesperControlMouseNames() containsObject:action ?: @""] || VesperControlKeyIndex(action) >= 0)) c.action = action;
+        if ([d[@"toggle"] isKindOfClass:NSNumber.class]) c.toggle = VesperControlToggles(c) && [d[@"toggle"] boolValue];
+        if ([d[@"look"] isKindOfClass:NSNumber.class]) c.look = !VesperControlLooks(c) || [d[@"look"] boolValue];
         if ([kind isEqualToString:@"slot"]) c.slot = (NSInteger)Number(d[@"slot"], 0, 0, 8);
         if ([kind isEqualToString:@"key"]) {
             // A key this Vesper can't press (from a newer one): left out, as Android does.
             if (![d[@"key"] isKindOfClass:NSString.class] || VesperControlKeyIndex(d[@"key"]) < 0) continue;
             c.key = d[@"key"];
+        }
+        if (VesperControlShowsText(c)) {
             if ([d[@"label"] isKindOfClass:NSString.class]) c.label = [d[@"label"] substringToIndex:MIN(6, [d[@"label"] length])];
         }
         [ids addObject:c.ident];
@@ -285,9 +329,13 @@ NSData *VesperControlsJSON(NSArray<VesperControl *> *controls, BOOL screenGestur
                                     @"size": @(round3(c.size)), @"opacity": @(round3(c.opacity)), @"toggle": @(c.toggle)} mutableCopy];
         if ([c.kind isEqualToString:@"key"]) {
             d[@"key"] = c.key ?: @"KeyF";
-            d[@"label"] = c.label ?: @"";
         }
-        if (VesperControlCanLook(c.kind)) d[@"look"] = @(c.look);
+        if (VesperControlShowsText(c)) d[@"label"] = c.label ?: @"";
+        if (VesperControlAssigned(c)) d[@"action"] = c.action;
+        if (c.w != 1) d[@"w"] = @(round3(c.w));
+        if (c.h != 1) d[@"h"] = @(round3(c.h));
+        if (c.placed) d[@"placed"] = @YES;
+        if (VesperControlLooks(c)) d[@"look"] = @(c.look);
         if ([c.kind isEqualToString:@"slot"]) d[@"slot"] = @(MIN(8, MAX(0, c.slot)));
         [list addObject:d];
     }
@@ -448,29 +496,40 @@ UIImage *VesperPixelText(NSString *text, UIColor *color) {
 
 // A 16 x 16 pixel button: a dark outline, a light bevel above and left, a shadow below and right
 // (the other way round while pressed), a translucent grey face and the glyph or text in the middle.
-CGImageRef VesperControlArt(NSString *glyph, NSString *text, BOOL lit) {
+CGImageRef VesperControlArt(NSString *glyph, NSString *text, BOOL lit) { return VesperControlArtShaped(glyph, text, lit, 1, 1); }
+
+// The pixels of a button this shape: 16 on its shorter side.
+static void ShapePixels(CGFloat w, CGFloat h, int *cols, int *rows) {
+    CGFloat px = MAX(0.001, MIN(w, h)) / 16;
+    *cols = (int)MIN(128, MAX(16, round(w / px)));
+    *rows = (int)MIN(128, MAX(16, round(h / px)));
+}
+
+CGImageRef VesperControlArtShaped(NSString *glyph, NSString *text, BOOL lit, CGFloat shapeW, CGFloat shapeH) {
     static NSMutableDictionary *cache;
-    if (!cache) cache = [NSMutableDictionary dictionary];
+    if (!cache || cache.count > 300) cache = [NSMutableDictionary dictionary]; // sizes tried out in the editor
+    int W, H;
+    ShapePixels(shapeW, shapeH, &W, &H);
     text = [(text ?: @"") uppercaseString];
     if (text.length > 6) text = [text substringToIndex:6];
-    NSString *key = [NSString stringWithFormat:@"%@/%@/%d", glyph ?: @"", glyph ? @"" : text, lit];
+    NSString *key = [NSString stringWithFormat:@"%@/%@/%d/%dx%d", glyph ?: @"", glyph ? @"" : text, lit, W, H];
     UIImage *done = cache[key];
     if (done) return done.CGImage;
     UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat preferredFormat];
     format.scale = 1;
     format.opaque = NO;
-    UIGraphicsImageRenderer *r = [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(16, 16) format:format];
+    UIGraphicsImageRenderer *r = [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(W, H) format:format];
     UIImage *image = [r imageWithActions:^(UIGraphicsImageRendererContext *ctx) {
         void (^px)(UIColor *, int, int, int, int) = ^(UIColor *c, int x, int y, int w, int h) {
             [c setFill];
             UIRectFill(CGRectMake(x, y, w, h));
         };
-        px([UIColor colorWithWhite:lit ? 0.93 : 0.72 alpha:lit ? 0.80 : 0.46], 1, 1, 14, 14); // face
+        px([UIColor colorWithWhite:lit ? 0.93 : 0.72 alpha:lit ? 0.80 : 0.46], 1, 1, W - 2, H - 2); // face
         UIColor *light = [UIColor colorWithWhite:1 alpha:lit ? 0.25 : 0.55], *dark = [UIColor colorWithWhite:0 alpha:lit ? 0.35 : 0.28];
-        px(lit ? dark : light, 1, 1, 14, 1); px(lit ? dark : light, 1, 2, 1, 13);   // top, left
-        px(lit ? light : dark, 1, 14, 14, 1); px(lit ? light : dark, 14, 1, 1, 13); // bottom, right
-        UIColor *edge = [UIColor colorWithWhite:0 alpha:0.62];                      // outline
-        px(edge, 1, 0, 14, 1); px(edge, 1, 15, 14, 1); px(edge, 0, 1, 1, 14); px(edge, 15, 1, 1, 14);
+        px(lit ? dark : light, 1, 1, W - 2, 1); px(lit ? dark : light, 1, 2, 1, H - 3);         // top, left
+        px(lit ? light : dark, 1, H - 2, W - 2, 1); px(lit ? light : dark, W - 2, 1, 1, H - 3); // bottom, right
+        UIColor *edge = [UIColor colorWithWhite:0 alpha:0.62];                                  // outline
+        px(edge, 1, 0, W - 2, 1); px(edge, 1, H - 1, W - 2, 1); px(edge, 0, 1, 1, H - 2); px(edge, W - 1, 1, 1, H - 2);
         UIColor *ink = [UIColor colorWithWhite:0.13 alpha:0.92];
         int sink = lit ? 1 : 0; // pressed: sinks a pixel
         if (glyph) {
@@ -478,16 +537,16 @@ CGImageRef VesperControlArt(NSString *glyph, NSString *text, BOOL lit) {
             for (int y = 0; y < (int)rows.count; y++) {
                 NSString *row = rows[y];
                 for (int x = 0; x < (int)row.length; x++) {
-                    if ([row characterAtIndex:x] == '#') px(ink, 3 + x, 3 + y + sink, 1, 1);
+                    if ([row characterAtIndex:x] == '#') px(ink, (W - 10) / 2 + x, (H - 10) / 2 + y + sink, 1, 1);
                 }
             }
-        } else if (text.length <= 3) {
-            DrawText(text, floor((16 - ((CGFloat)text.length * 4 - 1)) / 2), 5 + sink, ink);
+        } else if (text.length <= 3 || (NSInteger)text.length * 4 + 1 <= W - 4) { // on one line where it fits
+            DrawText(text, floor((W - ((CGFloat)text.length * 4 - 1)) / 2), (H - 6) / 2 + sink, ink);
         } else {
             NSUInteger half = (text.length + 1) / 2;
             NSString *a = [text substringToIndex:half], *b = [text substringFromIndex:half];
-            DrawText(a, floor((16 - ((CGFloat)a.length * 4 - 1)) / 2), 2 + sink, ink);
-            DrawText(b, floor((16 - ((CGFloat)b.length * 4 - 1)) / 2), 8 + sink, ink);
+            DrawText(a, floor((W - ((CGFloat)a.length * 4 - 1)) / 2), (H - 12) / 2 + sink, ink);
+            DrawText(b, floor((W - ((CGFloat)b.length * 4 - 1)) / 2), (H - 12) / 2 + 6 + sink, ink);
         }
     }];
     cache[key] = image;
@@ -496,31 +555,35 @@ CGImageRef VesperControlArt(NSString *glyph, NSString *text, BOOL lit) {
 
 // A slot button: the button's outline and bevel round a faint middle (the game draws the item under
 // it); selected, a white frame inside, as round the hotbar's selected slot.
-CGImageRef VesperSlotArt(NSString *number, BOOL selected, BOOL lit) {
+CGImageRef VesperSlotArt(NSString *number, BOOL selected, BOOL lit) { return VesperSlotArtShaped(number, selected, lit, 1, 1); }
+
+CGImageRef VesperSlotArtShaped(NSString *number, BOOL selected, BOOL lit, CGFloat shapeW, CGFloat shapeH) {
     static NSMutableDictionary *cache;
-    if (!cache) cache = [NSMutableDictionary dictionary];
-    NSString *key = [NSString stringWithFormat:@"%@/%d/%d", number ?: @"", selected, lit];
+    if (!cache || cache.count > 300) cache = [NSMutableDictionary dictionary];
+    int W, H;
+    ShapePixels(shapeW, shapeH, &W, &H);
+    NSString *key = [NSString stringWithFormat:@"%@/%d/%d/%dx%d", number ?: @"", selected, lit, W, H];
     UIImage *done = cache[key];
     if (done) return done.CGImage;
     UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat preferredFormat];
     format.scale = 1;
     format.opaque = NO;
-    UIImage *image = [[[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(16, 16) format:format] imageWithActions:^(UIGraphicsImageRendererContext *ctx) {
+    UIImage *image = [[[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(W, H) format:format] imageWithActions:^(UIGraphicsImageRendererContext *ctx) {
         void (^px)(UIColor *, int, int, int, int) = ^(UIColor *c, int x, int y, int w, int h) {
             [c setFill];
             UIRectFill(CGRectMake(x, y, w, h));
         };
-        px([UIColor colorWithWhite:lit ? 0.9 : 0.6 alpha:lit ? 0.35 : 0.16], 1, 1, 14, 14); // faint face
+        px([UIColor colorWithWhite:lit ? 0.9 : 0.6 alpha:lit ? 0.35 : 0.16], 1, 1, W - 2, H - 2); // faint face
         UIColor *light = [UIColor colorWithWhite:1 alpha:0.55], *dark = [UIColor colorWithWhite:0 alpha:0.28];
-        px(lit ? dark : light, 1, 1, 14, 1); px(lit ? dark : light, 1, 2, 1, 13);
-        px(lit ? light : dark, 1, 14, 14, 1); px(lit ? light : dark, 14, 1, 1, 13);
+        px(lit ? dark : light, 1, 1, W - 2, 1); px(lit ? dark : light, 1, 2, 1, H - 3);
+        px(lit ? light : dark, 1, H - 2, W - 2, 1); px(lit ? light : dark, W - 2, 1, 1, H - 3);
         UIColor *edge = [UIColor colorWithWhite:0 alpha:0.62];
-        px(edge, 1, 0, 14, 1); px(edge, 1, 15, 14, 1); px(edge, 0, 1, 1, 14); px(edge, 15, 1, 1, 14);
+        px(edge, 1, 0, W - 2, 1); px(edge, 1, H - 1, W - 2, 1); px(edge, 0, 1, 1, H - 2); px(edge, W - 1, 1, 1, H - 2);
         if (selected) {
             UIColor *white = [UIColor colorWithWhite:1 alpha:0.95];
-            px(white, 2, 2, 12, 1); px(white, 2, 13, 12, 1); px(white, 2, 3, 1, 10); px(white, 13, 3, 1, 10);
+            px(white, 2, 2, W - 4, 1); px(white, 2, H - 3, W - 4, 1); px(white, 2, 3, 1, H - 6); px(white, W - 3, 3, 1, H - 6);
         }
-        if (number.length) DrawText(number, floor((16 - ((CGFloat)number.length * 4 - 1)) / 2), 5 + (lit ? 1 : 0), [UIColor colorWithWhite:0.13 alpha:0.92]);
+        if (number.length) DrawText(number, floor((W - ((CGFloat)number.length * 4 - 1)) / 2), (H - 6) / 2 + (lit ? 1 : 0), [UIColor colorWithWhite:0.13 alpha:0.92]);
     }];
     cache[key] = image;
     return image.CGImage;

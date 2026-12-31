@@ -48,7 +48,7 @@ xcrun simctl install "$DEVICE" "$APP"
 
 SIMCTL_CHILD_VCE_STATE=test xcrun simctl launch --console-pty --terminate-running-process "$DEVICE" "$ID" 2>&1 | tee "$OUT/checks.txt" || true
 
-for state in default default-selected default-drag default-palette default-gestures-off custom custom-selected custom-keys play-default play-custom play-menu play-menu-shift play-menu-editor play-default-voice play-custom-voice; do
+for state in default default-selected default-drag default-palette default-gestures-off custom custom-selected custom-keys shaped-selected play-shaped play-default play-custom play-menu play-menu-shift play-menu-editor play-default-voice play-custom-voice; do
     SIMCTL_CHILD_VCE_STATE=$state xcrun simctl launch --terminate-running-process "$DEVICE" "$ID" > /dev/null
     sleep 4
     xcrun simctl io "$DEVICE" screenshot "$OUT/shots/$state.png" > /dev/null 2>&1

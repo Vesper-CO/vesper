@@ -358,6 +358,19 @@ pub unsafe extern "C" fn vesper_horizon_set_slot_buttons(buttons: *const f32, co
     vesper_target::set_slot_buttons(list);
 }
 
+/// Where the player put the hotbar: its left, top and width as fractions of the screen, for the game to
+/// draw it (and the hearts, food and experience with it) there. A width of 0: where the game puts it.
+#[unsafe(no_mangle)]
+pub extern "C" fn vesper_horizon_set_hotbar_place(left: f32, top: f32, width: f32) {
+    vesper_target::set_hotbar_place((width > 0.0).then_some([left, top, width]));
+}
+
+/// Whether the game's Key Binds screen waits for a key: the touch buttons show over the menu to press one.
+#[unsafe(no_mangle)]
+pub extern "C" fn vesper_horizon_key_wanted() -> bool {
+    vesper_target::key_wanted()
+}
+
 /// Studio's free camera: flags (1 it flies, 2 a top bar menu is open), and the fractions of the
 /// screen Studio's top bar and timeline cover into `out` (top, bottom).
 #[unsafe(no_mangle)]

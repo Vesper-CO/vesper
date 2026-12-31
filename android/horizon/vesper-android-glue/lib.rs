@@ -13,6 +13,10 @@ use std::ffi::OsString;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
+// The hotbar's place and Key Binds waiting for a key, the same on iPhone and Android.
+mod place;
+pub use place::{hotbar_move, key_wanted, set_hotbar_place, set_key_wanted};
+
 static ARGS: OnceLock<Vec<OsString>> = OnceLock::new();
 
 /// The game's arguments, without the program name. Only the first call counts.

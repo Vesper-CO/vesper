@@ -221,6 +221,8 @@ import phone_shaders  # noqa: E402
 phone_shaders.apply(edit, rep)
 import phone_typing  # noqa: E402
 phone_typing.apply(edit, rep)
+import phone_hotbar  # noqa: E402
+phone_hotbar.apply(edit, rep, 'vesper_target', 'ios')
 
 # The game waited for its next screen image with no time limit, so when the images didn't come back
 # (seen right after a shader pack was turned off) the picture froze for good. Now the wait ends after a

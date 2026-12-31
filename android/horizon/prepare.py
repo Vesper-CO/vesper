@@ -47,6 +47,8 @@ import phone_shaders  # noqa: E402
 phone_shaders.apply(edit, rep)
 import phone_typing  # noqa: E402
 phone_typing.apply(edit, rep)
+import phone_hotbar  # noqa: E402
+phone_hotbar.apply(edit, rep, 'vesper_android_glue', 'android')
 
 # ---------- 1. Horizon's desktop-only code ----------
 
@@ -600,4 +602,7 @@ for name in ('vesper-horizon-android', 'vesper-android-glue', 'vesper-voice'):
         shutil.rmtree(dst)
     # Voice chat is the iPhone's too, kept there.
     shutil.copytree(os.path.join(HERE, '..', '..', 'ios', 'horizon', name) if name == 'vesper-voice' else os.path.join(HERE, name), dst)
+    if name == 'vesper-android-glue':
+        # The hotbar's place, the same file as the iPhone's.
+        shutil.copyfile(os.path.join(HERE, '..', '..', 'ios', 'horizon', 'vesper-target', 'place.rs'), dst + '/place.rs')
     print('copied:', dst)

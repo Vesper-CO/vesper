@@ -386,6 +386,28 @@ pub extern "system" fn Java_xyz_playvesper_android_Horizon_holdUses(
     if vesper_android_glue::hold_uses() { JNI_TRUE } else { JNI_FALSE }
 }
 
+/// Where the player put the hotbar: its left, top and width as fractions of the screen, for the game to
+/// draw it (and the hearts, food and experience with it) there. A width of 0: where the game puts it.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_xyz_playvesper_android_Horizon_hotbarPlace(
+    _env: JNIEnv,
+    _class: JClass,
+    left: jfloat,
+    top: jfloat,
+    width: jfloat,
+) {
+    vesper_android_glue::set_hotbar_place((width > 0.0).then_some([left, top, width]));
+}
+
+/// Whether the game's Key Binds screen waits for a key: the touch buttons show over the menu to press one.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_xyz_playvesper_android_Horizon_keyWanted(
+    _env: JNIEnv,
+    _class: JClass,
+) -> jboolean {
+    if vesper_android_glue::key_wanted() { JNI_TRUE } else { JNI_FALSE }
+}
+
 /// Whether the game holds the pointer (playing) rather than showing a menu.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_xyz_playvesper_android_Horizon_captured(

@@ -44,6 +44,12 @@ final class Horizon {
 
     static native boolean captured();
 
+    /** Where the player put the hotbar: left, top and width, fractions of the screen (width 0: the game's place). */
+    static native void hotbarPlace(float left, float top, float width);
+
+    /** Whether Key Binds waits for a key. */
+    static native boolean keyWanted();
+
     static native boolean textFocused();
 
     static native boolean textArea(double[] out);
