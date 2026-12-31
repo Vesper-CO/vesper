@@ -172,8 +172,10 @@ edit('crates/horizon-client/src/desktop.rs', lambda s: rep(s, '''pub fn open_pat
         return Ok(());
     }
 '''))
-edit('crates/horizon-client/Cargo.toml', lambda s: s if 'vesper-target' in s else
-     s + '\n[target.\'cfg(target_os = "ios")\'.dependencies]\nvesper-target = { path = "../vesper-target" }\n')
+# desktop.rs (Open Pack Folder) is horizon-client-lib's, the rest horizon-client's.
+for crate in ('horizon-client', 'horizon-client-lib'):
+    edit(f'crates/{crate}/Cargo.toml', lambda s: s if 'vesper-target' in s else
+         s + '\n[target.\'cfg(target_os = "ios")\'.dependencies]\nvesper-target = { path = "../vesper-target" }\n')
 
 # horizon-client-input: arboard has no iOS backend (on iOS it picks its Linux one and pulls in Wayland).
 edit('crates/horizon-client-input/Cargo.toml', lambda s: rep(
