@@ -28,6 +28,7 @@
 .jv-row .btn.sm { flex: none; }
 /* The Java engine's mod library (Modrinth, CurseForge) replaces Horizon's for that engine. */
 .eng-java .hz-lib { display: none !important; }
+#jm-add { margin: 10px 0 8px; } #jm-add-what { margin: 0 0 10px; }
 .jm-lib .chips + .search, #jm-src { margin-top: 8px; }
 #jm-need-loader { margin: 8px 0; }
 .jm-gallery { display: flex; gap: 8px; overflow-x: auto; margin: 10px 0; }
