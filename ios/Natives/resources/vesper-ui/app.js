@@ -1038,7 +1038,7 @@ async function hzAdd(btn) {
   try {
     const { added, errors } = await invoke('hzmods_import');
     if (added.length) FX.haptic('success');
-    const pick = added.some((a) => a.kind === 'resourcepack') ? ' Turn it on in the game: Options › Resource Packs.'
+    const pick = added.some((a) => a.kind === 'resourcepack') ? ' Turn texture packs on in the game: Options › Resource Packs.'
       : added.some((a) => a.kind === 'shaderpack') ? ' Turn it on below.'
         : added.some((a) => a.kind === 'shader') ? ' Pick it in the game: Options › Shader Packs.' : '';
     const done = !added.length ? '' : `Added ${added.length === 1 ? added[0].title : `${added.length} files`}.${pick}`;

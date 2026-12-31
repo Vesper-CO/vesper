@@ -1303,7 +1303,7 @@ async function jmAdd(btn) {
   try {
     const { added, errors } = await invoke('jmods_import');
     if (added.length) FX.haptic('success');
-    const pick = added.some((a) => a.kind === 'resourcepack') ? ' Turn it on in the game: Options › Resource Packs.'
+    const pick = added.some((a) => a.kind === 'resourcepack') ? ' Turn texture packs on in the game: Options › Resource Packs.'
       : added.some((a) => a.kind === 'shader') ? ` Pick it in the game${jEngine() ? ' (needs Iris)' : ': Options › Shader Packs'}.` : '';
     const done = !added.length ? '' : `Added ${added.length === 1 ? added[0].title : `${added.length} files`}.${pick}`;
     if (errors.length) openSheet(`<h2>${added.length ? 'Not everything was added' : "Couldn't add it"}</h2>${done ? `<p>${esc(done)}</p>` : ''}${errors.map((e) => `<p class="muted">${esc(e)}</p>`).join('')}`);
